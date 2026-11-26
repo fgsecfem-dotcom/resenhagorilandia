@@ -57,10 +57,12 @@ Var InstallError
 Page custom InstallPage InstallChoice
 !define MUI_PAGE_HEADER_TEXT "Instalando o Resenha"
 !define MUI_PAGE_HEADER_SUBTEXT "Só um instante. Suas salas e seu perfil não serão alterados."
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW InstallProgress
 !insertmacro MUI_PAGE_INSTFILES
 UninstPage custom un.RemovePage un.RemoveChoice
 !define MUI_PAGE_HEADER_TEXT "Desinstalando o Resenha"
 !define MUI_PAGE_HEADER_SUBTEXT "Removendo o aplicativo e os atalhos deste usuário."
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.RemoveProgress
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "PortugueseBR"
 
@@ -94,6 +96,26 @@ UninstPage custom un.RemovePage un.RemoveChoice
   Pop $0
   SetCtlColors $0 DBD5D0 232222
 !macroend
+
+!macro PROGRESS_FRAME COPY
+  FindWindow $0 "#32770" "" $HWNDPARENT
+  SetCtlColors $0 "" 232222
+  GetDlgItem $1 $0 1006 ; texto de estado no diálogo InstFiles do NSIS
+  SetCtlColors $1 F6F4F2 232222
+  SendMessage $1 ${WM_SETTEXT} 0 "STR:${COPY}"
+  GetDlgItem $1 $0 1004 ; barra de progresso nativa
+  System::Call 'uxtheme::SetWindowTheme(p $1, w " ", w " ")'
+  SendMessage $1 0x2001 0 0x0043474E ; PBM_SETBKCOLOR, COLORREF em BGR
+  SendMessage $1 0x0409 0 0x007BAEF4 ; PBM_SETBARCOLOR
+!macroend
+
+Function InstallProgress
+  !insertmacro PROGRESS_FRAME "Copiando os arquivos do Resenha…"
+FunctionEnd
+
+Function un.RemoveProgress
+  !insertmacro PROGRESS_FRAME "Removendo os arquivos do Resenha…"
+FunctionEnd
 
 Function .onInit
   SetShellVarContext current
@@ -132,6 +154,7 @@ Function InstallChoice
 FunctionEnd
 
 Section "Resenha"
+  SetDetailsPrint none
   ${If} ${FileExists} "$INSTDIR\."
     ReadRegStr $0 HKCU "${ARP}" "InstallLocation"
     ${If} $0 != "$INSTDIR"
@@ -269,6 +292,7 @@ Function un.RemoveChoice
 FunctionEnd
 
 Section "Uninstall"
+  SetDetailsPrint none
   SetOutPath "$LOCALAPPDATA\Programs"
   ${If} ${FileExists} "$INSTDIR\."
     ClearErrors
