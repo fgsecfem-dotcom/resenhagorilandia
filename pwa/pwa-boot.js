@@ -1,26 +1,52 @@
-// Resenha PWA · instala o service worker e avisa quando há versão nova ("toque para atualizar").
+// Instalação e atualização do Resenha que roda fora da rede local.
 'use strict';
 (() => {
-  if (!('serviceWorker' in navigator)) return;
+  let installEvent = null, installed = false;
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; });
+  addEventListener('appinstalled', () => { installed = true; installEvent = null; });
+  window.ResenhaInstall = {
+    standalone: () => installed || navigator.standalone === true || matchMedia('(display-mode: standalone)').matches,
+    async prompt() {
+      if (!installEvent) return false;
+      const prompt = installEvent; installEvent = null;
+      try { await prompt.prompt(); return true; } catch { return false; }
+    },
+  };
+  const offline = document.createElement('p');
+  offline.id = 'pwa-offline'; offline.setAttribute('role', 'status');
+  offline.textContent = 'Sem internet. Volte à rede para entrar na sala.';
+  document.querySelector('.home-main').prepend(offline);
+  const showConnection = () => { offline.hidden = navigator.onLine; };
+  addEventListener('online', showConnection); addEventListener('offline', showConnection); showConnection();
+
+  const serviceWorker = navigator.serviceWorker;
+  if (!serviceWorker) return;
+  let asked = false, reloading = false;
   const showUpdate = (reg) => {
     if (document.getElementById('pwa-update')) return;
     const b = document.createElement('button');
-    b.id = 'pwa-update'; b.textContent = 'Nova versão do Resenha · toque para atualizar';
-    b.onclick = () => { b.disabled = true; b.textContent = 'Atualizando…'; reg.waiting?.postMessage('atualizar'); };
+    b.id = 'pwa-update'; b.type = 'button'; b.textContent = 'Nova versão · atualizar';
+    b.onclick = () => {
+      if (!reg.waiting) return b.remove();
+      asked = true; b.disabled = true; b.textContent = 'Atualizando…';
+      reg.waiting.postMessage('atualizar');
+    };
     document.body.appendChild(b);
   };
-  let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloading) return; reloading = true; location.reload(); });
-  navigator.serviceWorker.register('sw.js', { scope: './' }).then((reg) => {
-    if (reg.waiting && navigator.serviceWorker.controller) showUpdate(reg);
+  serviceWorker.addEventListener('controllerchange', () => {
+    // O primeiro controle e a atualização pedida por outra aba não derrubam esta call.
+    document.getElementById('pwa-update')?.remove();
+    if (asked && !reloading) { reloading = true; location.reload(); }
+  });
+  serviceWorker.register('sw.js', { scope: './' }).then((reg) => {
+    const check = () => { if (reg.waiting && serviceWorker.controller) showUpdate(reg); };
+    check();
     reg.addEventListener('updatefound', () => {
-      const w = reg.installing;
-      w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) showUpdate(reg); });
+      reg.installing?.addEventListener('statechange', check);
     });
-    // Procura versão nova ao voltar para o app e a cada 30 minutos.
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
-    setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
-    // Primeira visita: a página só passa pelo service worker depois de recarregar uma vez (fotos e anexos dependem dele).
-    if (!navigator.serviceWorker.controller) navigator.serviceWorker.ready.then(() => { if (!navigator.serviceWorker.controller && !sessionStorage.getItem('pwa-reloaded')) { sessionStorage.setItem('pwa-reloaded', '1'); location.reload(); } });
+    const update = () => { if (navigator.onLine) reg.update().then(check).catch(() => {}); };
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) update(); });
+    addEventListener('online', update);
+    setInterval(update, 30 * 60 * 1000);
   }).catch((e) => console.warn('[pwa] service worker', e));
 })();
