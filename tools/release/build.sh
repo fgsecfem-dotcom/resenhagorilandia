@@ -1,7 +1,8 @@
 #!/bin/sh
 # Gera todos os pacotes da versão que está no package.json, sem publicar nada.
 # Uso (Git Bash, a partir de qualquer pasta): sh work/resenhaapp/tools/release/build.sh
-# Saída: outputs/releases-<versão>/ com 8 arquivos (Windows, Mac apple/intel, Linux, SHA256SUMS e guias).
+# Saída: outputs/releases-<versão>/ com 9 arquivos (Windows, Mac apple/intel, Linux, SHA256SUMS e guias).
+# Windows: NSIS 3 (makensis no PATH ou RESENHA_MAKENSIS).
 # Pré-requisitos em work/: electron-runtime, ecs-probe-20261024/runtime (Electron ECS 44.9.3),
 # mac-runtimes, tooling/rcodesign e tooling/shims; Python com castlabs_evs logado na conta EVS.
 set -e
@@ -33,7 +34,7 @@ echo "== Assinatura EVS (Windows)"
 D="work/build-release$N/win-unpacked"; rm -f "$D/electron.exe.sig"
 python -m castlabs_evs.vmp --no-ask sign-pkg "$(cygpath -w "$D")"
 
-echo "== Pacotes"
+echo "== Pacotes Windows (Setup e ZIP do mesmo payload EVS)"
 python "$T/package-win.py"
 for s in prepare-mac-apps configure-mac-helpers materialize-mac-signing-aliases sign-mac-apps finalize-mac-signatures verify-mac-apps package-mac-apps; do
   echo "-- $s"; python "$T/mac/$s.py"
