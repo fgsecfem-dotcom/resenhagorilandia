@@ -18,6 +18,7 @@ const DJ_ID = 'dj-resenha';
 const DJ_NAME = 'DJ Resenha';
 const WEB_VIEWER = !native && location.protocol.startsWith('http');
 const WEB_VOICE = WEB_VIEWER && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
+let mobileUI = null, readInviteCode = null, roomMenuBack, ctxBack;
 // The web viewer also works over LAN HTTP, where AudioWorkletNode is unavailable.
 // 2.4: o celular (com voz) também carrega o filtro de ruído com IA; se falhar, a call segue sem ele.
 if ((native || WEB_VOICE) && typeof AudioWorkletNode === 'function') { try { ({ RnnoiseWorkletNode } = await import('./vendor/ns/index.js')); } catch (e) { console.warn('rnnoise', e); } }
@@ -142,13 +143,14 @@ const serverNow = () => Date.now() + S.serverOffset;
 function copy(text) { navigator.clipboard.writeText(text).then(() => toast('Copiado!', 'ok', 1500)); }
 
 function openModal(html, { wide = false, onClose, cls = '', label = '', opener = document.activeElement } = {}) {
-  if (roomUI && cls === 'dm-panel') return roomUI.dmModal(html, {onClose});
-  if (roomUI && cls === 'dj-modal') return roomUI.floatingModal(html, {onClose});
+  if (!WEB_VIEWER && roomUI && cls === 'dm-panel') return roomUI.dmModal(html, {onClose});
+  if (!WEB_VIEWER && roomUI && cls === 'dj-modal') return roomUI.floatingModal(html, {onClose});
   const ov = document.createElement('div');
   ov.className = 'overlay';
   ov.innerHTML = `<div class="modal ${wide ? 'wide' : ''} ${cls}">${html}</div>`;
   const root = $('#modal-root'), modal = ov.firstElementChild;
-  let closed = false;
+  let closed = false, untrack;
+  const dialog = label || WEB_VIEWER;
   const top = () => [...root.children].filter((x) => !x.inert).at(-1) === ov;
   const focusables = () => $$('button, [href], input, select, textarea, summary, [tabindex]', modal)
     .filter((x) => x.tabIndex >= 0 && !x.matches(':disabled') && x.getClientRects().length && getComputedStyle(x).visibility === 'visible');
@@ -159,26 +161,32 @@ function openModal(html, { wide = false, onClose, cls = '', label = '', opener =
     closed = true; ov.inert = true;
     document.removeEventListener('keydown', onKey, true);
     document.removeEventListener('focusin', onFocus);
-    if (globalThis.resenhaMotion?.closeOverlay) globalThis.resenhaMotion.closeOverlay(ov); else ov.remove();
+    if (!WEB_VIEWER && globalThis.resenhaMotion?.closeOverlay) globalThis.resenhaMotion.closeOverlay(ov); else ov.remove();
+    untrack?.();
     onClose?.();
-    if (label || opener?.closest('.settings-dialog')) opener?.focus({ preventScroll: true });
+    if (dialog || opener?.closest('.settings-dialog')) opener?.focus({ preventScroll: true });
   };
   const onKey = (e) => {
     if (!top()) return;
     if (e.key === 'Escape' && !e.target.closest?.('.kbd.rec')) { e.preventDefault(); e.stopPropagation(); close(); }
-    if (!label || e.key !== 'Tab') return;
+    if (!dialog || e.key !== 'Tab') return;
     const items = focusables(), i = items.indexOf(document.activeElement);
     if (i === -1 || i === (e.shiftKey ? 0 : items.length - 1)) {
       e.preventDefault(); (items[e.shiftKey ? items.length - 1 : 0] || modal).focus();
     }
   };
-  if (label) { modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.setAttribute('aria-labelledby', label); modal.tabIndex = -1; }
+  if (dialog) {
+    modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.tabIndex = -1;
+    if (label) modal.setAttribute('aria-labelledby', label);
+    else modal.setAttribute('aria-label', $('h2', modal)?.textContent || 'Resenha');
+  }
   ov.addEventListener('mousedown', (e) => { if (e.target === ov) { if (label) e.preventDefault(); close(); } });
   document.addEventListener('keydown', onKey, true);
   root.appendChild(ov);
   $$('[data-close]', ov).forEach((b) => (b.onclick = close));
-  if (label) document.addEventListener('focusin', onFocus);
-  if (label || opener?.closest('.settings-dialog')) initial();
+  if (dialog) document.addEventListener('focusin', onFocus);
+  if (dialog || opener?.closest('.settings-dialog')) initial();
+  untrack = mobileUI?.track(close);
   return { el: ov, close };
 }
 function promptModal(title, { value = '', placeholder = '', ok = 'Salvar', extra = '', inputType='text', maxLength=32 } = {}) {
@@ -209,6 +217,7 @@ function showMenu(e, html, bindFn) {
   ctxOrigin = e.origin || window.ResenhaA11y.originFor(e.target);
   e.preventDefault(); e.stopPropagation();
   const menu = $('#ctx-menu');
+  ctxBack ||= mobileUI?.track(() => hideMenu(true));
   menu.inert = false;
   menu.innerHTML = html;
   menu.classList.toggle('has-card', !!menu.querySelector('.pcard')); // size the profile card before placing it
@@ -222,6 +231,7 @@ function showMenu(e, html, bindFn) {
 }
 function hideMenu(restoreFocus = false) {
   const menu = $('#ctx-menu'); if (menu.classList.contains('hidden')) return;
+  ctxBack?.(); ctxBack = null;
   const revision = ++ctxRevision, origin = ctxOrigin;
   if (restoreFocus || menu.contains(document.activeElement)) window.ResenhaA11y.restore(origin);
   menu.inert = true;
@@ -859,6 +869,8 @@ async function joinByCode(codeText, password, { signal, onStatus = (text) => set
 const PWA_ADDR = { text: 'túnel', host: 'tunel', port: 0 };
 async function pwaJoin(code, password) {
   const P = globalThis.RESENHA_PWA;
+  if ($('#btn-join').disabled || !checkName()) return;
+  if (!navigator.onLine) { $('#home-error').textContent = 'Sem internet. Volte à rede para entrar na sala.'; return; }
   $('#btn-join').disabled = true; $('#home-error').textContent = 'Procurando a sala...';
   try {
     await P.connect(code, (s) => ($('#home-error').textContent = s));
@@ -1272,7 +1284,7 @@ function showMain() {
   if (S.away) return; // você está no Início: a sala só reaparece em "Voltar"
   $('#home').classList.add('hidden');
   $('#main').classList.remove('hidden');
-  window.FirstTips?.arm();
+  if (!WEB_VIEWER) window.FirstTips?.arm();
   $('#home-error').textContent = '';
 }
 
@@ -1418,12 +1430,13 @@ if (typeof document !== 'undefined' && document.addEventListener) document.addEv
 function makeTile(key) {
   const t = document.createElement('div');
   t.className = 'tile'; t.dataset.key = key;
-  if (key.startsWith('user:')) t.draggable = true;
+  if (key.startsWith('user:')) t.draggable = !WEB_VIEWER;
   t.innerHTML = `<div class="tile-body"></div><div class="label"></div><div class="tile-tools"></div>`;
   t.onclick = (e) => {
     // Botões dentro do quadro redesenham o quadro: o clique não pode virar "ampliar a pessoa".
     if (!t.contains(e.target) || e.target.closest('.tile-tools, button, a, input') || document.fullscreenElement === t) return;
     if (key === 'user:' + DJ_ID) return openDJPanel();
+    if (WEB_VIEWER && key.startsWith('user:')) return;
     if (key.startsWith('screen:') && (key === 'screen:' + S.myId ? !V.previewHidden && V.windowVisible : V.watching.has(key.slice(7)))) { V.focus = V.focus === key ? null : key; renderCall(); }
     // Clicar numa pessoa amplia o avatar dela; os outros vão para a fileira de baixo.
     else if (key.startsWith('user:') && (V.focus === key || $$('#call-stage .tile').length > 1)) { V.focus = V.focus === key ? null : key; renderCall(); }
@@ -1439,6 +1452,7 @@ function updateTile(key, u, isScreen) {
   t.classList.toggle('is-voice', !isScreen);
   t.dataset.tone = String([...u.id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 4);
   t.classList.toggle('speaking', !isScreen && isSpeaking(u.id));
+  if (WEB_VIEWER && !isScreen && u.id !== S.myId) { t.tabIndex = 0; t.setAttribute('role', 'button'); t.setAttribute('aria-label', u.name); }
   const body = t.firstElementChild;
   if (isScreen) {
     const self = u.id === S.myId;
@@ -1469,7 +1483,18 @@ function updateTile(key, u, isScreen) {
     $('[data-live-mic]', tools)?.addEventListener('click', (e) => { e?.stopPropagation(); setMuted(!(V.muted || V.deafened)); });
     $('[data-live-deafen]', tools)?.addEventListener('click', (e) => { e?.stopPropagation(); setDeafened(!V.deafened); });
     $('[data-live-pause]', tools)?.addEventListener('click', (e) => { e?.stopPropagation(); if (v.paused) v.play().catch(() => {}); else v.pause(); renderCall(); });
-    $('[data-full]', tools)?.addEventListener('click', (e) => { e?.stopPropagation(); (document.fullscreenElement ? document.exitFullscreen() : WEB_VIEWER && !t.requestFullscreen && v?.webkitEnterFullscreen ? Promise.resolve(v.webkitEnterFullscreen()) : t.requestFullscreen()).catch(() => {}); });
+    $('[data-full]', tools)?.addEventListener('click', async (e) => {
+      e?.stopPropagation();
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else if (WEB_VIEWER && !document.fullscreenEnabled && v?.webkitEnterFullscreen) v.webkitEnterFullscreen();
+        else await t.requestFullscreen();
+      } catch {
+        if (!WEB_VIEWER) return;
+        try { if (!v?.webkitEnterFullscreen) throw Error(); v.webkitEnterFullscreen(); }
+        catch { toast('Não deu para abrir em tela cheia. Gire o celular para ampliar.'); }
+      }
+    });
     }
     const via = !self && V.relayVia?.get(u.id); t.querySelector('.label').innerHTML = `<span>${nameHTML(u)}${self ? ' · sua tela' : ''}${via ? ' · via ' + esc(S.users.get(via)?.name || 'repasse') : ''}</span>`;
     t.title = watching ? (V.focus === key ? 'Clique para diminuir' : 'Clique para ampliar') : '';
@@ -1572,6 +1597,7 @@ function renderCall() {
   $('#call-count').textContent = V.joined ? (vu.length ? `${vu.length} na call` : '')
     : `${nVoice} ${nVoice === 1 ? 'canal' : 'canais'} · ${nInCall ? `${nInCall} ${nInCall === 1 ? 'pessoa' : 'pessoas'} na call` : 'ninguém na call'}`;
   $('#call-controls').classList.toggle('hidden', !V.joined);
+  mobileUI?.sync();
   renderPerfNotice();
   const djHere = S.dj && S.dj.active && S.dj.channelId === V.channel;
   $('#btn-dj').classList.toggle('hidden', !V.joined || !S.djAvailable);
@@ -1717,6 +1743,8 @@ let skinSpeakSig = '', skinReady = false, skinQueued = false; // skinReady: só 
 function syncSkin() {
   const skins = window.ResenhaSkins; if (!skinReady || !skins) return;
   const theme = document.documentElement.dataset.tk || settings.theme;
+  // No celular os temas preservam o mesmo mapa de navegação e os controles de voz/live.
+  if (WEB_VIEWER) return;
   if (!skins.active && !skins.has(theme)) return; // tema sem sala própria: nem monta o retrato
   skins.sync(theme, skinModel(), skinActions); skinSpeakSig = '';
 }
@@ -3032,7 +3060,7 @@ function msgHTML(m, prev) {
   const u = S.users.get(m.userId) || m;
   const mine = m.userId === S.myId;
   const canDel = mine || S.isHost;
-  const tools = `<div class="msg-tools">
+  const tools = WEB_VIEWER ? `<button class="msg-web-menu" data-mt="more" aria-label="Opções da mensagem" aria-haspopup="menu">${icon('more', 18)}</button>` : `<div class="msg-tools">
     <button data-mt="reply" title="Responder">${icon('reply', 18)}</button>
     ${!m.bot && !mine ? `<button data-mt="mention" title="Mencionar">${icon('at', 18)}</button>` : ''}
     ${mine ? `<button data-mt="edit" title="Editar">${icon('edit', 18)}</button>` : ''}
@@ -3139,7 +3167,11 @@ function msgMenu(e, id) {
 }
 $('#msg-list').addEventListener('click', (e) => {
   const mt = e.target.closest('[data-mt]');
-  if (mt) { msgAction(mt.dataset.mt, mt.closest('.msg').dataset.id); return; }
+  if (mt) {
+    const id = mt.closest('.msg').dataset.id;
+    if (mt.dataset.mt === 'more') msgMenu(e, id); else msgAction(mt.dataset.mt, id);
+    return;
+  }
   const jump = e.target.closest('[data-jump]');
   if (jump) { const el = $(`#msg-list .msg[data-id="${CSS.escape(jump.dataset.jump)}"]`); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1500); } return; }
   const a = e.target.closest('a[data-href]');
@@ -3355,7 +3387,7 @@ function openDJPanel() {
   const go = () => { const v = $('#dj-in', djPanel.el).value.trim(); if (!v) return; wsSend({ t: 'dj-add', input: v }); $('#dj-in', djPanel.el).value = ''; };
   $('#dj-go', djPanel.el).onclick = go;
   $('#dj-in', djPanel.el).onkeydown = (e) => { if (e.key === 'Enter') go(); };
-  $('#dj-in', djPanel.el).focus();
+  if (!WEB_VIEWER) $('#dj-in', djPanel.el).focus();
   renderDJPanel();
 }
 function renderDJPanel() {
@@ -3518,7 +3550,10 @@ async function openInvite() {
 // A prévia muda o tema efetivo, sem tocar na preferência salva.
 function themeCardHTML(k, attr = 'data-theme') {
   const t = THEMES[k], on = settings.theme === k;
-  return `<button type="button" class="theme-card tc-${k} ${on ? 'sel' : ''}" ${attr}="${k}" aria-pressed="${on}" title="${esc(t.hint)}"><img class="settings-theme-thumb" src="skins/thumb-${k}.webp" alt="" width="288" height="150"><span class="tc-name">${esc(t.name)}</span></button>`;
+  const sample = t.c || (t.vars ? ['bg-main', 'text-hi', 'link'].map((name) => t.vars[name]) : RESENHA_PALETTES.pipoca.c);
+  const thumb = attr === 'data-web-theme' ? `<span class="web-theme-sample" aria-hidden="true" style="--sample-bg:${sample[0]};--sample-fg:${sample[1]};--sample-accent:${sample[2]}"></span>`
+    : `<img class="settings-theme-thumb" src="skins/thumb-${k}.webp" alt="" width="288" height="150">`;
+  return `<button type="button" class="theme-card tc-${k} ${on ? 'sel' : ''}" ${attr}="${k}" aria-pressed="${on}"${attr === 'data-web-theme' ? '' : ` title="${esc(t.hint)}"`}>${thumb}<span class="tc-name">${esc(t.name)}</span></button>`;
 }
 function paletteRowHTML() {
   const swatch = (k, name, inside, title = name) => `<button type="button" class="settings-palette" data-palette="${k}" aria-label="${esc(name)}" aria-pressed="${settings.themeColor === k}" title="${esc(title)}">${inside}</button>`;
@@ -3527,7 +3562,7 @@ function paletteRowHTML() {
 }
 function appearanceHTML(attr = 'data-theme') {
   const group = (name, keys) => `<div class="section-title">${name}</div><div class="theme-grid settings-theme-grid">${keys.map((k) => themeCardHTML(k, attr)).join('')}</div>`;
-  return `${group('Só visual', VISIBLE_THEMES.filter((k) => !THEMES[k].skin))}${group('Sala inteira', VISIBLE_THEMES.filter((k) => THEMES[k].skin))}
+  return `${WEB_VIEWER ? group('Temas', VISIBLE_THEMES) : group('Só visual', VISIBLE_THEMES.filter((k) => !THEMES[k].skin)) + group('Sala inteira', VISIBLE_THEMES.filter((k) => THEMES[k].skin))}
     <div class="pal-block" ${settings.theme === 'resenha' ? '' : 'hidden'}><div class="section-title" id="st-palette-title">Cores do Resenha</div><p class="muted small pal-note">As cores se ajustam para o texto ficar legível</p><div class="settings-palettes" role="group" aria-labelledby="st-palette-title">${paletteRowHTML()}</div></div>`;
 }
 let appearanceTransition, appearanceRevision = 0;
@@ -3599,10 +3634,14 @@ function bindAppearance(el, attr = 'data-theme') {
   return () => { cancel(); if (el.inert) clearTimeout(undoTimer); };
 }
 function openViewerSettings() {
-  const m = openModal(`<header><div><h2>Seu Resenha</h2><p>Aparência e perfil</p></div><button class="icon-btn" data-close>${icon('x')}</button></header><div class="body"><div class="field"><label>Seu nome</label><input id="web-name" maxlength="32" value="${esc(me.name)}"></div><div class="field"><label>Cor</label><input id="web-color" type="color" value="${esc(me.color)}"></div>${appearanceHTML('data-web-theme')}</div><footer><button class="btn primary" data-close>Pronto</button></footer>`);
+  const install = window.ResenhaInstall && !window.ResenhaInstall.standalone();
+  const m = openModal(`<header><div><h2>Configurações</h2><p>Perfil e aparência neste aparelho</p></div><button class="icon-btn" data-close>${icon('x')}</button></header><div class="body"><div class="web-profile-fields"><div class="field"><label for="web-name">Seu nome</label><input id="web-name" maxlength="32" value="${esc(me.name)}"></div><div class="field"><label for="web-color">Cor</label><input id="web-color" type="color" value="${esc(me.color)}"></div></div><div class="field"><label for="web-motion">Reduzir animações</label><select id="web-motion"><option value="auto">Seguir o aparelho</option><option value="yes">Sempre</option><option value="no">Nunca</option></select></div>${appearanceHTML('data-web-theme')}${install ? '<button class="btn" id="web-install">Instalar na tela inicial</button>' : ''}</div><footer><button class="btn primary" data-close>Pronto</button></footer>`, {cls:'web-settings'});
   $('#web-name', m.el).onchange = (e) => { const name = e.target.value.trim(); if (name) { me.name = name; LS.set('profile',me); $('#home-name').value = name; sendProfile(); renderAll(); } };
   $('#web-color', m.el).oninput = (e) => { me.color=e.target.value; LS.set('profile',me); sendProfile(); renderAll(); };
-  
+  const motion = $('#web-motion', m.el);
+  motion.value = settings.reduceMotion === 'auto' ? 'auto' : settings.reduceMotion ? 'yes' : 'no';
+  motion.onchange = () => { settings.reduceMotion = motion.value === 'auto' ? 'auto' : motion.value === 'yes'; saveSettings(); applyReduceMotion(); };
+  if (install) $('#web-install', m.el).onclick = () => mobileUI?.openInstall();
   bindAppearance(m.el, 'data-web-theme');
 }
 async function openSettings(tab = 'voz') {
@@ -3965,6 +4004,7 @@ async function roomMenu(anchor) { // anchor: botão de onde o menu nasce (os tem
     ${native?.rooms ? `<hr><div class="n-label">Suas salas</div>${others.map((r) => `<div class="n-it" role="menuitem" tabindex="-1" data-a="room" data-code="${esc(normCode(r.code))}">${roomAv(r.name, r.look?.color || serverColor(r.code), r.icon, 20)}<span class="n-lb">${esc(r.name)}</span>${normCode(r.code) === favoriteCode() ? icon('star', 12, 'n-fav') : ''}</div>`).join('')}${it('home', 'Entrar ou criar sala', 'plus')}` : ''}
     <hr>${it('leave', 'Sair da sala', 'logout', '', 'danger')}`;
   if (menu.parentElement !== document.body) document.body.append(menu); // fora da barra lateral, que corta o que transborda
+  roomMenuBack = mobileUI?.track(closeRoomMenu);
   const r = (anchor?.isConnected ? anchor : btn).getBoundingClientRect();
   const sidebar = $('#sidebar');
   const side = !anchor?.isConnected && sidebar?.offsetParent ? sidebar.getBoundingClientRect() : null;
@@ -3996,7 +4036,7 @@ async function roomMenu(anchor) { // anchor: botão de onde o menu nasce (os tem
     if (a === 'transfer') openMembers(true);
     if (a === 'icon') pickServerIcon();
     if (a === 'noicon') wsSend({ t: 'room', name: S.roomName, icon: '' });
-    if (a === 'watch') setWatching(el.dataset.uid, true);
+    if (a === 'watch') { setWatching(el.dataset.uid, true); if (WEB_VIEWER) setMobilePane('call'); }
     if (a === 'newtext') createChannel('text');
     if (a === 'newvoice') createChannel('voice');
     if (a === 'room') switchServer(el.dataset.code);
@@ -4011,6 +4051,7 @@ async function roomMenu(anchor) { // anchor: botão de onde o menu nasce (os tem
   });
 }
 function closeRoomMenu() {
+  roomMenuBack?.(); roomMenuBack = null;
   $('#room-menu').classList.add('hidden');
   const btn = $('#room-header'); btn.classList.remove('open'); btn.setAttribute('aria-expanded', 'false');
 }
@@ -4260,7 +4301,7 @@ function watchDevices() {
   navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (V.joined && settings.inputDevice === 'default') openMic().catch(() => {}); });
 }
 
-window.__resenha = { toggleLiveFullscreen, showUpdateState, openWhatsNew, openSettings, WEB_VOICE, ensureAudio, openMic, volumeGain, saveSettings, userMenu, toast, connect, parseAddr, setWatching, openDM, toggleFriend, getPeer, onSignal, renderCall, failover, successionOrder, applyLayout, resetLayout, joinByCode, S, V, settings, joinVoice, leaveVoice, setMuted, setDeafened, sendMessage, hostRoom, joinRoom, toggleShare, startShareWithStream, applyUserVolume, applyVoiceFx, applyNoiseMode, selectTextChannel, openDJPanel, summonDJ, startEdit, msgAction, deviceMenu, wsSend, openSettings, openLiveAudioTest, runLiveAudioTest };
+window.__resenha = { icon, openModal, toggleLiveFullscreen, showUpdateState, openWhatsNew, openSettings, WEB_VOICE, ensureAudio, openMic, volumeGain, saveSettings, userMenu, toast, connect, parseAddr, setWatching, openDM, toggleFriend, getPeer, onSignal, renderCall, failover, successionOrder, applyLayout, resetLayout, joinByCode, S, V, settings, joinVoice, leaveVoice, setMuted, setDeafened, sendMessage, hostRoom, joinRoom, toggleShare, startShareWithStream, applyUserVolume, applyVoiceFx, applyNoiseMode, selectTextChannel, openDJPanel, summonDJ, startEdit, msgAction, deviceMenu, wsSend, openSettings, openLiveAudioTest, runLiveAudioTest };
 // 2.6: seis temas. Quem usava um tema antigo vai para o mais parecido; no Resenha, a paleta também vem dele.
 { const now = window.savedTheme(settings.theme, settings.themeColor);
   if (now.theme !== settings.theme || now.color !== settings.themeColor) { settings.theme = now.theme; settings.themeColor = now.color; saveSettings(); } }
@@ -4393,32 +4434,60 @@ overlayClient = createOverlayClient({ native, settings, saveSettings, S, V, DJ_I
 if (innerWidth >= 1180) roomUI.open('chat');
 initHome();
 overlayClient.start();
-$('#main').dataset.mobilePane = 'call';
-$$('[data-mobile-pane]', $('#web-nav')).forEach((b) => b.onclick = () => {
-  $('#main').dataset.mobilePane = b.dataset.mobilePane;
-  if (b.dataset.mobilePane === 'chat') roomUI?.open('chat');
-  $$('[data-mobile-pane]', $('#web-nav')).forEach((x) => x.classList.toggle('active', x === b));
-  layoutGrid();
-});
+function setMobilePane(pane) {
+  $('#main').dataset.mobilePane = pane;
+  if (pane === 'chat') roomUI?.open('chat');
+  for (const b of $$('[data-mobile-pane]', $('#web-nav'))) {
+    const active = b.dataset.mobilePane === pane;
+    b.classList.toggle('active', active);
+    if (active) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  }
+}
+if (!WEB_VIEWER) {
+  $('#main').dataset.mobilePane = 'call';
+  for (const b of $$('[data-mobile-pane]', $('#web-nav'))) b.onclick = () => { setMobilePane(b.dataset.mobilePane); layoutGrid(); };
+}
 if (WEB_VIEWER) {
   document.body.classList.add('web-viewer');
+  document.documentElement.classList.add('web-shell');
   $('#btn-host').closest('.card').classList.add('hidden');
-  if (globalThis.RESENHA_PWA) { // PWA: entra pelo código (o link do convite já traz o código depois do #)
-    const fromLink = fmtCode(decodeURIComponent(location.hash.slice(1)) || new URLSearchParams(location.search).get('c') || '');
-    $('#join-addr').value = fromLink.replace('-', '').length === 8 ? fromLink : LS.get('pwaLastCode', '');
-    $('#join-hint').textContent = 'Cole o código que a galera mandou. Funciona enquanto alguém estiver com a sala aberta no PC.';
-    $('#btn-join').onclick = () => joinByCode($('#join-addr').value, $('#join-pass').value);
-  } else {
-  $('#join-addr').value = location.host;
-  $('#join-addr').closest('.field').classList.add('hidden');
-  $('#join-hint').textContent = 'Você está no endereço da sala. Escolha seu nome e entre.';
-  $('#btn-join').onclick = () => joinRoom(location.host, $('#join-pass').value);
-  }
+  $('#btn-create-toggle').hidden = true;
   $('#cc-share').classList.add('hidden');
   $('#cc-mute').disabled = !WEB_VOICE;
-  $('.home-brand p').textContent = 'Acompanhe a resenha pelo navegador.';
+  $('#cc-leave').setAttribute('aria-label', 'Sair da call');
+  setMobilePane('call');
+  $('[data-mobile-pane=call]', $('#web-nav')).textContent = 'Call';
+  for (const b of $$('[data-mobile-pane]', $('#web-nav'))) b.onclick = () => setMobilePane(b.dataset.mobilePane);
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-edit]')) return;
+    if (e.target.closest('#text-channels [data-ch]')) setMobilePane('chat');
+    if (e.target.closest('#voice-channels [data-vch]')) setMobilePane('call');
+  });
+  if (globalThis.RESENHA_PWA) {
+    const field = $('#join-addr');
+    field.labels[0].textContent = 'Código ou link da sala';
+    field.autocapitalize = 'characters';
+    field.setAttribute('enterkeyhint', 'go');
+    $('#join-hint').textContent = 'A sala precisa estar aberta no PC de alguém da galera.';
+    $('.home-brand p').textContent = 'Entre para conversar, falar e assistir à live da galera.';
+    $('#btn-join').onclick = () => {
+      const code = readInviteCode?.(field.value);
+      if (code) { field.value = code; joinByCode(code, $('#join-pass').value); }
+      else $('#home-error').textContent = 'Cole o link do convite ou um código como K7P4-QX9M.';
+    };
+  } else {
+    $('#join-addr').value = location.host;
+    $('#join-addr').closest('.field').hidden = true;
+    $('#join-hint').textContent = 'Você está no endereço da sala. Escolha seu nome e entre.';
+    $('#btn-join').onclick = () => joinRoom(location.host, $('#join-pass').value);
+    $('.home-brand p').textContent = 'Acompanhe a resenha da galera.';
+  }
+  import('./mobile.js').then(m => {
+    mobileUI = m.initMobile(window.__resenha);
+    readInviteCode = m.inviteCode;
+    if (globalThis.RESENHA_PWA && !$('#join-addr').value) $('#join-addr').value = readInviteCode(location.href) || LS.get('pwaLastCode', '');
+  });
 }
-if (WEB_VIEWER) { import('./mobile.js').then(m=>m.initMobile(window.__resenha)); }
 registerShortcuts();
 document.addEventListener('fullscreenchange', () => { renderCall(); document.fullscreenElement?.revealControls?.(); });
 setTimeout(checkUpdates, 2500);
