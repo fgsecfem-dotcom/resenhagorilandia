@@ -1,13 +1,28 @@
-// Rodar com Electron, não Node: mede o layout do navegador, não o texto do CSS.
+// O processo pai espera o Electron fechar para apagar o perfil (no Windows o Chromium mantém arquivos abertos).
 const assert = require('node:assert/strict');
-const { app, BrowserWindow } = require('electron');
-const { createServer } = require('../server');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
+if (!process.versions.electron) {
+  const { spawnSync } = require('node:child_process');
+  const temp = process.env.TMPDIR && fs.existsSync(process.env.TMPDIR) ? process.env.TMPDIR : os.tmpdir();
+  const dir = fs.mkdtempSync(path.join(temp, 'resenha-layout-'));
+  const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
+  try {
+    const child = spawnSync(process.execPath, [require.resolve('electron/cli.js'), __filename, dir], { env, stdio: 'inherit' });
+    if (child.error) throw child.error;
+    process.exitCode = child.status ?? 1;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+  return;
+}
+const { app, BrowserWindow } = require('electron');
+const { createServer } = require('../server');
 const delay = ms => new Promise(r => setTimeout(r, ms));
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'resenha-layout-'));
+const dir = process.argv[2];
+if (!dir) throw Error('Rode com npm run test:mobile-layout');
 app.setPath('userData', path.join(dir, 'chromium'));
 app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 app.commandLine.appendSwitch('use-fake-ui-for-media-stream');
@@ -93,6 +108,14 @@ app.whenReady().then(async () => {
   await wait('window.__resenha.V.joined');
   await measure('call ativa', ['#cc-mute', '#cc-deafen', '#cc-leave', '#web-audio-options']);
   await click('#web-nav [data-mobile-pane=chat]');
+  await ev(`document.querySelector('#input').value = 'Texto comprido para conferir o botão de opções sem ficar em cima das palavras.'; window.__resenha.sendMessage()`);
+  await wait(`!!document.querySelector('.msg.mine .msg-web-menu')`);
+  await measure('opções da mensagem', ['.msg.mine .msg-web-menu']);
+  const overlap = await ev(`(() => {
+    const row = document.querySelector('.msg.mine');
+    return row.querySelector('.text').getBoundingClientRect().right > row.querySelector('.msg-web-menu').getBoundingClientRect().left;
+  })()`);
+  if(overlap) issues.push('as opções da mensagem sobrepõem o texto');
   await ev(`(() => {
     document.querySelector('#input').focus();
     Object.defineProperty(visualViewport, 'height', { configurable:true, value:510 });
@@ -122,6 +145,5 @@ app.whenReady().then(async () => {
 async function finish(code) {
   win?.destroy();
   await server?.close();
-  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 80 }); } catch {}
   app.exit(code);
 }

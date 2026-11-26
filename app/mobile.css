@@ -155,7 +155,7 @@ html .web-viewer #call .tile.is-screen .live-volume input {
 .web-viewer #chat #composer .composer-row { min-width: 0; padding: 2px 3px; gap: 4px; }
 .web-viewer #chat #composer :is(#btn-send, #btn-attach) { min-width: 44px; min-height: 44px; }
 .web-viewer #chat :is(.msg, .text, code) { overflow-wrap: anywhere; max-width: 100%; min-width: 0; }
-.web-viewer #chat .msg { padding-right: 52px; }
+.web-viewer #chat #msg-list .msg { padding-right: 52px; min-height: 44px; }
 .web-viewer #chat .msg .msg-web-menu {
   position: absolute; right: 4px; bottom: 0; border: 0; background: transparent; border-radius: 12px; color: var(--muted);
   display: grid; place-items: center; min-width: 44px; min-height: 44px;
