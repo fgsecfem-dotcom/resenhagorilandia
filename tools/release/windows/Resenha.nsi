@@ -46,13 +46,19 @@ VIAddVersionKey /LANG=1046 "LegalCopyright" "${PUBLISHER}"
 
 Var Choice
 Var Checked
-Var DesktopOwned
 Var Dialog
 Var Pic
 Var HeadingFont
 Var Stage
 Var Previous
 Var InstallError
+Var OldUninstaller
+Var NewUninstaller
+Var NewPayload
+Var Registered
+Var NewStart
+Var NewDesktop
+Var NewStartDir
 Var DataLocal
 Var DataHome
 Var ReportHandle
@@ -215,6 +221,92 @@ Function un.RemoveData
   ${EndIf}
 FunctionEnd
 
+; Verifica o destino gravado sem chamar Resolve (que poderia seguir/alterar o atalho).
+; Recebe o caminho na pilha e devolve 1 só se o destino for o EXE daqui.
+!macro LinkCheck PREFIX
+Function ${PREFIX}OwnLink
+  Exch $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  StrCpy $5 0
+  System::Call 'ole32::CoInitializeEx(p 0,i 2)i.r4'
+  System::Call 'ole32::CoCreateInstance(g "{00021401-0000-0000-C000-000000000046}",p 0,i 1,g "{000214F9-0000-0000-C000-000000000046}",*p.r2)i.r3'
+  ${If} $3 == 0
+    System::Call '$2->0(g "{0000010B-0000-0000-C000-000000000046}",*p.r1)i.r3'
+    ${If} $3 == 0
+      System::Call '$1->5(w r0,i 0)i.r3' ; IPersistFile::Load (somente leitura)
+      ${If} $3 == 0
+        System::Call '$2->3(w .r3,i ${NSIS_MAX_STRLEN},p 0,i 4)i.r0' ; IShellLinkW::GetPath, SLGP_RAWPATH
+        ${If} $0 == 0
+        ${AndIf} $3 == "$INSTDIR\Resenha.exe"
+          StrCpy $5 1
+        ${EndIf}
+      ${EndIf}
+      System::Call '$1->2()'
+    ${EndIf}
+    System::Call '$2->2()'
+  ${EndIf}
+  ${If} $4 >= 0
+    System::Call 'ole32::CoUninitialize()'
+  ${EndIf}
+  StrCpy $0 $5
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Exch $0
+FunctionEnd
+!macroend
+
+!macro RemoveOwnedLink PREFIX LINK FAILED
+  ${If} ${FileExists} "${LINK}"
+    Push "${LINK}"
+    Call ${PREFIX}OwnLink
+    Pop $0
+    ${If} $0 == 1
+      ClearErrors
+      Delete "${LINK}"
+      IfErrors ${FAILED}
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!insertmacro LinkCheck ""
+!insertmacro LinkCheck "un."
+
+; O temporário é vizinho do atalho, inclusive quando o Desktop está em outro volume.
+; Rename não substitui um arquivo criado por outro processo durante a instalação.
+!macro InstallLink LINK DIRECTORY CREATED FAILED
+  System::Call 'kernel32::GetFileAttributesW(w "${LINK}")i.r0'
+  ${If} $0 != -1
+    IntOp $0 $0 & 16
+    ${If} $0 == 16
+      Goto ${FAILED}
+    ${EndIf}
+  ${Else}
+    ClearErrors
+    GetTempFileName $1 "${DIRECTORY}"
+    IfErrors ${FAILED}
+    CreateShortCut "$1.lnk" "$INSTDIR\Resenha.exe" "${APP_ARGS}" "$INSTDIR\Resenha.exe" 0 SW_SHOWNORMAL "" "Abrir o Resenha"
+    IfErrors link_failed_${CREATED}
+    Rename "$1.lnk" "${LINK}"
+    IfErrors link_failed_${CREATED}
+    StrCpy $${CREATED} 1
+    Delete "$1"
+    IfErrors ${FAILED}
+  ${EndIf}
+  Goto link_done_${CREATED}
+  link_failed_${CREATED}:
+    Delete "$1.lnk"
+    Delete "$1"
+    Goto ${FAILED}
+  link_done_${CREATED}:
+!macroend
+
 Function .onInit
   SetShellVarContext current
   SetRegView 32
@@ -224,11 +316,14 @@ Function .onInit
     SetErrorLevel 2
     Quit
   ${EndIf}
-  ReadRegDWORD $DesktopOwned HKCU "${ARP}" "DesktopShortcut"
   StrCpy $Checked ${BST_UNCHECKED}
-  ${If} $DesktopOwned == 1
-    ${AndIf} ${FileExists} "${DESKTOP_LINK}"
-    StrCpy $Checked ${BST_CHECKED}
+  ${If} ${FileExists} "${DESKTOP_LINK}"
+    Push "${DESKTOP_LINK}"
+    Call OwnLink
+    Pop $0
+    ${If} $0 == 1
+      StrCpy $Checked ${BST_CHECKED}
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 
@@ -253,19 +348,29 @@ FunctionEnd
 
 Section "Resenha"
   SetDetailsPrint none
-  ${If} ${FileExists} "$INSTDIR\."
+  System::Call 'advapi32::RegOpenKeyExW(p 0x80000001,w "${ARP}",i 0,i 0x20219,*p.r1)i.r0'
+  ${If} $0 == 0
+    System::Call 'advapi32::RegCloseKey(p r1)'
     ReadRegStr $0 HKCU "${ARP}" "InstallLocation"
     ${If} $0 != "$INSTDIR"
-      StrCpy $InstallError "Já existe uma pasta do Resenha nesse local. Mova a pasta antiga para outro lugar e tente novamente."
-      Goto install_failed
+      Goto collision
     ${EndIf}
+    StrCpy $Registered 1
+  ${ElseIf} $0 != 2
+    StrCpy $InstallError "Não foi possível acessar o registro do Resenha no Windows."
+    Goto install_failed
+  ${ElseIf} ${FileExists} "$INSTDIR"
+  ${OrIf} ${FileExists} "${UNINSTALLER}"
+    Goto collision
   ${EndIf}
   ; Prepara os arquivos antes de encostar na instalação antiga.
   ClearErrors
   CreateDirectory "$LOCALAPPDATA\Programs"
+  IfErrors prepare_failed
   GetTempFileName $Stage "$LOCALAPPDATA\Programs"
   IfErrors prepare_failed
   Delete "$Stage"
+  IfErrors prepare_failed
   SetOutPath "$Stage"
   File /r "${PAYLOAD}\*"
   IfErrors prepare_failed
@@ -273,75 +378,119 @@ Section "Resenha"
   IfErrors prepare_failed
   SetOutPath "$LOCALAPPDATA\Programs"
   ${If} ${FileExists} "$INSTDIR\."
-    GetTempFileName $Previous "$OUTDIR"
+    GetTempFileName $0 "$OUTDIR"
     IfErrors prepare_failed
-    Delete "$Previous"
-    Rename "$INSTDIR" "$Previous"
+    Delete "$0"
+    IfErrors prepare_failed
+    Rename "$INSTDIR" "$0"
     IfErrors busy_failed
+    StrCpy $Previous $0
   ${EndIf}
   Rename "$Stage" "$INSTDIR"
   IfErrors prepare_failed
-  ClearErrors
-  Rename "$INSTDIR\Resenha-Desinstalar.exe" "${UNINSTALLER}"
-  ${If} ${Errors}
-    ; Rename não sobrescreve o executável na reinstalação. Mantém o anterior
-    ; até o novo estar inteiro no disco; o antigo continua válido se estiver em uso.
-    ClearErrors
-    Delete "${UNINSTALLER}"
-    Rename "$INSTDIR\Resenha-Desinstalar.exe" "${UNINSTALLER}"
-    IfErrors move_back
+  StrCpy $Stage ""
+  StrCpy $NewPayload 1
+  ${If} ${FileExists} "${UNINSTALLER}"
+    GetTempFileName $0 "$OUTDIR"
+    IfErrors prepare_failed
+    Delete "$0"
+    IfErrors prepare_failed
+    Rename "${UNINSTALLER}" "$0"
+    IfErrors busy_failed
+    StrCpy $OldUninstaller $0
   ${EndIf}
-
-  WriteRegStr HKCU "${ARP}" "DisplayName" "Resenha"
-  WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${ARP}" "Publisher" "${PUBLISHER}"
-  WriteRegStr HKCU "${ARP}" "DisplayIcon" '"$INSTDIR\Resenha.exe",0'
-  WriteRegStr HKCU "${ARP}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${ARP}" "UninstallString" '"${UNINSTALLER}"'
-  WriteRegStr HKCU "${ARP}" "QuietUninstallString" '"${UNINSTALLER}" /S'
-  WriteRegDWORD HKCU "${ARP}" "NoModify" 1
-  WriteRegDWORD HKCU "${ARP}" "NoRepair" 1
+  Rename "$INSTDIR\Resenha-Desinstalar.exe" "${UNINSTALLER}"
+  IfErrors prepare_failed
+  StrCpy $NewUninstaller 1
 
   SetOutPath "$INSTDIR"
-  CreateDirectory "$SMPROGRAMS\Resenha"
-  CreateShortCut "${START_LINK}" "$INSTDIR\Resenha.exe" "${APP_ARGS}" "$INSTDIR\Resenha.exe" 0 SW_SHOWNORMAL "" "Abrir o Resenha"
-  ${If} $Checked == ${BST_CHECKED}
-    ; Não substitui um atalho portátil que não foi criado pelo instalador.
-    ${If} $DesktopOwned == 1
-    ${OrIfNot} ${FileExists} "${DESKTOP_LINK}"
-      ClearErrors
-      CreateShortCut "${DESKTOP_LINK}" "$INSTDIR\Resenha.exe" "${APP_ARGS}" "$INSTDIR\Resenha.exe" 0 SW_SHOWNORMAL "" "Abrir o Resenha"
-      ${IfNot} ${Errors}
-        StrCpy $DesktopOwned 1
-      ${EndIf}
-    ${EndIf}
-  ${ElseIf} $DesktopOwned == 1
-    Delete "${DESKTOP_LINK}"
-    StrCpy $DesktopOwned 0
+  ${IfNot} ${FileExists} "$SMPROGRAMS\Resenha\."
+    ClearErrors
+    CreateDirectory "$SMPROGRAMS\Resenha"
+    IfErrors shortcut_failed
+    StrCpy $NewStartDir 1
   ${EndIf}
-  WriteRegDWORD HKCU "${ARP}" "DesktopShortcut" $DesktopOwned
+  !insertmacro InstallLink "${START_LINK}" "$SMPROGRAMS\Resenha" NewStart shortcut_failed
+  ${If} $Checked == ${BST_CHECKED}
+    !insertmacro InstallLink "${DESKTOP_LINK}" "$DESKTOP" NewDesktop shortcut_failed
+  ${EndIf}
+
+  ClearErrors
+  ${If} $Registered != 1
+    StrCpy $Registered new
+    WriteRegStr HKCU "${ARP}" "DisplayName" "Resenha"
+    WriteRegStr HKCU "${ARP}" "Publisher" "${PUBLISHER}"
+    WriteRegStr HKCU "${ARP}" "DisplayIcon" '"$INSTDIR\Resenha.exe",0'
+    WriteRegStr HKCU "${ARP}" "InstallLocation" "$INSTDIR"
+    WriteRegStr HKCU "${ARP}" "UninstallString" '"${UNINSTALLER}"'
+    WriteRegStr HKCU "${ARP}" "QuietUninstallString" '"${UNINSTALLER}" /S'
+    WriteRegDWORD HKCU "${ARP}" "NoModify" 1
+    WriteRegDWORD HKCU "${ARP}" "NoRepair" 1
+    IfErrors registry_failed
+  ${EndIf}
+  WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
+  IfErrors registry_failed
   ${If} $Previous != ""
     RMDir /r "$Previous"
   ${EndIf}
+  ${If} $OldUninstaller != ""
+    Delete "$OldUninstaller"
+  ${EndIf}
+  IfErrors cleanup_failed
   Goto install_done
 
-  move_back:
-    SetOutPath "$LOCALAPPDATA\Programs"
-    Rename "$INSTDIR" "$Stage"
+  collision:
+    StrCpy $InstallError "Já existem arquivos ou um registro do Resenha nesse local. Nada foi alterado."
+    Goto install_failed
   prepare_failed:
     StrCpy $InstallError "Não deu para instalar. Verifique o espaço disponível e tente novamente."
     Goto install_failed
   busy_failed:
     StrCpy $InstallError "Feche o Resenha pelo ícone perto do relógio (Sair) e tente novamente."
+    Goto install_failed
+  shortcut_failed:
+    StrCpy $InstallError "Não deu para criar um atalho do Resenha. Confira o acesso ao menu Iniciar e à área de trabalho e tente novamente."
+    Goto install_failed
+  registry_failed:
+    StrCpy $InstallError "Não deu para registrar o Resenha em Aplicativos instalados. Confira as permissões e tente novamente."
   install_failed:
     SetOutPath "$LOCALAPPDATA\Programs"
+    ClearErrors
+    ${If} $Registered == "new"
+      DeleteRegKey HKCU "${ARP}"
+    ${EndIf}
+    ${If} $NewDesktop == 1
+      !insertmacro RemoveOwnedLink "" "${DESKTOP_LINK}" rollback_failed
+    ${EndIf}
+    ${If} $NewStart == 1
+      !insertmacro RemoveOwnedLink "" "${START_LINK}" rollback_failed
+    ${EndIf}
+    ${If} $NewStartDir == 1
+      RMDir "$SMPROGRAMS\Resenha"
+    ${EndIf}
+    ${If} $NewUninstaller == 1
+      Delete "${UNINSTALLER}"
+    ${EndIf}
+    ${If} $OldUninstaller != ""
+      Rename "$OldUninstaller" "${UNINSTALLER}"
+    ${EndIf}
+    ${If} $NewPayload == 1
+      RMDir /r "$INSTDIR"
+    ${EndIf}
     ${If} $Previous != ""
-    ${AndIf} ${FileExists} "$Previous\Resenha.exe"
       Rename "$Previous" "$INSTDIR"
     ${EndIf}
     ${If} $Stage != ""
       RMDir /r "$Stage"
     ${EndIf}
+    IfErrors rollback_failed
+    Goto show_error
+  cleanup_failed:
+    StrCpy $InstallError "O Resenha foi instalado, mas não foi possível remover arquivos da instalação anterior em $LOCALAPPDATA\Programs."
+    Goto show_error
+  rollback_failed:
+    StrCpy $InstallError "$InstallError$\nA limpeza ficou incompleta. Confira os atalhos e a pasta $LOCALAPPDATA\Programs."
+  show_error:
     MessageBox MB_OK|MB_ICONSTOP "$InstallError" /SD IDOK
     SetErrorLevel 2
     Quit
@@ -399,23 +548,28 @@ Section "Uninstall"
       Goto data_failed
     ${EndIf}
   ${EndIf}
+  !insertmacro RemoveOwnedLink "un." "${DESKTOP_LINK}" remove_link_failed
+  !insertmacro RemoveOwnedLink "un." "${START_LINK}" remove_link_failed
+  ; Só remove a pasta do menu quando vazia; não toca em outros atalhos.
+  ${If} ${FileExists} "$SMPROGRAMS\Resenha\."
+    RMDir "$SMPROGRAMS\Resenha"
+  ${EndIf}
   ${If} ${FileExists} "$INSTDIR\."
     ClearErrors
     GetTempFileName $Previous "$OUTDIR"
     IfErrors remove_busy
     Delete "$Previous"
+    IfErrors remove_busy
     Rename "$INSTDIR" "$Previous"
     IfErrors remove_busy
     RMDir /r "$Previous"
+    IfErrors remove_payload_failed
   ${EndIf}
-  ReadRegDWORD $DesktopOwned HKCU "${ARP}" "DesktopShortcut"
-  ${If} $DesktopOwned == 1
-    Delete "${DESKTOP_LINK}"
-  ${EndIf}
-  Delete "${START_LINK}"
-  RMDir "$SMPROGRAMS\Resenha"
+  ClearErrors
   Delete "${UNINSTALLER}"
+  IfErrors remove_exe_failed
   DeleteRegKey HKCU "${ARP}"
+  IfErrors remove_registry_failed
   StrCpy $InstallError "Desinstalação concluída."
   Goto remove_done
   data_failed:
@@ -428,7 +582,21 @@ Section "Uninstall"
     SetErrorLevel 2
     Goto remove_done
   remove_busy:
-    MessageBox MB_OK|MB_ICONSTOP "Feche o Resenha pelo ícone perto do relógio (Sair) e tente novamente." /SD IDOK
+    StrCpy $InstallError "Feche o Resenha pelo ícone perto do relógio (Sair) e tente novamente."
+    Goto remove_failed
+  remove_link_failed:
+    StrCpy $InstallError "Não deu para apagar um atalho do Resenha. O aplicativo continua instalado. Feche o arquivo em uso e tente novamente."
+    Goto remove_failed
+  remove_payload_failed:
+    StrCpy $InstallError "Alguns arquivos do aplicativo ficaram em $Previous. Remova o bloqueio, apague essa pasta e tente novamente."
+    Goto remove_failed
+  remove_exe_failed:
+    StrCpy $InstallError "O aplicativo foi removido, mas o desinstalador está em uso. Feche o arquivo e tente novamente."
+    Goto remove_failed
+  remove_registry_failed:
+    StrCpy $InstallError "O aplicativo foi removido, mas não deu para retirar a entrada de Aplicativos instalados. Confira as permissões do Windows."
+  remove_failed:
+    MessageBox MB_OK|MB_ICONSTOP "$InstallError" /SD IDOK
     SetErrorLevel 2
     Quit
   remove_done:
