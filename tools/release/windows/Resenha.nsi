@@ -53,6 +53,11 @@ Var HeadingFont
 Var Stage
 Var Previous
 Var InstallError
+Var DataLocal
+Var DataHome
+Var ReportHandle
+Var ReportPath
+Var ReportWriteFailed
 
 Page custom InstallPage InstallChoice
 !define MUI_PAGE_HEADER_TEXT "Instalando o Resenha"
@@ -115,6 +120,99 @@ FunctionEnd
 
 Function un.RemoveProgress
   !insertmacro PROGRESS_FRAME "Removendo os arquivos do Resenha…"
+FunctionEnd
+
+Function un.RemoveStatus
+  FindWindow $0 "#32770" "" $HWNDPARENT
+  GetDlgItem $1 $0 1006
+  SendMessage $1 ${WM_SETTEXT} 0 "STR:$InstallError"
+FunctionEnd
+
+; Escreve os caminhos que ainda existem. Não atravessa links/junções.
+Function un.ListRemaining
+  Exch $0
+  Push $1
+  Push $2
+  Push $3
+  System::Call 'kernel32::GetFileAttributesW(w r0)i.r3'
+  ${If} $3 != -1
+    ClearErrors
+    FileWriteUTF16LE $ReportHandle "$0$\n"
+    ${If} ${Errors}
+      StrCpy $ReportWriteFailed 1
+    ${EndIf}
+    IntOp $1 $3 & 0x410
+    ${If} $1 == 16
+      FindFirst $1 $2 "$0\*"
+      ${DoWhile} $2 != ""
+        ${If} $2 != "."
+        ${AndIf} $2 != ".."
+          Push "$0\$2"
+          Call un.ListRemaining
+        ${EndIf}
+        FindNext $1 $2
+      ${Loop}
+      FindClose $1
+    ${EndIf}
+  ${EndIf}
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+Function un.RemoveData
+  StrCpy $DataLocal "$APPDATA\Resenha${PROFILE_SUFFIX}"
+  StrCpy $DataHome ""
+  ReadEnvStr $0 "USERPROFILE"
+  ${If} $0 != ""
+    StrCpy $DataHome "$0\.resenha${PROFILE_SUFFIX}"
+  ${EndIf}
+  ${If} ${FileExists} "$DataLocal"
+    RMDir /r "$DataLocal"
+  ${EndIf}
+  ${If} $DataHome != ""
+  ${AndIf} ${FileExists} "$DataHome"
+    RMDir /r "$DataHome"
+  ${EndIf}
+  ${If} ${FileExists} "$DataLocal"
+  ${OrIf} ${FileExists} "$DataHome"
+    ; Deixa o desinstalador e a entrada do Windows disponíveis para repetir.
+    StrCpy $InstallError "Ainda há dados do Resenha neste PC."
+    StrCpy $ReportPath ""
+    ClearErrors
+    GetTempFileName $0 "$TEMP"
+    ${IfNot} ${Errors}
+      Rename "$0" "$0-Resenha-dados.txt"
+      ${IfNot} ${Errors}
+        StrCpy $ReportPath "$0-Resenha-dados.txt"
+        ClearErrors
+        FileOpen $ReportHandle "$ReportPath" w
+        ${IfNot} ${Errors}
+          FileWriteUTF16LE /BOM $ReportHandle "Dados do Resenha que não foram apagados:$\n"
+          ${If} ${Errors}
+            StrCpy $ReportWriteFailed 1
+          ${EndIf}
+          Push "$DataLocal"
+          Call un.ListRemaining
+          ${If} $DataHome != ""
+            Push "$DataHome"
+            Call un.ListRemaining
+          ${EndIf}
+          FileClose $ReportHandle
+          ${If} $ReportWriteFailed == 1
+            Delete "$ReportPath"
+            StrCpy $ReportPath ""
+          ${EndIf}
+          Return
+        ${EndIf}
+        Delete "$ReportPath"
+      ${Else}
+        Delete "$0"
+      ${EndIf}
+      StrCpy $ReportPath ""
+    ${EndIf}
+  ${EndIf}
 FunctionEnd
 
 Function .onInit
@@ -279,7 +377,7 @@ Function un.RemovePage
   System::Call 'uxtheme::SetWindowTheme(p $Choice, w " ", w " ")'
   SetCtlColors $Choice F6F4F2 232222
   ${NSD_SetState} $Choice $Checked
-  !insertmacro TEXT 26u 122u 260u 13u "Não dá para desfazer essa escolha."
+  !insertmacro TEXT 26u 122u 260u 24u "Isso também apaga os dados que a versão portátil (ZIP) usa neste PC. Não dá para desfazer."
   Pop $0
   SetCtlColors $0 F4AE7B 232222
   nsDialogs::Show
@@ -293,7 +391,14 @@ FunctionEnd
 
 Section "Uninstall"
   SetDetailsPrint none
+  SetAutoClose false
   SetOutPath "$LOCALAPPDATA\Programs"
+  ${If} $Checked == ${BST_CHECKED}
+    Call un.RemoveData
+    ${If} $InstallError != ""
+      Goto data_failed
+    ${EndIf}
+  ${EndIf}
   ${If} ${FileExists} "$INSTDIR\."
     ClearErrors
     GetTempFileName $Previous "$OUTDIR"
@@ -311,17 +416,21 @@ Section "Uninstall"
   RMDir "$SMPROGRAMS\Resenha"
   Delete "${UNINSTALLER}"
   DeleteRegKey HKCU "${ARP}"
-  ${If} $Checked == ${BST_CHECKED}
-    RMDir /r "$APPDATA\Resenha${PROFILE_SUFFIX}"
-    ReadEnvStr $0 "USERPROFILE"
-    ${If} $0 != ""
-      RMDir /r "$0\.resenha${PROFILE_SUFFIX}"
-    ${EndIf}
-  ${EndIf}
+  StrCpy $InstallError "Desinstalação concluída."
   Goto remove_done
+  data_failed:
+    !insertmacro MUI_HEADER_TEXT "Não deu para apagar todos os dados" "Feche o Resenha e os arquivos em uso antes de tentar novamente."
+    ${If} $ReportPath != ""
+      MessageBox MB_OK|MB_ICONEXCLAMATION "Alguns dados não foram apagados. O Resenha continua instalado. Feche os arquivos em uso e tente de novo.$\n$\nVeja o que sobrou neste arquivo:$\n$ReportPath" /SD IDOK
+    ${Else}
+      MessageBox MB_OK|MB_ICONEXCLAMATION "Alguns dados não foram apagados. O Resenha continua instalado. Não foi possível gravar a lista. Confira estas pastas, feche os arquivos em uso e tente de novo:$\n$DataLocal$\n$DataHome" /SD IDOK
+    ${EndIf}
+    SetErrorLevel 2
+    Goto remove_done
   remove_busy:
     MessageBox MB_OK|MB_ICONSTOP "Feche o Resenha pelo ícone perto do relógio (Sair) e tente novamente." /SD IDOK
     SetErrorLevel 2
     Quit
   remove_done:
+    Call un.RemoveStatus
 SectionEnd
