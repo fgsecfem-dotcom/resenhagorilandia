@@ -18,7 +18,7 @@ const DJ_ID = 'dj-resenha';
 const DJ_NAME = 'DJ Resenha';
 const WEB_VIEWER = !native && location.protocol.startsWith('http');
 const WEB_VOICE = WEB_VIEWER && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
-let mobileUI = null, readInviteCode = null, roomMenuBack, ctxBack;
+let mobileUI = null, roomMenuBack, ctxBack;
 // The web viewer also works over LAN HTTP, where AudioWorkletNode is unavailable.
 // 2.4: o celular (com voz) também carrega o filtro de ruído com IA; se falhar, a call segue sem ele.
 if ((native || WEB_VOICE) && typeof AudioWorkletNode === 'function') { try { ({ RnnoiseWorkletNode } = await import('./vendor/ns/index.js')); } catch (e) { console.warn('rnnoise', e); } }
@@ -4463,29 +4463,42 @@ if (WEB_VIEWER) {
     if (e.target.closest('#text-channels [data-ch]')) setMobilePane('chat');
     if (e.target.closest('#voice-channels [data-vch]')) setMobilePane('call');
   });
-  if (globalThis.RESENHA_PWA) {
-    const field = $('#join-addr');
+  const pwa = globalThis.RESENHA_PWA;
+  const field = $('#join-addr');
+  const button = $('#btn-join');
+  if (pwa) {
+    button.disabled = true;
     field.labels[0].textContent = 'Código ou link da sala';
     field.autocapitalize = 'characters';
     field.setAttribute('enterkeyhint', 'go');
     $('#join-hint').textContent = 'A sala precisa estar aberta no PC de alguém da galera.';
     $('.home-brand p').textContent = 'Entre para conversar, falar e assistir à live da galera.';
-    $('#btn-join').onclick = () => {
-      const code = readInviteCode?.(field.value);
+  } else {
+    field.value = location.host;
+    field.closest('.field').hidden = true;
+    $('#join-hint').textContent = 'Você está no endereço da sala. Escolha seu nome e entre.';
+    button.onclick = () => joinRoom(location.host, $('#join-pass').value);
+    $('.home-brand p').textContent = 'Acompanhe a resenha da galera.';
+  }
+  const entryStatus = $('#pwa-entry-status');
+  import('./mobile.js').then(m => {
+    mobileUI = m.initMobile(window.__resenha);
+    if (!pwa) return;
+    if (!field.value) field.value = m.inviteCode(location.href) || LS.get('pwaLastCode', '');
+    button.onclick = () => {
+      const code = m.inviteCode(field.value);
       if (code) { field.value = code; joinByCode(code, $('#join-pass').value); }
       else $('#home-error').textContent = 'Cole o link do convite ou um código como K7P4-QX9M.';
     };
-  } else {
-    $('#join-addr').value = location.host;
-    $('#join-addr').closest('.field').hidden = true;
-    $('#join-hint').textContent = 'Você está no endereço da sala. Escolha seu nome e entre.';
-    $('#btn-join').onclick = () => joinRoom(location.host, $('#join-pass').value);
-    $('.home-brand p').textContent = 'Acompanhe a resenha da galera.';
-  }
-  import('./mobile.js').then(m => {
-    mobileUI = m.initMobile(window.__resenha);
-    readInviteCode = m.inviteCode;
-    if (globalThis.RESENHA_PWA && !$('#join-addr').value) $('#join-addr').value = readInviteCode(location.href) || LS.get('pwaLastCode', '');
+    if (entryStatus) entryStatus.hidden = true;
+    button.disabled = false;
+  }).catch(error => {
+    console.warn('Não deu para carregar o cliente móvel', error);
+    if (!pwa) return;
+    (entryStatus || $('#home-error')).textContent = 'Não deu para carregar a entrada na sala. Recarregue e tente de novo.';
+    button.textContent = 'Recarregar';
+    button.onclick = () => location.reload();
+    button.disabled = false;
   });
 }
 registerShortcuts();

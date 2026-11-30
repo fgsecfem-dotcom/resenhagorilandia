@@ -4,15 +4,19 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
+const http = require('node:http');
 if (!process.versions.electron) {
   const { spawnSync } = require('node:child_process');
-  const temp = process.env.TMPDIR && fs.existsSync(process.env.TMPDIR) ? process.env.TMPDIR : os.tmpdir();
+  const temp = process.env.RESENHA_MOBILE_TEST_ROOT || os.tmpdir();
   const dir = fs.mkdtempSync(path.join(temp, 'resenha-layout-'));
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
-  try {
-    const child = spawnSync(process.execPath, [require.resolve('electron/cli.js'), __filename, dir], { env, stdio: 'inherit' });
+  const run = (...args) => {
+    const child = spawnSync(require('electron'), [`--user-data-dir=${path.join(dir, 'chromium')}`, ...args], { env, stdio: 'inherit', timeout: 60_000 });
     if (child.error) throw child.error;
-    process.exitCode = child.status ?? 1;
+    return child.status ?? 1;
+  };
+  try {
+    process.exitCode = run(path.resolve(__dirname, '../pwa/build-pwa.js'), path.join(dir, 'pwa')) || run(__filename, dir);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
@@ -21,15 +25,36 @@ if (!process.versions.electron) {
 const { app, BrowserWindow } = require('electron');
 const { createServer } = require('../server');
 const delay = ms => new Promise(r => setTimeout(r, ms));
-const dir = process.argv[2];
-if (!dir) throw Error('Rode com npm run test:mobile-layout');
+const dir = process.argv[process.argv.length - 1];
+if (!fs.existsSync(path.join(dir, 'pwa'))) throw Error('Rode com npm run test:mobile-layout');
 app.setPath('userData', path.join(dir, 'chromium'));
 app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 app.commandLine.appendSwitch('use-fake-ui-for-media-stream');
 const android = 'Mozilla/5.0 (Linux; Android 13; Pixel 3a) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 const ios = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 const sizes = [[360,740,android], [390,844,ios], [430,932,ios], [844,390,ios], [820,1180,android]];
-let win, server;
+let win, server, web;
+const invite = 'K7P4-QX9M';
+const types = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json',
+  '.webmanifest':'application/manifest+json', '.wasm':'application/wasm', '.png':'image/png', '.woff2':'font/woff2' };
+let mobileResponse = null;
+
+async function serveBuild() {
+  const root = path.join(dir, 'pwa');
+  web = http.createServer(async (req, res) => {
+    const name = new URL(req.url, 'http://localhost').pathname.slice(1) || 'index.html';
+    const file = path.resolve(root, name);
+    if (!file.startsWith(root + path.sep)) { res.writeHead(404).end(); return; }
+    if (name === 'mobile.js' && mobileResponse && !await mobileResponse) { res.writeHead(404).end(); return; }
+    try {
+      const body = await fs.promises.readFile(file);
+      res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+      res.end(body);
+    } catch { res.writeHead(404).end(); }
+  });
+  await new Promise((resolve, reject) => web.once('error', reject).listen(Number(process.env.RESENHA_MOBILE_WEB_PORT) || 0, '127.0.0.1', resolve));
+  return `http://127.0.0.1:${web.address().port}`;
+}
 
 async function freePort() {
   const probe = net.createServer();
@@ -40,15 +65,20 @@ async function freePort() {
 }
 
 app.whenReady().then(async () => {
-  const port = await freePort();
-  server = createServer({ port, roomName: 'Sala de teste', dataDir: path.join(dir, 'room'), log() {} });
+  const port = Number(process.env.RESENHA_MOBILE_ROOM_PORT) || await freePort();
+  server = createServer({ port, code: invite, roomName: 'Sala de teste', dataDir: path.join(dir, 'room'), log() {} });
   await server.listen();
+  const origin = await serveBuild();
   win = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } });
   await win.loadURL('about:blank');
   const wc = win.webContents;
   wc.debugger.attach();
   const cdp = (method, args) => wc.debugger.sendCommand(method, args);
-  const ev = js => wc.executeJavaScript(js, true);
+  const ev = async expression => {
+    const r = await cdp('Runtime.evaluate', {expression, awaitPromise:true, returnByValue:true, userGesture:true});
+    if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r.result.value;
+  };
   const wait = async js => {
     for(let i = 0; i < 100; i++){ if(await ev(js)) return; await delay(30); }
     throw Error('Tempo esgotado: ' + js);
@@ -79,19 +109,100 @@ app.whenReady().then(async () => {
     }
   }
 
-  await size(...sizes[0]);
-  await win.loadURL(`http://127.0.0.1:${port}/`);
-  await ev(`localStorage.setItem('resenha.profile', JSON.stringify({name:'Layout',color:'#935536'}))`);
-  await win.loadURL(`http://127.0.0.1:${port}/`);
-  await wait(`document.body.classList.contains('web-viewer')`);
+  // Só a descoberta externa é substituída: mesmo build, e HTTP/WS reais da sala local.
+  await win.loadURL(origin);
+  await cdp('Page.enable');
+  await cdp('Network.enable');
+  await cdp('Network.setBypassServiceWorker', { bypass: true });
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+    localStorage.setItem('resenha.profile', JSON.stringify({name:'Layout',color:'#935536'}));
+    window.qaInviteTouches = 0;
+    document.addEventListener('touchend', e => { if (e.isTrusted && e.target.id === 'btn-join') window.qaInviteTouches++; }, true);
+    Object.defineProperty(window, 'RESENHA_PWA', { configurable:true, set(pwa) {
+      Object.defineProperty(window, 'RESENHA_PWA', { value: Object.assign(pwa, {
+        base: 'http://127.0.0.1:${port}',
+        connect: async code => { if (code !== '${invite}') throw Error('notfound'); },
+        http: async ({path}) => ({body: await (await fetch('http://127.0.0.1:${port}' + path)).arrayBuffer()}),
+        socket: () => new WebSocket('ws://127.0.0.1:${port}'),
+      }) });
+    } });` });
+  const tap = async selector => {
+    await ev(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'nearest'})`);
+    await delay(45);
+    const [x,y,hit] = await ev(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)}), r = el.getBoundingClientRect();
+      const x = r.x + r.width/2, y = r.y + r.height/2;
+      return [x,y,el.contains(document.elementFromPoint(x,y))];
+    })()`);
+    assert.ok(hit, `Toque encoberto: ${selector}`);
+    await cdp('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{x,y}]});
+    await cdp('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+    await delay(45);
+  };
+  const readJoin = () => ev(`({disabled:document.querySelector('#btn-join').disabled,
+    status:document.querySelector('#pwa-entry-status:not([hidden])')?.textContent || document.querySelector('#home-error').textContent,
+    button:document.querySelector('#btn-join').textContent, value:document.querySelector('#join-addr').value,
+    validation:document.querySelector('#home-error').textContent, touches:window.qaInviteTouches})`);
+  const enter = async value => {
+    await ev(`document.querySelector('#join-addr').value = ${JSON.stringify(value)}`);
+    await tap('#btn-join');
+  };
+  const load = async suffix => {
+    await win.loadURL(origin + suffix);
+    await wait(`document.body.classList.contains('web-viewer')`);
+  };
+  const joinedInvite = async () => {
+    try { await wait(`!!window.__resenha.S.myId`); }
+    catch (e) { console.error('Entrada:', await readJoin()); throw e; }
+    assert.equal(await ev(`window.__resenha.S.code`), invite);
+  };
+  const link = `${origin}/#${invite}`;
+  await size(...sizes[1]);
+  let release;
+  mobileResponse = new Promise(resolve => { release = resolve; });
+  await load('/?mobile=atrasado');
+  await enter(invite);
+  const delayed = await readJoin();
+  release(true);
+  await wait(`!!document.querySelector('#pwa-install')`);
+  assert.equal(await ev(`document.querySelector('#join-addr').value`), invite, 'não sobrescreve o código digitado durante a espera');
+  await tap('#btn-join');
+  await joinedInvite();
+  mobileResponse = new Promise(resolve => { release = resolve; });
+  await load(`/?mobile=ausente#${invite}`);
+  await enter(link);
+  release(false);
+  await wait(`document.querySelector('#btn-join').textContent === 'Recarregar'`).catch(() => {});
+  const failed = await readJoin();
+  console.log('Convite / módulo:', JSON.stringify({delayed, failed}));
+  assert.equal(delayed.disabled, true, 'Entrar deve estar desabilitado enquanto mobile.js não responde');
+  assert.equal(delayed.touches, 1);
+  assert.equal(failed.touches, 1);
+  assert.equal(delayed.validation, '');
+  assert.equal(failed.validation, '');
+  assert.match(delayed.status, /preparando.*entrada/i);
+  assert.match(failed.status, /não deu para carregar.*entrada/i);
+  assert.equal(failed.button, 'Recarregar');
+  mobileResponse = null;
+  const reloaded = new Promise(resolve => wc.once('did-finish-load', resolve));
+  await tap('#btn-join');
+  await Promise.race([reloaded, delay(3500).then(() => { throw Error('Recarregar não navegou'); })]);
+  await wait(`document.querySelector('#pwa-install') && document.querySelector('#join-addr').value === '${invite}'`);
+  await enter(link);
+  await joinedInvite();
+  await load('/?mobile=restabelecido');
+  await wait(`document.querySelector('#pwa-install') && !document.querySelector('#btn-join').disabled`);
+  await enter('??');
+  assert.match((await readJoin()).status, /cole o link do convite/i, 'só um convite malformado recebe erro de formato');
   await click('#home-profile-d summary');
   for(const viewport of sizes) {
     await size(...viewport);
     await measure('entrada', ['#home-name', '#home-color', '#btn-join']);
   }
   await size(...sizes[0]);
-  await click('#btn-join');
-  await wait(`!!window.__resenha.S.myId`);
+  await click('#home-profile-d summary');
+  await enter(link);
+  await joinedInvite();
   await ev(`document.querySelectorAll('.first-tip button').forEach(b => b.click())`);
   for(const viewport of sizes) {
     await size(...viewport);
@@ -144,6 +255,8 @@ app.whenReady().then(async () => {
 
 async function finish(code) {
   win?.destroy();
+  web?.closeAllConnections();
+  web?.close();
   await server?.close();
   app.exit(code);
 }

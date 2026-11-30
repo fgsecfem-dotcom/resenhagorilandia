@@ -12,6 +12,13 @@
       try { await prompt.prompt(); return true; } catch { return false; }
     },
   };
+  // O cliente pode esperar por outros módulos antes de instalar o leitor de convites.
+  document.querySelector('#btn-join').disabled = true;
+  const entry = document.createElement('p');
+  entry.id = 'pwa-entry-status'; entry.className = 'muted small'; entry.setAttribute('role', 'status');
+  entry.textContent = 'Preparando a entrada na sala…';
+  document.querySelector('#home-error').before(entry);
+
   const offline = document.createElement('p');
   offline.id = 'pwa-offline'; offline.setAttribute('role', 'status');
   offline.textContent = 'Sem internet. Volte à rede para entrar na sala.';

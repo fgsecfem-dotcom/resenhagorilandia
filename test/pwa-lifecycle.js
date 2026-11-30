@@ -21,7 +21,7 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   const createElement = () => ({ setAttribute() {}, remove() { elements.delete(this.id); } });
   const reg = { ...eventTarget, update: async () => {}, waiting: { postMessage: data => messages.push(data) } };
   const sw = { ...eventTarget, controller: null, register: async () => reg, ready: Promise.resolve(reg) };
-  const home = { prepend: el => elements.set(el.id, el) };
+  const home = { prepend: el => elements.set(el.id, el), before: el => elements.set(el.id, el) };
   const doc = { ...eventTarget, createElement, querySelector: () => home, getElementById: id => elements.get(id),
     body: { appendChild: el => elements.set(el.id, el) } };
   const boot = { window: {}, addEventListener: eventTarget.addEventListener, matchMedia: () => ({matches:false}),
