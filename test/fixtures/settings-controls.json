@@ -1,5 +1,31 @@
 {
   "desktop": {
+    "voz": [
+      "st-ag",
+      "st-ai",
+      "st-auto",
+      "st-ec",
+      "st-in",
+      "st-mg",
+      "st-mic-test",
+      "st-noise-mode",
+      "st-out",
+      "st-snd",
+      "st-thr",
+      "st-vad"
+    ],
+    "filtros": [
+      "fx:agudo",
+      "fx:custom",
+      "fx:demonio",
+      "fx:esquilo",
+      "fx:grave",
+      "fx:monstro",
+      "fx:normal",
+      "fx:robo",
+      "st-monitor",
+      "st-semis"
+    ],
     "aparencia": [
       "app-icon:ceu",
       "app-icon:chiclete",
@@ -56,36 +82,6 @@
       "st-photo",
       "st-status"
     ],
-    "voz": [
-      "st-ag",
-      "st-ai",
-      "st-auto",
-      "st-ec",
-      "st-in",
-      "st-mg",
-      "st-mic-test",
-      "st-noise-mode",
-      "st-out",
-      "st-perf",
-      "st-snd",
-      "st-thr",
-      "st-vad"
-    ],
-    "filtros": [
-      "fx:agudo",
-      "fx:custom",
-      "fx:demonio",
-      "fx:esquilo",
-      "fx:grave",
-      "fx:monstro",
-      "fx:normal",
-      "fx:robo",
-      "st-monitor",
-      "st-semis"
-    ],
-    "janela": [
-      "st-quit-on-close"
-    ],
     "atalhos": [
       "st-key-chat",
       "st-key-deafen",
@@ -95,6 +91,9 @@
       "st-key-ptt",
       "st-key-share",
       "st-ptt-release"
+    ],
+    "janela": [
+      "st-quit-on-close"
     ],
     "desempenho": [
       "st-game-mode"
@@ -112,6 +111,9 @@
       "ov-test",
       "ov-train"
     ],
+    "dados": [
+      "st-perf"
+    ],
     "rodape": [
       "st-updates"
     ]
@@ -127,6 +129,7 @@
     "palette:petroleo",
     "palette:pipoca",
     "palette:vinho",
+    "st-perf",
     "web-color",
     "web-install",
     "web-mic-test",

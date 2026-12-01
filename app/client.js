@@ -3789,6 +3789,8 @@ function perfWatchJank(on) {
     perf.obs.observe({ type: 'longtask' });
   } catch { perf.obs = null; }
 }
+const PERF_LABEL = 'Enviar dados anônimos de uso e desempenho';
+const PERF_DESC = 'Contagens por dia e, na call, CPU, memória e qualidade. Sem nome, sala, IP ou mensagens.';
 const perfOn = () => !WEB_VIEWER && !!native?.performanceSample && settings.perfTelemetry !== false;
 function perfInstall() {
   let id = LS.get('perfId', '');
@@ -3814,7 +3816,7 @@ function renderPerfNotice() {
   if (V.joined || !perfOn() || window.ResenhaSkins?.has(settings.theme)) { note?.remove(); return; }
   if (note || S.away || $('#main').classList.contains('hidden') || LS.get('perfNotice', false)) return;
   const el = document.createElement('aside'); el.id = 'perf-note';
-  el.innerHTML = '<span>Enviamos dados anônimos de desempenho. Desative em Configurações › Voz.</span><button type="button" class="btn">Entendi</button>';
+  el.innerHTML = '<span>Enviamos dados anônimos de uso e desempenho. Desative em Configurações › Dados de uso.</span><button type="button" class="btn">Entendi</button>';
   $('button', el).onclick = () => el.remove();
   $('#call').append(el);
   LS.set('perfNotice', true);
@@ -4013,7 +4015,7 @@ function openViewerSettings(tab) {
     ...(WEB_VOICE ? [{ id: 'voz', name: 'Voz', glyph: 'mic', description: 'Confira seu microfone.', content: settingsCard(
       settingsRow('Entrada de áudio', '<button type="button" class="btn" id="web-mic-test">Testar microfone</button>', { description: 'Confira se o Resenha está recebendo sua voz.' })) }] : []),
     { id: 'dados', name: 'Dados de uso', glyph: 'signal', description: 'Ajude a decidir o que melhorar.', content: settingsCard(
-      settingsSwitch('Enviar dados anônimos de uso', 'st-perf', settings.perfTelemetry !== false, { descriptionId: 'st-perf-note', description: 'Contagens por dia, sem nome, sala ou mensagens.' })) },
+      settingsSwitch(PERF_LABEL, 'st-perf', settings.perfTelemetry !== false, { descriptionId: 'st-perf-note', description: PERF_DESC })) },
     ...(install ? [{ id: 'app', name: 'Aplicativo', glyph: 'download', description: 'Abra o Resenha pela tela inicial.', content: settingsCard(
       settingsRow('Acesso rápido', '<button class="btn" id="web-install">Instalar na tela inicial</button>', { description: 'Adicione um atalho do Resenha neste aparelho.' })) }] : []),
   ];
@@ -4081,8 +4083,7 @@ async function openSettings(tab) {
       settingsCard(
         settingsSwitch('Cancelamento de eco', 'st-ec', settings.echoCancellation, { description: 'Evita que o som da call volte pelo microfone.' }),
         settingsSwitch('Ganho automático', 'st-ag', settings.autoGain, { description: 'Compensa variações no volume da sua voz.' }),
-        settingsSwitch('Sons de entrar/sair', 'st-snd', settings.sounds, { description: 'Toca um aviso quando alguém entra ou sai da call.' }),
-        native?.performanceSample ? settingsSwitch('Enviar dados anônimos de uso e desempenho', 'st-perf', settings.perfTelemetry !== false, { descriptionId: 'st-perf-note', description: 'Contagens por dia de uso e, durante a call, CPU, memória e qualidade. Sem nome, sala, IP ou mensagens. Ajuda a decidir o que melhorar.' }) : '') },
+        settingsSwitch('Sons de entrar/sair', 'st-snd', settings.sounds, { description: 'Toca um aviso quando alguém entra ou sai da call.' })) },
     { id: 'filtros', name: 'Filtros de voz', glyph: 'wave', content: settingsCard(
       settingsRow('Efeito de voz', `<div class="fx-grid">${fxBtns}</div>`, { wide: true, description: 'Muda sua voz pra todo mundo da call.' }),
       settingsRange('Tom personalizado', 'st-semis', -12, 12, settings.pitchSemis, { unit: ' semitons', signed: true, rowId: 'st-semis-box', child: true, description: 'Disponível quando você escolhe o efeito Personalizado.' }),
@@ -4103,6 +4104,7 @@ async function openSettings(tab) {
         descriptionId: 'st-game-note', description: `Ligado por padrão. Quando um jogo está em primeiro plano, o Resenha pausa os efeitos visuais e dá prioridade ao jogo; voz e live continuam. No teste com Path of Exile 2, o jogo rodou com o mesmo FPS de quando estava sozinho.<span id="st-game-status" role="status" ${gameMode.active ? '' : 'hidden'}>Modo jogo ativo</span>` })) },
       { id: 'ilha', name: 'Overlay no jogo', glyph: 'layers', content: overlayClient.panelHTML() },
     ] : []),
+    ...(native?.performanceSample ? [{ id: 'dados', name: 'Dados de uso', glyph: 'shield', content: settingsCard(settingsSwitch(PERF_LABEL, 'st-perf', settings.perfTelemetry !== false, { descriptionId: 'st-perf-note', description: PERF_DESC })) }] : []),
   ];
   const { el } = settingsPage({ openModal, icon, sections, initial: tab || 'voz', opener,
     footer: `<span class="small" id="st-ver"></span>${native ? '<button class="btn" id="st-updates">Atualizações</button>' : ''}`,

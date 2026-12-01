@@ -95,6 +95,9 @@ export function createOverlayClient(d) {
 
   // ---- convite e treino guiado ----
   const keyLabel = () => { const k = cfg.key || defaultKey, c = CODE_OF[k]; return (c && layout?.get(c)) || k; };
+  // Pontuação sozinha vira um botão quase vazio: diga o nome da tecla e mostre o símbolo entre parênteses.
+  const PUNCT_NAMES = { Backquote: 'Tecla abaixo do Esc', Quote: 'Aspas simples', Comma: 'Vírgula', Period: 'Ponto', Minus: 'Hífen', Equal: 'Igual', Semicolon: 'Ponto e vírgula', Slash: 'Barra', BracketLeft: 'Colchete esquerdo', BracketRight: 'Colchete direito', Backslash: 'Barra invertida' };
+  const keyText = () => { const k = cfg.key || defaultKey, c = CODE_OF[k]; return c ? `${PUNCT_NAMES[c]} ( ${keyLabel()} )` : keyLabel(); };
   function trainingModal() {
     const steps = [['hold', `Segure a tecla <kbd>${esc(keyLabel())}</kbd>`], ['people-open', 'Clique nas pessoas para ver o volume de cada uma'], ['release', 'Solte a tecla: a ilha fecha sozinha']];
     const done = new Set();
@@ -119,7 +122,7 @@ export function createOverlayClient(d) {
     return settingsCard(
       settingsSwitch('Mostrar overlay no jogo', 'ov-en', cfg.enabled, { description: 'Veja quem está falando e ajuste o volume sem sair do jogo. Se não aparecer em tela cheia exclusiva, use janela sem bordas.' }))
       + settingsCard(
-        settingsRow('Tecla do overlay', `<button type="button" class="kbd" id="ov-key">${esc(keyLabel())}</button>`, { id: 'ov-key', description: `Segure <strong id="ov-key-name">${esc(keyLabel())}</strong> para usar os controles. Se o jogo usa essa tecla, escolha outra.<span id="ov-mode" role="status"></span>` }),
+        settingsRow('Tecla do overlay', `<button type="button" class="kbd" id="ov-key">${esc(keyText())}</button>`, { id: 'ov-key', description: `Segure a tecla <strong id="ov-key-name">${esc(keyLabel())}</strong> para usar os controles. Se o jogo usa essa tecla, escolha outra.<span id="ov-mode" role="status"></span>` }),
         settingsRow('Mostrar em', sel('ov-mode-sel', [['jogos', 'Só nos jogos'], ['sempre', 'Sempre, em qualquer programa']], cfg.mode), { id: 'ov-mode-sel', description: 'No modo "Sempre" a tecla fica reservada para a ilha em todos os programas, menos navegadores e similares. Prefira uma tecla F ou Insert.' }),
         settingsSwitch('Também em qualquer programa em tela cheia', 'ov-fs', cfg.fullscreen, { description: 'Pode aparecer em filmes e apresentações.' }),
         settingsRow('Canto padrão', sel('ov-corner', CORNERS, cfg.corner), { id: 'ov-corner', description: 'Cada jogo lembra o seu canto: segure a tecla e arraste a alça da ilha.' }),
@@ -168,9 +171,9 @@ export function createOverlayClient(d) {
         let key = e.key === 'Escape' ? null : /^F\d{1,2}$/.test(e.key) ? e.key : KEY_NAMES[e.code] || PUNCT[e.code] || (letter && letter[1]) || (digit && digit[1]) || null;
         if (key && /^[A-Z0-9]$/.test(key)) note('Tecla de letra ou número', 'ela deixa de funcionar no jogo enquanto a ilha está ativa. Prefira uma tecla F, Insert ou a abaixo do Esc.', 6000);
         if (key) { cfg.key = key; save(); }
-        k.textContent = $('#ov-key-name', el).textContent = keyLabel();
+        k.textContent = keyText(); $('#ov-key-name', el).textContent = keyLabel();
       };
-      k.onblur = () => { k.onkeydown = null; k.classList.remove('rec'); k.textContent = keyLabel(); };
+      k.onblur = () => { k.onkeydown = null; k.classList.remove('rec'); k.textContent = keyText(); };
     };
   }
 
