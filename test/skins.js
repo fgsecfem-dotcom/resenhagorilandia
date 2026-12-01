@@ -50,3 +50,15 @@ assert.deepEqual(defaultCamera(), { yaw: 0, pitch: 0, zoom: 1 }, 'restauração 
 const { roomLight } = require('../app/skins/ape.js');
 assert.deepEqual([0, 5, 6, 12, 17, 18, 23].map(roomLight), ['noite', 'noite', 'dia', 'dia', 'dia', 'noite', 'noite']);
 console.log('PASS: luz do Apê vira às 06h e às 18h locais');
+
+const { roomArtwork } = require('../app/skins/ape.js');
+const style = { color:'#bd836a', ini:'A', ink:'#0b0638', day:true };
+const detailed = roomArtwork('lounge', style);
+assert.match(detailed, /class="ap-decal-floor"/);
+assert.match(detailed, /class="ap-decal-cafe"/);
+assert.match(detailed, /<radialGradient id="ap-\d+-contact"/);
+assert.match(detailed, /fill="url\(#ap-\d+-contact\)"/);
+assert.doesNotMatch(detailed, /<filter|<feGaussianBlur|<animate/);
+assert.doesNotMatch(roomArtwork('cinema', style), /class="ap-decal-cafe"/);
+assert.ok((detailed.match(/<polygon /g) || []).length <= 380, 'as faces internas dos voxels não entram no SVG');
+console.log('PASS: decalques e sombras estáticos do Apê, sem filtros');

@@ -18,7 +18,6 @@
     return [x + (w - width) / 2, y + (h - height) / 2, width, height];
   }
   const roomLight = hour => hour >= 6 && hour < 18 ? 'dia' : 'noite';
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { orbit, projection, cameraBox, defaultCamera, roomLight }; return; }
 
   let uid = 0;
   // Motor isométrico do tema Apê: caixas em coordenadas de mundo (x,y,z), ordenadas por separação real
@@ -71,7 +70,17 @@
     }
 
     // ---------- peças ----------
-    const voxels = (S, x0, y0, z0, cells, cols, v = 0.42) => cells.forEach(([i, j, k], n) => S.box(x0 + i * v, y0 + j * v, z0 + k * v, v, v, v, cols[(((i * 7 + j * 3 + k * 5 + n) % cols.length) + cols.length) % cols.length]));
+    function voxels(S, x0, y0, z0, cells, cols, v = 0.42) {
+      const key = (i, j, k) => `${i},${j},${k}`;
+      const solid = new Set(cells.map(([i, j, k]) => key(i, j, k)));
+      cells.forEach(([i, j, k], n) => {
+        // Uma face colada num vizinho não aparece em nenhuma vista do corte.
+        const noL = solid.has(key(i, j + 1, k)), noR = solid.has(key(i + 1, j, k)), noT = solid.has(key(i, j, k + 1));
+        if (noL && noR && noT) return;
+        const index = (i * 7 + j * 3 + k * 5 + n) % cols.length;
+        S.box(x0 + i * v, y0 + j * v, z0 + k * v, v, v, v, cols[(index + cols.length) % cols.length], { noL, noR, noT });
+      });
+    }
     function plant(S, x, y, z, size = 1, seed = 1) { // folhagem em voxels, sem sobreposição
       const cells = [], R = (a) => { const t = Math.sin(a * 91.3 + seed * 17.7) * 43758.5; return t - Math.floor(t); };
       const H = Math.round(4 + size * 3);
@@ -138,9 +147,10 @@
       o += face(pal.slabL, [[-T, N, 0], [N, N, 0], [N, N, -SL], [-T, N, -SL]]);
       o += face(pal.slabR, [[N, -T, 0], [N, N, 0], [N, N, -SL], [N, -T, -SL]]);
       o += face(pal.floor, [[0, 0, 0], [N, 0, 0], [N, N, 0], [0, N, 0]]);
-      // tábuas do piso, com emendas desencontradas
-      o += onZ(0, 0, 0, Array.from({ length: N - 1 }, (_, i) => `<line x1="0" y1="${i + 1}" x2="${N}" y2="${i + 1}" stroke="${pal.plank}" stroke-width="0.05"/>`).join('')
-        + Array.from({ length: N }, (_, j) => [2.5, 6.2, 9.4].map((u) => `<line x1="${(u + j * 1.7) % N}" y1="${j}" x2="${(u + j * 1.7) % N}" y2="${j + 1}" stroke="${pal.plank}" stroke-width="0.05"/>`).join('')).join(''));
+      // Emendas e veios em dois traçados: não vira uma floresta de <line>s.
+      const seams = Array.from({ length: N - 1 }, (_, i) => `M0 ${i + 1}H${N}`).join('')
+        + Array.from({ length: N }, (_, j) => [2.5, 6.2, 9.4].map(u => `M${((u + j * 1.7) % N).toFixed(2)} ${j}v1`).join('')).join('');
+      o += onZ(0, 0, 0, `<path d="${seams}" stroke="${pal.plank}" stroke-width=".05" fill="none"/>`);
       o += face(pal.wallL, [[0, 0, 0], [0, N, 0], [0, N, H], [0, 0, H]]);
       o += face(pal.wallR, [[0, 0, 0], [N, 0, 0], [N, 0, H], [0, 0, H]]);
       o += onX(0, N, H, `<rect x="0" y="${H - 1.6}" width="${N}" height="1.6" fill="url(#aoV)"/>`) + onY(0, 0, H, `<rect x="0" y="${H - 1.6}" width="${N}" height="1.6" fill="url(#aoV)"/>`);
@@ -190,7 +200,8 @@
         // sofá sob a janela, com almofada da cor da sala
         seats.push(...sofa(S, 0.35, 1.7, 5.2, '#d4a03c', rc));
         // mesinha de centro com pipoca, controle e canecas
-        S.box(3.1, 2.8, 0.75, 1.7, 2.9, 0.15, '#7a4b3a'); for (const [a, b2] of [[3.2, 2.9], [4.6, 2.9], [3.2, 5.5], [4.6, 5.5]]) S.box(a, b2, 0, 0.12, 0.12, 0.75, '#5c3528');
+        S.box(3.1, 2.8, 0.75, 1.7, 2.9, 0.15, '#7a4b3a', { fx: () => onZ(0.901, 4.12, 4.72,
+          '<g class="ap-decal-cafe" transform="rotate(8)"><rect width=".47" height=".67" rx=".03" fill="#e6dccc"/><rect x=".02" width=".43" height=".55" rx=".02" fill="#356f75"/><path d="M.06 .39l.1-.15 .09 .08 .10-.17 .07 .23Z" fill="#e4c384"/><path d="M.09 .46h.28m-.26 .04h.16" stroke="#fae9c9" stroke-width=".025"/></g>') }); for (const [a, b2] of [[3.2, 2.9], [4.6, 2.9], [3.2, 5.5], [4.6, 5.5]]) S.box(a, b2, 0, 0.12, 0.12, 0.75, '#5c3528');
         popcorn(S, 3.35, 3.05, 0.9); S.box(3.9, 4.3, 0.9, 0.6, 0.38, 0.1, '#1b1b2e', { t: '#2c2c48' }); S.box(4.1, 3.2, 0.9, 0.28, 0.28, 0.34, '#f2c14e'); S.box(3.5, 5.0, 0.9, 0.28, 0.28, 0.34, '#e9e3d5');
         // console, caixa de som, telão
         S.box(3.4, 0.12, 0, 4.6, 1.15, 1.0, '#5c3a55', { fx: (b) => onY(b.y + b.d, b.x, 1.0, `<rect x="0.15" y="0.15" width="2.1" height="0.7" fill="none" stroke="#3d2539" stroke-width="0.05"/><rect x="2.35" y="0.15" width="2.1" height="0.7" fill="none" stroke="#3d2539" stroke-width="0.05"/><rect x="1.1" y="0.45" width="0.3" height="0.06" fill="#d9b48f"/><rect x="3.3" y="0.45" width="0.3" height="0.06" fill="#d9b48f"/>`) });
@@ -216,6 +227,11 @@
         streamSeat = [10.3, 2.3, 3.15];
         // pôster acima da mesa
         framePic(S, 'R', 9.0, 11.4, 4.6, 6.9, (w, h) => `<rect width="${w}" height="${h}" fill="#ff8a5c"/><rect y="${h * 0.55}" width="${w}" height="${h * 0.45}" fill="#e0352b"/><circle cx="${w * 0.5}" cy="${h * 0.55}" r="${w * 0.24}" fill="#ffd479"/>` + [0.2, 0.32, 0.44].map((t) => `<rect y="${h * (0.55 + t * 0.5)}" width="${w}" height="0.08" fill="#ff8a5c"/>`).join('') + `<text x="${w / 2}" y="${h * 0.3}" text-anchor="middle" font-family="Rubik" font-weight="800" font-size="0.5" fill="#1a0c05">GG</text>`, '#1d1b36');
+        // Desenho baixo contraste no verniz, limitado às tábuas e abaixo dos móveis.
+        S.flats.push(onZ(0.002, 0, 0, `<path class="ap-decal-floor" d="${Array.from({ length: 16 }, (_, i) => {
+          const u = 0.3 + ((i * 43) % 95) / 10, v = 0.24 + ((i * 23) % 110) / 10;
+          return `M${u} ${v}q.19-.07 .45-.03t.66-.03m-.88 .17q.36-.06 .64-.02`;
+        }).join('')}" stroke="#f4dbb8" stroke-width=".025" opacity=".32" fill="none"/>`));
         // tapete com padrão
         S.floorFaces.push([sh(rc, 0.5), [[2.5, 1.6, 0], [8.5, 1.6, 0], [8.5, 9, 0], [2.5, 9, 0]]]);
         S.flats.push(onZ(0.004, 2.5, 1.6, `<rect width="6.0" height="7.4" fill="${sh(rc, 0.5)}"/><rect x="0.25" y="0.25" width="5.5" height="6.9" fill="none" stroke="#f2e6d0" stroke-width="0.08"/><rect x="0.45" y="0.45" width="5.1" height="6.5" fill="none" stroke="${sh(rc, 0.8)}" stroke-width="0.25"/>`
@@ -228,12 +244,20 @@
         S.box(6.6, 4.7, 0, 1.7, 1.6, 0.55, '#8c6bd6'); S.box(6.75, 4.85, 0.55, 1.4, 1.3, 0.35, '#9d7fe0'); S.box(6.75, 5.85, 0.9, 1.4, 0.5, 0.65, '#8c6bd6');
         seats.push([7.4, 5.3, 0.9]);
         // controle esquecido no tapete, planta grande no canto da frente
-        S.box(5.6, 6.9, 0, 0.55, 0.32, 0.1, '#e9e3d5');
+        S.box(5.6, 6.9, 0, 0.55, 0.32, 0.1, '#e9e3d5', { fx: () => onZ(.101, 5.6, 6.9,
+          '<path d="M.09 .15h.14m-.07-.07v.14" stroke="#3f3562" stroke-width=".04"/><circle cx=".4" cy=".13" r=".035" fill="#a93b57"/><circle cx=".46" cy=".19" r=".035" fill="#326e5a"/>') });
         pot(S, 10.6, 10.6, 0.9, 1.0); plant(S, 10.7, 10.7, 1.12, 1.2, 7);
         // --- cesto de vime da Amora (com o carregador esquecido em cima, como na foto)
-        const weave = (w, h, c1, c2) => Array.from({ length: Math.ceil(h / 0.16) }, (_, r) => Array.from({ length: Math.ceil(w / 0.3) + 1 }, (_, k) => `<rect x="${k * 0.3 - (r % 2) * 0.15}" y="${r * 0.16 + 0.02}" width="0.24" height="0.11" rx="0.04" fill="${(k + r) % 2 ? c1 : c2}"/>`).join('')).join('');
-        S.box(0.15, 10.5, 0, 1.9, 1.3, 1.0, '#33231c', { t: '#4a3329', fx: (b) => onY(b.y + b.d, b.x, 1.0, `<clipPath id="wv1"><rect width="1.9" height="1"/></clipPath><g clip-path="url(#wv1)">` + weave(1.9, 1.0, '#5a4034', '#4a3329') + `</g><rect x="0" y="0" width="1.9" height="0.1" fill="#6a4d3e"/>`)
-          + onX(b.x + b.w, b.y + b.d, 1.0, `<clipPath id="wv2"><rect width="1.3" height="1"/></clipPath><g clip-path="url(#wv2)">` + weave(1.3, 1.0, '#47322a', '#3a2920') + `</g><rect x="0" y="0" width="1.3" height="0.1" fill="#57402f"/>`)
+        const weave = (w, h, c1, c2) => {
+          const bands = ['', ''];
+          for (let r = 0; r < Math.ceil(h / .16); r++) for (let k = 0; k <= Math.ceil(w / .3); k++) {
+            const x = k * .3 - (r % 2) * .15, y = r * .16 + .075;
+            bands[(k + r) % 2] += `M${x.toFixed(2)} ${y.toFixed(3)}h.19`;
+          }
+          return `<path d="${bands[0]}" stroke="${c2}"/><path d="${bands[1]}" stroke="${c1}"/>`;
+        };
+        S.box(0.15, 10.5, 0, 1.9, 1.3, 1.0, '#33231c', { t: '#4a3329', fx: (b) => onY(b.y + b.d, b.x, 1.0, `<clipPath id="wv1"><rect width="1.9" height="1"/></clipPath><g clip-path="url(#wv1)" stroke-width=".105" stroke-linecap="round">` + weave(1.9, 1.0, '#5a4034', '#4a3329') + `</g><rect x="0" y="0" width="1.9" height="0.1" fill="#6a4d3e"/>`)
+          + onX(b.x + b.w, b.y + b.d, 1.0, `<clipPath id="wv2"><rect width="1.3" height="1"/></clipPath><g clip-path="url(#wv2)" stroke-width=".105" stroke-linecap="round">` + weave(1.3, 1.0, '#47322a', '#3a2920') + `</g><rect x="0" y="0" width="1.3" height="0.1" fill="#57402f"/>`)
           + onZ(1.001, 0.15, 10.5, Array.from({ length: 8 }, (_, i) => `<line x1="0" y1="${0.1 + i * 0.16}" x2="1.9" y2="${0.1 + i * 0.16}" stroke="#2a1c16" stroke-width="0.035"/>`).join('') + `<path d="M0.12 1.2 C0.4 0.75 0.2 0.45 0.5 0.3 S1.1 0.75 1.4 1.18" fill="none" stroke="#f2efe8" stroke-width="0.035"/>`) });
         S.box(1.5, 11.62, 1.0, 0.16, 0.16, 0.13, '#f4f4f2');
         S.box(2.45, 11.25, 0, 0.42, 0.42, 0.14, '#ff8ad8', { t: '#ffb3e6', fx: (b) => onZ(0.141, b.x, b.y, `<path d="M0.1 0.21 Q0.21 0.12 0.3 0.21 Q0.21 0.3 0.1 0.21Z M0.3 0.21 L0.36 0.15 L0.36 0.27Z" fill="#c2185b"/>`) });
@@ -291,6 +315,12 @@
     function room(kind, o, detailed = true) {
       const S = Scene(), base = shell(S, o.day ? DAY : PAL);
       const { seats, streamSeat } = furnish(S, kind, o);
+      if (kind === 'lounge') {
+        S.defs.push(`<radialGradient id="contact"><stop stop-color="#150d1b" stop-opacity="${o.day ? '.38' : '.52'}"/><stop offset="1" stop-color="#150d1b" stop-opacity="0"/></radialGradient>`);
+        S.flats.push(onZ(0.012, 0, 0, [[1.32, 4.28, 1.31, 3.1], [3.94, 4.26, 1.15, 1.95], [5.73, .67, 2.65, .83],
+          [10.32, 2.68, .97, .98], [11.05, 11.05, .9, .9], [7.43, 10.18, 1.42, .96], [7.45, 5.48, 1.20, 1.12], [1.09, 11.11, 1.23, .84]]
+          .map(([x, y, w, h]) => `<ellipse cx="${x}" cy="${y}" rx="${w}" ry="${h}" fill="url(#contact)"/>`).join('')));
+      }
       const vb = framing(view);
       // IDs únicos: a miniatura e a maquete podem ter luzes e decalques diferentes.
       const prefix = 'ap-' + uid++ + '-';
@@ -361,15 +391,27 @@
     const k = Math.min(canvas.width / w, canvas.height / h);
     ctx.resetTransform(); ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(k, 0, 0, k, (canvas.width - w * k) / 2 - x * k, (canvas.height - h * k) / 2 - y * k);
-    ctx.lineWidth = 0.7; ctx.lineJoin = 'round';
-    for (const [color, polygon] of mesh) {
+    for (let i = 0; i < mesh.length;) {
+      // Sem segundo passe de contorno no proxy; faces consecutivas da mesma cor dividem o preenchimento.
+      const color = mesh[i][0];
       ctx.beginPath();
-      for (let i = 0; i < polygon.length; i++) {
-        const [a, b, z] = polygon[i], u = xx * a + yx * b, v = xy * a + yy * b + zy * z;
-        if (i) ctx.lineTo(u, v); else ctx.moveTo(u, v);
-      }
-      ctx.closePath(); ctx.fillStyle = color; ctx.strokeStyle = color; ctx.fill(); ctx.stroke();
+      do {
+        const polygon = mesh[i++][1];
+        for (let j = 0; j < polygon.length; j++) {
+          const [a, b, z] = polygon[j], u = xx * a + yx * b, v = xy * a + yy * b + zy * z;
+          if (j) ctx.lineTo(u, v); else ctx.moveTo(u, v);
+        }
+        ctx.closePath();
+      } while (i < mesh.length && mesh[i][0] === color);
+      ctx.fillStyle = color; ctx.fill();
     }
+  }
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { orbit, projection, cameraBox, defaultCamera, roomLight,
+      roomArtwork: (kind, options) => iso.room(kind, options).svg,
+    };
+    return;
   }
 
   // Pipoca (cachorrinha branca, pelo enrolado, orelha creme, nariz marrom, língua de fora)
@@ -983,8 +1025,9 @@
       const next = orbit(angle.yaw + dx * 0.24, angle.pitch - dy * 0.19);
       if (!g.mesh) {
         if (Math.hypot(dx, dy) < 5 || sameAngle(next, angle)) return;
-        const r = scene.getBoundingClientRect();
-        preview.width = Math.max(1, Math.round(r.width)); preview.height = Math.max(1, Math.round(r.height));
+        const r = scene.getBoundingClientRect(), scale = Math.min(1, 640 / r.width);
+        preview.width = Math.max(1, Math.round(r.width * scale));
+        preview.height = Math.max(1, Math.round(r.height * scale));
         g.ctx = preview.getContext('2d');
         if (!g.ctx) { finishOrbit(); return; }
         g.mesh = art.mesh();
