@@ -81,8 +81,12 @@ body.web-viewer {
 .web-viewer .pane-heading > span:first-child { font-size: 22px; overflow: hidden; text-overflow: ellipsis; }
 .web-viewer #sidebar { overflow: hidden; padding: 8px 12px 0; }
 .web-viewer #sidebar #channels { min-height: 0; padding-bottom: 10px; mask-image: none; }
-.web-viewer #sidebar :is(#room-header, #up-user, #btn-invite, .nsb-ib, .cat-add, .channel, .vu, .ou, .friend-row) { min-height: 44px; }
-.web-viewer #main #sidebar :is(.nsb-ib, .cat-add) { min-width: 44px; }
+/* Os temas compactam essas linhas no PC; no navegador o alvo é a linha toda. */
+html[data-tk] .web-viewer #main #sidebar :is(#room-header, #up-user, #btn-invite, .nsb-ib, .cat-add, .channel, .vu, .ou, .friend-row) {
+  min-width: 44px; min-height: 44px;
+}
+html[data-tk] .web-viewer #main #sidebar :is(.cat-add, .ch-edit) { min-width: 44px; min-height: 44px; opacity: 1; }
+html[data-tk] .web-viewer #main #sidebar .nsb-sec:has(.cat-add:not(.hidden):not([hidden])) { min-height: 44px; }
 .web-viewer #room-menu, .web-viewer #ctx-menu {
   max-width: calc(100% - max(8px, var(--edge-left)) - max(8px, var(--edge-right)));
   max-height: min(70dvh, 32rem); overflow: auto;
@@ -128,7 +132,11 @@ body.web-viewer {
 .web-viewer #call #pips { max-width: min(180px, 36%); }
 .web-viewer #call #pips .tile { min-height: 0; }
 .web-viewer #call .tile.is-screen .tile-tools { gap: 4px; padding: 3px; min-width: 0; border-radius: 15px; flex-wrap: wrap; justify-content: center; }
-html .web-viewer #call .tile.is-screen:not(:fullscreen) .tile-tools button { min-width: 44px; min-height: 44px; }
+/* A miniatura do PC usa 28px com !important. No toque ela também abre a tela cheia. */
+html .web-viewer #call #pips .tile.is-screen .tile-tools button[data-full] { min-width: 44px !important; min-height: 44px !important; }
+html .web-viewer #call .tile.is-screen:not(:fullscreen) .tile-tools button,
+html.glass .web-viewer #call .tile.is-screen:not(:fullscreen) .tile-tools button { min-width: 44px; min-height: 44px; }
+html .web-viewer #call .tile.is-screen .tile-tools button { min-width: 44px; min-height: 44px; }
 .web-viewer #call .tile.is-screen .tile-tools :is(.streamer-name, .live-exit-label, .live-mic-name) { display: none; }
 .web-viewer #call .tile.is-screen:not(:fullscreen) .tile-tools { opacity: 1; pointer-events: auto; bottom: 6px; }
 html .web-viewer #call .tile.is-screen .live-volume { min-height: 44px; }
@@ -192,6 +200,11 @@ html.reduce-motion .web-viewer #modal-root .overlay > .modal { animation: none; 
 .web-viewer .modal :is(.dj-add, .dj-actions, .dj-vol) { flex-wrap: wrap; }
 .web-viewer .modal .dj-add input { flex: 1 1 180px; }
 .web-viewer .modal .dj-vol input { flex: 1 1 90px; width: auto; }
+html.glass .web-viewer #modal-root .dj-vol input[type=range],
+html.glass .web-viewer #ctx-menu .ctx-row input[type=range] {
+  box-sizing: border-box; height: 44px !important; min-height: 44px !important; padding-block: 13px !important;
+  background-clip: content-box !important; box-shadow: none;
+}
 .web-viewer .modal #dm-messages { min-height: 64px; max-height: min(36dvh, 16rem); }
 .web-viewer .modal .dm-compose textarea { flex: 1; width: 0; }
 .web-viewer .modal .dm-compose { position: sticky; bottom: 0; background: var(--bg-main); padding-block: 6px; }

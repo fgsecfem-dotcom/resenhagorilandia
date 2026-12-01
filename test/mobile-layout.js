@@ -52,28 +52,37 @@ async function serveBuild() {
       res.end(body);
     } catch { res.writeHead(404).end(); }
   });
-  await new Promise((resolve, reject) => web.once('error', reject).listen(Number(process.env.RESENHA_MOBILE_WEB_PORT) || 0, '127.0.0.1', resolve));
+  const webPort = Number(process.env.RESENHA_MOBILE_WEB_PORT) || await freePort();
+  await new Promise((resolve, reject) => web.once('error', reject).listen(webPort, '127.0.0.1', resolve));
   return `http://127.0.0.1:${web.address().port}`;
 }
 
 async function freePort() {
-  const probe = net.createServer();
-  await new Promise((resolve, reject) => probe.once('error', reject).listen(0, '127.0.0.1', resolve));
-  const {port} = probe.address();
-  await new Promise(resolve => probe.close(resolve));
-  return port;
+  // Portas 9401–9405 são as reservadas para este trabalho; o teste não usa outras.
+  for (let port = 9401; port <= 9405; port++) {
+    const probe = net.createServer();
+    const ok = await new Promise(resolve => probe.once('error', () => resolve(false)).listen(port, '127.0.0.1', () => resolve(true)));
+    if (ok) { await new Promise(resolve => probe.close(resolve)); return port; }
+  }
+  throw Error('Sem porta livre entre 9401 e 9405');
 }
 
 app.whenReady().then(async () => {
   const port = Number(process.env.RESENHA_MOBILE_ROOM_PORT) || await freePort();
-  server = createServer({ port, code: invite, roomName: 'Sala de teste', dataDir: path.join(dir, 'room'), log() {} });
+  server = createServer({ port, code: invite, roomName: 'Sala de teste', dataDir: path.join(dir, 'room'), dj: {}, log() {} });
   await server.listen();
   const origin = await serveBuild();
-  win = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } });
+  win = new BrowserWindow({ show: false, webPreferences: { offscreen: true, backgroundThrottling: false } });
   await win.loadURL('about:blank');
   const wc = win.webContents;
   wc.debugger.attach();
-  const cdp = (method, args) => wc.debugger.sendCommand(method, args);
+  const cdp = async (method, args) => {
+    let timer;
+    try {
+      return await Promise.race([wc.debugger.sendCommand(method, args),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(Error('CDP sem resposta: ' + method)), 6000); })]);
+    } finally { clearTimeout(timer); }
+  };
   const ev = async expression => {
     const r = await cdp('Runtime.evaluate', {expression, awaitPromise:true, returnByValue:true, userGesture:true});
     if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
@@ -89,24 +98,42 @@ app.whenReady().then(async () => {
       screenOrientation: { type: width > height ? 'landscapePrimary' : 'portraitPrimary', angle: width > height ? 90 : 0 } });
     await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     await cdp('Emulation.setUserAgentOverride', { userAgent });
-    await ev('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    await wait(`innerWidth === ${width} && innerHeight === ${height}`);
+    await delay(50);
   };
   const issues = [];
-  async function measure(screen, selectors) {
-    const report = await ev(`(${function(selectors){
+  const samples = [];
+  async function measure(screen, selectors, scope = '') {
+    const report = await ev(`(${function(selectors, scope){
       const root = document.documentElement;
-      return { width: innerWidth, overflow: Math.max(root.scrollWidth, document.body.scrollWidth),
-        controls: selectors.map(selector => {
-          const el = document.querySelector(selector), r = el?.getBoundingClientRect();
+      const targets = new Map();
+      const visible = el => el && el.getClientRects().length && getComputedStyle(el).visibility === 'visible' && !el.closest('[inert]');
+      for (const selector of selectors) {
+        const elements = [...document.querySelectorAll(selector)].filter(visible);
+        if (!elements.length) targets.set(selector, null);
+        elements.forEach((el, index) => targets.set(index ? `${selector}:${index + 1}` : selector, el));
+      }
+      const rootEl = scope ? document.querySelector(scope) : null;
+      const query = 'button:not(:disabled), [role=button], [role=menuitem], summary, .ctx-item, input:not([type=hidden],[type=file],:disabled), textarea:not(:disabled), select:not(:disabled)';
+      for (const el of rootEl?.querySelectorAll(query) || []) {
+        if (!visible(el) || [...targets.values()].includes(el)) continue;
+        const label = el.id || el.getAttribute('aria-label') || el.textContent.trim().slice(0,45) || el.tagName;
+        targets.set(label + ':' + targets.size, el);
+      }
+      return {theme:root.dataset.tk, width: innerWidth, height: innerHeight, overflow: Math.max(root.scrollWidth, document.body.scrollWidth),
+        controls: [...targets].map(([selector, el]) => {
+          const r = el?.getBoundingClientRect();
           return [selector, r?.width || 0, r?.height || 0,
-            el?.matches('input,textarea,select') ? parseFloat(getComputedStyle(el).fontSize) : 16];
+            el?.matches('input:not([type=color],[type=range],[type=checkbox]),textarea,select') ? parseFloat(getComputedStyle(el).fontSize) : null];
         }) };
-    }})(${JSON.stringify(selectors)})`);
+    }})(${JSON.stringify(selectors)},${JSON.stringify(scope)})`);
     if(report.overflow !== report.width) issues.push(`${screen} @${report.width}: overflow ${report.overflow}`);
     for(const [sel, w, h, font] of report.controls) {
-      if(w < 44 || h < 44) issues.push(`${screen} @${report.width}: ${sel} ${w}×${h} <44`);
-      if(font < 16) issues.push(`${screen} @${report.width}: ${sel} fonte ${font}px <16`);
+      const label = `${report.theme} ${screen} @${report.width}×${report.height}: ${sel}`;
+      if(w < 43.95 || h < 43.95) issues.push(`${label} ${w.toFixed(1)}×${h.toFixed(1)} <44`);
+      if(font !== null && font < 16) issues.push(`${label} fonte ${font}px <16`);
     }
+    samples.push({screen, ...report});
   }
 
   // Só a descoberta externa é substituída: mesmo build, e HTTP/WS reais da sala local.
@@ -195,62 +222,126 @@ app.whenReady().then(async () => {
   await enter('??');
   assert.match((await readJoin()).status, /cole o link do convite/i, 'só um convite malformado recebe erro de formato');
   await click('#home-profile-d summary');
-  for(const viewport of sizes) {
-    await size(...viewport);
-    await measure('entrada', ['#home-name', '#home-color', '#btn-join']);
+  for (const theme of ['resenha', 'caderno']) {
+    await ev(`applyTheme('${theme}')`);
+    for (const viewport of theme === 'resenha' ? sizes : [sizes[1], sizes[3]]) {
+      await size(...viewport);
+      await measure('entrada', ['#home-name', '#home-color', '#join-addr', '#btn-join'], '#home');
+    }
   }
+  await ev(`applyTheme('resenha')`);
   await size(...sizes[0]);
   await click('#home-profile-d summary');
   await enter(link);
   await joinedInvite();
   await ev(`document.querySelectorAll('.first-tip button').forEach(b => b.click())`);
-  for(const viewport of sizes) {
-    await size(...viewport);
-    await click('#web-nav [data-mobile-pane=sidebar]');
-    await measure('sala', ['#room-header', '#btn-settings', '#web-nav [data-mobile-pane=sidebar]']);
-    await click('#web-nav [data-mobile-pane=chat]');
-    await measure('chat', ['#input', '#btn-send', '#btn-attach', '.right-nav [data-right=dm]']);
-    await click('#web-nav [data-mobile-pane=call]');
-    await measure('call', ['.vc-join', '#web-nav [data-mobile-pane=call]']);
-  }
-  await size(...sizes[1]);
-  await click('#web-nav [data-mobile-pane=call]');
+  const modal = '#modal-root .overlay:not([inert]) .modal';
+  const pane = name => click(`#web-nav [data-mobile-pane=${name}]`);
+  const back = async selector => {
+    await wait(`history.state?.resenhaMobileLayer === true`);
+    await ev('history.back()');
+    try { await wait(`!document.querySelector(${JSON.stringify(selector)}) && !!window.__resenha.S.myId`); }
+    catch (e) { console.error('Voltar:', await ev(`({state:history.state, path:location.search, dialogs:[...document.querySelectorAll('[role=dialog]')].map(d=>d.className)})`)); throw e; }
+  };
+  const settings = async () => {
+    await pane('sidebar');
+    await click('#btn-settings');
+    await wait(`!!document.querySelector('${modal}.web-settings')`);
+  };
+  const setTheme = async theme => {
+    await settings();
+    await click(`[data-web-theme=${theme}]`);
+    await wait(`document.documentElement.dataset.tk === '${theme}'`);
+    await back(modal);
+  };
+  const keyboards = [];
+  const screen = await ev(`({width:innerWidth,height:innerHeight})`);
+  assert.deepEqual(screen, {width:360,height:740});
+  await pane('call');
   await click('.vc-join');
   await wait('window.__resenha.V.joined');
-  await measure('call ativa', ['#cc-mute', '#cc-deafen', '#cc-leave', '#web-audio-options']);
-  await click('#web-nav [data-mobile-pane=chat]');
+  const peer = new (require('ws'))(`ws://127.0.0.1:${port}`);
+  await new Promise((resolve,reject) => { peer.once('open',resolve); peer.once('error',reject); });
+  peer.send(JSON.stringify({t:'hello', cid:'layout-peer', name:'Outra pessoa'}));
+  await wait(`document.querySelector('#online-users .ou')?.textContent.includes('Outra pessoa')`);
+  await pane('chat');
   await ev(`document.querySelector('#input').value = 'Texto comprido para conferir o botão de opções sem ficar em cima das palavras.'; window.__resenha.sendMessage()`);
   await wait(`!!document.querySelector('.msg.mine .msg-web-menu')`);
-  await measure('opções da mensagem', ['.msg.mine .msg-web-menu']);
-  const overlap = await ev(`(() => {
-    const row = document.querySelector('.msg.mine');
-    return row.querySelector('.text').getBoundingClientRect().right > row.querySelector('.msg-web-menu').getBoundingClientRect().left;
-  })()`);
-  if(overlap) issues.push('as opções da mensagem sobrepõem o texto');
+  await pane('call');
+  await click('#btn-dj');
+  await wait(`!!document.querySelector('#dj-in')`);
+  await back(modal);
   await ev(`(() => {
-    document.querySelector('#input').focus();
-    Object.defineProperty(visualViewport, 'height', { configurable:true, value:510 });
-    visualViewport.dispatchEvent(new Event('resize'));
+    const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 360;
+    canvas.getContext('2d').fillRect(0,0,640,360);
+    const r = window.__resenha;
+    r.startShareWithStream(canvas.captureStream(5), '720p30');
+    // A janela de teste não aparece na área de trabalho. Mostre a prévia local para medir seus controles.
+    r.V.windowVisible = true;
+    r.V.previewHidden = false;
+    r.renderCall();
   })()`);
-  await wait(`document.body.hasAttribute('data-web-keyboard')`);
-  const composerBottom = await ev(`document.querySelector('#composer').getBoundingClientRect().bottom`);
-  if(composerBottom > 510 || composerBottom < 470) issues.push(`compartimento de mensagem fora da área útil: ${composerBottom}`);
-  await ev(`delete visualViewport.height; document.querySelector('#input').blur(); visualViewport.dispatchEvent(new Event('resize'))`);
-  await wait(`!document.body.hasAttribute('data-web-keyboard')`);
+  await wait(`!!document.querySelector('#call [data-full]')`);
+  for (const theme of ['resenha', 'caderno']) {
+    if (theme !== 'resenha') await setTheme(theme);
+    for (const viewport of [sizes[1], sizes[3]]) {
+      await size(...viewport);
+      await pane('sidebar');
+      await measure('sala', ['#btn-invite', '#text-channels [data-ch]', '#voice-channels [data-vch]', '#voice-channels .vu[data-uid]', '#online-users .ou[data-uid]'], '#sidebar');
+      await measure('navegação', ['#web-nav [data-mobile-pane]']);
+      await click('#room-header');
+      await delay(180);
+      await measure('menu da sala', ['#room-menu [role=menuitem]'], '#room-menu');
+      await back('#room-header.open');
+      await settings();
+      await measure('temas', ['#web-name', '#web-color', '#web-motion', '[data-web-theme]', `${modal} [data-close]`], modal);
+      await back(modal);
+      await pane('chat');
+      await measure('chat', ['#input', '#btn-send', '#btn-attach', '.right-nav [data-right=dm]', '.msg.mine .msg-web-menu'], '#chat');
+      const overlap = await ev(`(() => {
+        const row = document.querySelector('.msg.mine');
+        return row.querySelector('.text').getBoundingClientRect().right > row.querySelector('.msg-web-menu').getBoundingClientRect().left;
+      })()`);
+      if(overlap) issues.push(`opções da mensagem sobrepõem o texto @${viewport[0]}`);
+      await click('.msg.mine .msg-web-menu');
+      await delay(450);
+      await measure('opções da mensagem', ['#ctx-menu .ctx-item'], '#ctx-menu');
+      await back('#ctx-menu:not(.hidden):not([inert])');
+      const keyboardHeight = viewport[1] === 844 ? 510 : 220;
+      await ev(`(() => {
+        document.querySelector('#input').focus();
+        Object.defineProperty(visualViewport, 'height', { configurable:true, value:${keyboardHeight} });
+        visualViewport.dispatchEvent(new Event('resize'));
+      })()`);
+      await wait(`document.body.hasAttribute('data-web-keyboard')`);
+      await measure('teclado simulado', ['#input', '#btn-send', '#btn-attach']);
+      const composerBottom = await ev(`document.querySelector('#composer').getBoundingClientRect().bottom`);
+      if(composerBottom > keyboardHeight || composerBottom < keyboardHeight - 40) issues.push(`compositor fora da área útil: ${composerBottom}/${keyboardHeight}`);
+      keyboards.push({theme, width: viewport[0], simulatedHeight:keyboardHeight, composerBottom});
+      await ev(`delete visualViewport.height; document.querySelector('#input').blur(); visualViewport.dispatchEvent(new Event('resize'))`);
+      await wait(`!document.body.hasAttribute('data-web-keyboard')`);
+      await pane('call');
+      await measure('call / miniatura da live', ['#cc-mute', '#cc-deafen', '#cc-leave', '#web-audio-options', '#btn-dj', '#pips [data-full]'], '#call');
+      await click('#pips .tile.is-screen');
+      await measure('live em foco', [], '.focus-main .tile-tools');
+      await click('.focus-main .tile.is-screen');
+      await click('#btn-dj');
+      await wait(`!!document.querySelector('#dj-in')`);
+      await measure('DJ', ['#dj-in', '#dj-go', '#dj-vol'], modal);
+      await back(modal);
+    }
+  }
+  peer.close();
+  await size(...sizes[1]);
   await cdp('Emulation.setSafeAreaInsetsOverride', {insets:{top:47,right:22,bottom:34,left:22}});
-  await click('#web-nav [data-mobile-pane=sidebar]');
+  await pane('sidebar');
   const safe = await ev(`(() => { const main = document.querySelector('#main'); const nav = document.querySelector('#web-nav');
     return [parseFloat(getComputedStyle(main).paddingTop), parseFloat(getComputedStyle(main).paddingLeft),
       parseFloat(getComputedStyle(main).paddingRight), parseFloat(getComputedStyle(nav).paddingBottom)]; })()`);
   if(safe.some((n, i) => n < [47,22,22,34][i])) issues.push(`reservas para recortes/barras: ${safe}`);
-  await click('#btn-settings');
-  await delay(300);
-  await measure('configurações', ['#web-name', '#web-color', '#modal-root .modal [data-close]']);
-  await ev('history.back()');
-  try { await wait(`!document.querySelector('#modal-root .overlay:not([inert])') && !!window.__resenha?.S.myId`); }
-  catch { issues.push('Voltar não fechou Configurações sem sair da sala'); }
+  if (process.env.RESENHA_MOBILE_EVIDENCE) fs.writeFileSync(process.env.RESENHA_MOBILE_EVIDENCE, JSON.stringify({samples, keyboards, safe, issues}, null, 2));
   assert.deepEqual(issues, []);
-  console.log('PASS: entrada, sala, chat, call, configurações: sem overflow, alvos ≥44, campos ≥16, reservas de borda e Voltar');
+  console.log('PASS: build PWA, toque no convite, sala/chat/call/live/temas/DJ, alvos ≥44, campos ≥16, teclado e bordas simulados, Voltar');
 }).then(() => finish(0), e => { console.error(e); return finish(1); });
 
 async function finish(code) {
