@@ -4,8 +4,10 @@
 // Aqui o navegador "fala" HTTP e WebSocket por dentro desses canais. Fotos e anexos passam pelo service worker (sw.js).
 'use strict';
 (() => {
-  const SIGNAL_URL = 'wss://resenha-signal.resenha-signal.workers.dev/ws'; // descoberta própria; MQTT público de reserva
-  const BROKERS = [SIGNAL_URL, 'wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081'];
+  const SIGNAL_URL = 'wss://resenha-signal.resenhagorilandia.workers.dev/ws'; // descoberta própria (conta do Felipe); MQTT público de reserva
+  const LEGACY_SIGNAL_URL = 'wss://resenha-signal.resenha-signal.workers.dev/ws'; // TRANSIÇÃO: Worker antigo, para achar salas de quem ainda está na 2.5
+  const RELAYS = [SIGNAL_URL, LEGACY_SIGNAL_URL];
+  const BROKERS = [...RELAYS, 'wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081'];
   const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];
   const CHUNK = 16 * 1024, enc = new TextEncoder(), dec = new TextDecoder();
   const norm = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -48,7 +50,7 @@
     };
     const open_ = open;
     const clients = BROKERS.map((url) => {
-      if (url === SIGNAL_URL) return relay(url);
+      if (RELAYS.includes(url)) return relay(url);
       const c = window.mqtt.connect(url, { connectTimeout: 8000, reconnectPeriod: 3000, keepalive: 30, clean: true, clientId: 'rs_' + rnd(6) });
       c.on('connect', () => c.subscribe(topic, { qos: 0 }));
       c.on('message', async (t, payload) => { if (t !== topic) return; const m = await open(payload); if (!m || !m.mid || seen.has(m.mid)) return; seen.add(m.mid); onMsg(m); });

@@ -46,7 +46,7 @@ const waitFor = async (X, cond, ms = 20000) => { const t0 = Date.now(); while (D
   try {
     let A = await cdp(9311), B = await cdp(9312);
     await sleep(1200);
-    await A.ev(`localStorage.clear(); localStorage.setItem('resenha.profile', JSON.stringify({name:'Lucas',color:'#eb459e'})); localStorage.setItem('resenha.lastHost', JSON.stringify({name:'gameplay de Deus',port:7801})); location.reload();`).catch(() => {});
+    await A.ev(`localStorage.clear(); localStorage.setItem('resenha.profile', JSON.stringify({name:'Ana',color:'#eb459e'})); localStorage.setItem('resenha.lastHost', JSON.stringify({name:'gameplay de Deus',port:7801})); location.reload();`).catch(() => {});
     await B.ev(`localStorage.clear(); localStorage.setItem('resenha.profile', JSON.stringify({name:'Palhaço Oculto',color:'#57f287'})); location.reload();`).catch(() => {});
     await sleep(2500);
     A = await cdp(9311); B = await cdp(9312);
@@ -73,7 +73,7 @@ const waitFor = async (X, cond, ms = 20000) => { const t0 = Date.now(); while (D
     out.fxParam = await B.ev(`return __resenha.V.fx.parameters.get('pitch').value.toFixed(3)`);
 
     // Chat: mensagem com menção, resposta, edição, exclusão
-    await B.ev(`document.querySelector('#input').value='oi @Lucas, bora?'; await __resenha.sendMessage()`);
+    await B.ev(`document.querySelector('#input').value='oi @Ana, bora?'; await __resenha.sendMessage()`);
     await sleep(500);
     out.mentionA = await A.ev(`const m=document.querySelector('#msg-list .msg:last-child'); return {cls:m.className, mention: m.querySelector('.mention')?.className}`);
     await A.ev(`const id=[...document.querySelectorAll('#msg-list .msg')].pop().dataset.id; __resenha.msgAction('reply', id); document.querySelector('#input').value='bora!'; await __resenha.sendMessage()`);

@@ -96,7 +96,8 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 // Identidade do app no Windows (barra de tarefas, atalhos, avisos). Rodando fora do pacote (testes), usa outra: senão o Windows
 // cria um atalho "Electron" com a mesma identidade e passa a mostrar o átomo do Electron no Resenha instalado.
-const APP_ID = app.isPackaged ? 'com.lucas.resenha' : 'com.lucas.resenha.dev';
+const { appUserModelId, migrateNotifications, linkUpdate } = require('./server/identity');
+const APP_ID = appUserModelId(app.isPackaged);
 app.setAppUserModelId(APP_ID);
 
 let win = null;
@@ -275,22 +276,32 @@ app.on('activate', showWindow);
 function refreshShortcutIcons() {
   if (process.platform !== 'win32' || !app.isPackaged) return;
   const icon = currentIcon().ico, exe = process.execPath.toLowerCase();
-  const dirs = [path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs'), app.getPath('desktop')];
+  const pinned = path.join(app.getPath('appData'), 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned');
+  const dirs = [path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs'), app.getPath('desktop'), path.join(pinned, 'TaskBar'), path.join(pinned, 'StartMenu')];
   for (const dir of dirs) {
     let names = []; try { names = fs.readdirSync(dir).filter((n) => n.toLowerCase().endsWith('.lnk')); } catch { continue; }
     for (const name of names) {
       try {
         const file = path.join(dir, name), link = shell.readShortcutLink(file);
-        if ((link.target || '').toLowerCase() === exe && (link.icon || '').toLowerCase() !== icon.toLowerCase()) shell.writeShortcutLink(file, 'update', { icon, iconIndex: 0 });
+        const patch = linkUpdate(link, exe, icon, APP_ID); // ícone novo e AppUserModelID atual (a 2.5 usava o id antigo)
+        if (patch) shell.writeShortcutLink(file, 'update', patch);
       } catch {}
     }
   }
+}
+
+// 2.5 → 3.0: o id do app mudou; leva a preferência de avisos do Windows para o id novo e apaga a chave do id antigo.
+function migrateLegacyIdentity() {
+  const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe');
+  const reg = (args) => new Promise((resolve) => require('child_process').execFile(exe, args, { windowsHide: true }, (err, out) => resolve({ code: err ? (err.code || 1) : 0, out: String(out || '') })));
+  migrateNotifications(reg).catch(() => {});
 }
 
 app.whenReady().then(async () => {
   if (!TEST_MODE) registerInvite(app, process.platform, process.execPath, process.env.PORTABLE_EXECUTABLE_FILE);
   overlay = createOverlay({ app, BrowserWindow, globalShortcut, screen: require('electron').screen, ipcMain, getMain: () => win, isTest: TEST_MODE && !process.env.RESENHA_TEST_OVERLAY }); // ilha por cima do jogo (opcional)
   setTimeout(refreshShortcutIcons, 5000);
+  if (process.platform === 'win32' && app.isPackaged && !TEST_MODE) migrateLegacyIdentity();
   const ses = session.defaultSession;
   ses.setPermissionRequestHandler((wc, perm, cb) => cb(['media', 'display-capture', 'notifications', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'speaker-selection'].includes(perm)));
   ses.setPermissionCheckHandler(() => true);

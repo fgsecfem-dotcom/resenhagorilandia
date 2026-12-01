@@ -560,6 +560,12 @@ Section "Uninstall"
   IfErrors remove_exe_failed
   DeleteRegKey HKCU "${ARP}"
   IfErrors remove_registry_failed
+  !ifndef QA_ISOLATE
+    ; Preferência de avisos do Windows do app: id atual e o da 2.5 (com.lucas.resenha). Só limpeza, sem checar erro.
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\br.com.resenha.app"
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\com.lucas.resenha"
+    ClearErrors
+  !endif
   !insertmacro DeleteStagedLink SavedStart
   !insertmacro DeleteStagedLink SavedDesktop
   IfErrors remove_backup_failed

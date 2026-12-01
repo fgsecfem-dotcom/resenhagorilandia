@@ -6,10 +6,15 @@ const crypto = require('crypto');
 const mqtt = require('mqtt');
 const {compareClaims}=require('./room-state');
 
-// 1º: descoberta própria (Cloudflare Worker, signal-worker/); os brokers MQTT públicos ficam de reserva.
-const SIGNAL_URL = 'wss://resenha-signal.resenha-signal.workers.dev/ws';
+// 1º: descoberta própria (Cloudflare Worker da conta do Felipe, signal-worker/); os brokers MQTT públicos ficam de reserva.
+// TRANSIÇÃO: o Worker antigo (de outra conta) continua anunciado e procurado para achar salas de quem ainda está na 2.5.
+// Quando todos atualizarem, apague LEGACY_SIGNAL_URL (ver RELATORIO da frente desvínculo).
+const SIGNAL_URL = 'wss://resenha-signal.resenhagorilandia.workers.dev/ws';
+const LEGACY_SIGNAL_URL = 'wss://resenha-signal.resenha-signal.workers.dev/ws';
+const RELAYS = [SIGNAL_URL, LEGACY_SIGNAL_URL];
 const BROKERS = [
   SIGNAL_URL,
+  LEGACY_SIGNAL_URL,
   'wss://broker.hivemq.com:8884/mqtt',
   'mqtts://broker.emqx.io:8883',
   'wss://test.mosquitto.org:8081',
@@ -59,7 +64,7 @@ class RelayClient {
 function brokerConn(url, log) {
   let b = pool.get(url);
   if (b) return b;
-  if (url === SIGNAL_URL) {
+  if (RELAYS.includes(url)) {
     const c = new RelayClient(url, log); b = { c, subs: new Map() };
     c.on('connect', () => { log('descoberta própria ok'); for (const t of b.subs.keys()) c.subscribe(t); }); c.on('error', (e) => log('descoberta própria erro', e.message));
     c.on('message', (t, payload) => { const hs = b.subs.get(t); if (hs) for (const h of hs) h(payload); });
@@ -113,7 +118,7 @@ class Tunnel {
     this.localPort = null; this.ready = false; this.seq = 0; this.pendingAnswer = null;
   }
   // Abre a conexão com a descoberta própria ao iniciar, para a primeira sala não pagar a conexão fria.
-  warm() { try { brokerConn(SIGNAL_URL, this.log); } catch {} }
+  warm() { for (const url of RELAYS) try { brokerConn(url, this.log); } catch {} }
   emit(ev) { if (this.win && !this.win.isDestroyed()) this.win.webContents.send('tun:event', ev); }
 
   async inspect(code, {claim=null, timeoutMs=2500, claimMs=1500, connectMs=20000, presence=false, cover=false} = {}) {

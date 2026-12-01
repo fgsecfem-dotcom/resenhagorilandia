@@ -81,7 +81,12 @@ work/electron-runtime/electron.exe work/resenhaapp/pwa/build-pwa.js work/pwa-dis
 Copiar `work/pwa-dist/` para um clone da branch `gh-pages`, fazer o commit "Resenha PWA <v>" e o push.
 
 ## Serviço de descoberta (Cloudflare)
-O código fica em `signal-worker/`. Para publicar, usar `sh tools/wrangler.sh deploy`, que precisa de `wrangler login` na conta Cloudflare do Felipe. Só mexer quando a issue pedir.
+O código fica em `signal-worker/` e é da conta Cloudflare do Felipe (`account_id` no `wrangler.toml`): `resenha-signal.resenhagorilandia.workers.dev`. Para publicar, usar `sh tools/wrangler.sh deploy`, que precisa de `wrangler login` nessa conta. Antes do primeiro deploy: `sh tools/wrangler.sh d1 create resenha-perf`, colar o `database_id` no `wrangler.toml` e `sh tools/wrangler.sh d1 migrations apply resenha-perf --remote`. Só mexer quando a issue pedir.
+
+**Transição 2.5 → 3.0.** O app e o PWA anunciam e procuram nos dois Workers (novo, antigo) e depois nos brokers MQTT, para a 3.0 achar salas de quem ainda está na 2.5. O desempenho (`PERF_URL`) vai só para o Worker novo. Para desligar o antigo, depois que todos atualizarem: apagar `LEGACY_SIGNAL_URL` (e `RELAYS`/`BROKERS`) em `tunnel-main.js` e `pwa/pwa.js`, ajustar o `test/identity.js`, publicar e só então apagar o Worker antigo na conta dele.
+
+## Identidade do app (AppUserModelID)
+`br.com.resenha.app` (`build.appId`, `server/identity.js`, `main.js`, CFBundleIdentifier do Mac; `.dev` fora do pacote). A 2.5 usava o id do antigo dono. A pasta de dados não muda (vem do `productName`, "Resenha"). Ao abrir a 3.0, o app regrava os atalhos do menu Iniciar, da área de trabalho e fixados na barra com o id novo, copia a preferência de avisos do Windows e apaga a chave do id antigo; o desinstalador limpa as duas chaves. No Mac, o id novo faz o sistema pedir de novo as permissões de microfone, câmera e tela.
 
 ## Avisos conhecidos
 - O Windows mostra o aviso do SmartScreen porque o app não tem certificado pago. Isso é esperado.

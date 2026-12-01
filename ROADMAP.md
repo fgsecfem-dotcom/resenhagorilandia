@@ -24,7 +24,7 @@ Pronto quando: as issues fecharem, os testes passarem e a 2.3.0 for publicada.
 
 ## Licença
 Objetivo: abrir o código com uma licença clara.
-- Pedir o ok do Lucas, autor original, e adicionar o `LICENSE` (#4, sugestão: MIT)
+- Escolher a licença do projeto e adicionar o `LICENSE` (#4, sugestão: MIT); decisão do Felipe
 
 ## Backlog
 Ideias sem data ficam como issues sem milestone. Quando uma for escolhida, ela entra num milestone aqui.

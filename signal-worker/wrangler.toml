@@ -1,4 +1,8 @@
+# Descoberta de salas e desempenho do Resenha. Conta do Felipe (resenhagorilandia): URL final
+# https://resenha-signal.resenhagorilandia.workers.dev (wss://.../ws e POST /perf).
 name = "resenha-signal"
+account_id = "5fb50b9259dda38676ab583e823f1458"
+workers_dev = true
 main = "src/index.js"
 compatibility_date = "2026-09-01"
 
@@ -10,10 +14,12 @@ class_name = "Hub"
 tag = "v1"
 new_sqlite_classes = ["Hub"]
 
-# Desempenho anônimo (rota /perf). Antes do deploy: `npx wrangler d1 create resenha-perf`,
-# copie o database_id aqui e rode `npx wrangler d1 migrations apply resenha-perf --remote`.
+# Desempenho anônimo (rota /perf). O banco antigo era de outra conta e NÃO existe na conta do Felipe.
+# Antes do primeiro deploy: `sh tools/wrangler.sh d1 create resenha-perf`, troque o database_id abaixo pelo que ele
+# imprimir e rode `sh tools/wrangler.sh d1 migrations apply resenha-perf --remote`.
+# Com o id de exemplo, `wrangler dev` (banco local) funciona, mas `deploy` falha de propósito.
 [[d1_databases]]
 binding = "PERF"
 database_name = "resenha-perf"
-database_id = "e5947d62-5e50-48e7-ace2-50ae682721ed"
+database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"

@@ -45,7 +45,7 @@ for arch in ['arm64','x64']:
      if p.suffix=='.app':j=plistlib.loads((p/'Contents/Info.plist').read_bytes());p=p/'Contents/MacOS'/j['CFBundleExecutable']
      elif p.suffix=='.framework':j=plistlib.loads((p/'Versions/A/Resources/Info.plist').read_bytes());p=p/'Versions/A'/j['CFBundleExecutable']
     nested=signature(p);assert nested['cdhash']==value['cdhash'],str(p)+' nested cdhash';checked+=1
- main=plistlib.loads((app/'Contents/Info.plist').read_bytes());assert main['LSMinimumSystemVersion']=='13.0';assert main['CFBundleIdentifier']=='com.lucas.resenha'
+ main=plistlib.loads((app/'Contents/Info.plist').read_bytes());assert main['LSMinimumSystemVersion']=='13.0';assert main['CFBundleIdentifier']=='br.com.resenha.app'
  r=Path('work/resenhaapp');dest=app/'Contents/Resources/app'
  for f in ['main.js','preload.js','capture-policy.js','updater.js']:
   assert (r/f).read_bytes()==(dest/f).read_bytes()

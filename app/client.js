@@ -3776,7 +3776,7 @@ document.addEventListener('drop', (e) => e.preventDefault());
 
 // ---------------- Desempenho anônimo (ligado por padrão; Configurações > Voz) ----------------
 // Uma leitura a cada 30 s durante a call e um resumo de ~2 KB no fim, em segundo plano. Se falhar, descarta.
-const PERF_URL = 'https://resenha-signal.resenha-signal.workers.dev/perf';
+const PERF_URL = 'https://resenha-signal.resenhagorilandia.workers.dev/perf';
 const perf = { timer: null, generation: 0, samples: [], startedAt: 0, sys: null, lt: null, obs: null };
 // 2.5: travadinhas na tela durante a call (tarefas de mais de 50 ms): o CPU médio baixo esconde isso.
 function perfWatchJank(on) {

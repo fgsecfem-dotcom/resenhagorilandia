@@ -9,7 +9,7 @@ for arch in ['arm64','x64']:
   old=helper.name;new=old.replace('Electron','Resenha',1);p=helper/'Contents/Info.plist';j=plistlib.loads(p.read_bytes());exe=j.get('CFBundleExecutable',j['CFBundleName']);newexe=exe.replace('Electron','Resenha',1)
   (helper/'Contents/MacOS'/exe).rename(helper/'Contents/MacOS'/newexe)
   suffix=new[new.index('(')+1:new.index(')')] if '(' in new else ''
-  j.update(CFBundleDisplayName=new[:-4],CFBundleName=new[:-4],CFBundleExecutable=newexe,CFBundleIdentifier='com.lucas.resenha.helper'+('.'+suffix if suffix else ''),CFBundleVersion=V)
+  j.update(CFBundleDisplayName=new[:-4],CFBundleName=new[:-4],CFBundleExecutable=newexe,CFBundleIdentifier='br.com.resenha.app.helper'+('.'+suffix if suffix else ''),CFBundleVersion=V)
   p.write_bytes(plistlib.dumps(j));helper.rename(helper.with_name(new))
   renames['Resenha.app/Contents/Frameworks/'+old+'/']='Resenha.app/Contents/Frameworks/'+new+'/'
   renames['/Contents/MacOS/'+exe]='/Contents/MacOS/'+newexe
