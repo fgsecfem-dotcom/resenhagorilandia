@@ -7,6 +7,7 @@ import { createMusic } from './music.js';
 import { createOverlayClient } from './overlay-client.js';
 import { badgeText, createUnread } from './chat-state.js';
 import { mentionMatches, mentionContext, mentionSuggestions } from './chat-mentions.js';
+import { createChatSearch } from './chat-search.js';
 import { clientIdentitySecret } from './client-identity.js';
 // Resenha: cliente (UI + voz WebRTC + chat + DJ). Módulo ES.
 let RnnoiseWorkletNode;
@@ -1301,6 +1302,7 @@ async function leaveRoom(endForAll) {
   window.FirstTips?.finish();
   S.closing = true;
   if (dmPanel) dmPanel.close();
+  chatSearchModal?.close();
   dmUnread.clear();
   exitAway();
   S.unread.clear(); updateChatBadge();
@@ -3023,7 +3025,9 @@ document.addEventListener('mousedown', (e) => {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { hideMenu(); $('.lightbox')?.remove(); } });
 // Atalhos da sala (mostrados nos menus): Ctrl+I convida, Ctrl+, abre as Configurações.
 document.addEventListener('keydown', (e) => {
-  if (!e.ctrlKey || e.altKey || e.shiftKey || $('#main').classList.contains('hidden') || $('#modal-root').children.length) return;
+  if ((!e.ctrlKey && !e.metaKey) || e.altKey || e.shiftKey || $('#main').classList.contains('hidden')) return;
+  if (e.key.toLowerCase() === 'f' && (chatSearchModal || !$('#modal-root > .overlay:not([inert])'))) { e.preventDefault(); openChatSearch(); return; }
+  if (!e.ctrlKey || $('#modal-root').children.length) return;
   if (e.key === 'i' || e.key === 'I') { e.preventDefault(); openInvite(); }
   else if (e.key === ',') { e.preventDefault(); openSettings(); }
 });
@@ -3076,6 +3080,48 @@ function renderChatHeader() {
 }
 
 // ---------------- Chat ----------------
+let chatSearchModal;
+const searchChat = createChatSearch();
+function openChatSearch() {
+  if (!S.myId) return;
+  if (chatSearchModal) { $('#chat-search-input', chatSearchModal.el).focus(); return; }
+  hideMentionPop();
+  closeRoomMenu();
+  let timer;
+  const modal = chatSearchModal = openModal(`<header><h2 id="chat-search-title">Buscar na sala</h2><button type="button" class="icon-btn" data-close aria-label="Fechar busca">${icon('x', 18)}</button></header>
+    <div class="body chat-search-body"><div class="field"><label for="chat-search-input">Palavra ou trecho da mensagem</label>
+    <input type="search" id="chat-search-input" maxlength="120" autocomplete="off" placeholder="Ex.: café com pão"></div>
+    <p class="muted small chat-search-status" role="status">A busca usa as mensagens disponíveis neste aparelho.</p>
+    <ul class="chat-search-results" aria-label="Resultados da busca"></ul></div>`,
+    { cls: 'chat-search-dialog', label: 'chat-search-title', onClose: () => { clearTimeout(timer); chatSearchModal = null; } });
+  const field = $('#chat-search-input', modal.el), resultsEl = $('.chat-search-results', modal.el), status = $('.chat-search-status', modal.el);
+  let results = [];
+  const render = () => {
+    clearTimeout(timer);
+    const query = field.value.trim();
+    const found = searchChat(S.history, query);
+    results = found.results;
+    status.textContent = !query ? 'A busca usa as mensagens disponíveis neste aparelho.' : !found.total ? 'Nenhuma mensagem encontrada.' :
+      found.total > results.length ? `Mostrando ${results.length} de ${found.total} resultados. Refine a busca para ver outros.` :
+      found.total === 1 ? '1 mensagem encontrada' : `${found.total} mensagens encontradas`;
+    resultsEl.innerHTML = results.map(({ msg, channelId, excerpt }, i) => `<li><button type="button" data-result="${i}">
+      <span class="search-result-meta"><b>${esc(msg.name)}</b><span>#${esc(chanById(channelId)?.name || channelId)} · ${esc(fmtTime(msg.ts))}</span></span>
+      <span class="search-result-excerpt">${esc(excerpt)}</span></button></li>`).join('');
+    resultsEl.scrollTop = 0;
+  };
+  field.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 90); });
+  field.addEventListener('keydown', e => {
+    if (e.isComposing) return;
+    if (e.key === 'Enter') { e.preventDefault(); render(); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); $('button', resultsEl)?.focus(); }
+  });
+  resultsEl.addEventListener('click', e => {
+    const result = results[e.target.closest('[data-result]')?.dataset.result];
+    if (!result) return;
+    modal.close(); jumpToMessage(result.channelId, result.msg.id);
+  });
+  field.focus();
+}
 function linkify(text, mentions) {
   text = text.replace(/\u0000/g, '');
   const blocks = [];
@@ -4084,7 +4130,7 @@ async function roomMenu(anchor) { // anchor: botão de onde o menu nasce (os tem
     ${it('invite', 'Convidar pessoas', 'userPlus', kbd('Ctrl I'))}
     ${it('copy', S.code ? 'Copiar código' : 'Copiar endereço', 'copy', S.code ? `<span class="n-code">${esc(fmtCode(S.code))}</span>` : '')}
     ${live.length ? `<hr><div class="n-label">Ao vivo agora</div>${live.map((u) => it('watch', esc(u.name), 'screen', `<span class="n-live">${V.watching?.has(u.id) ? 'assistindo' : 'assistir'}</span>`, '', `data-uid="${esc(u.id)}"`)).join('')}` : ''}
-    <hr>${it('members', 'Pessoas na sala', 'users', kbd(String(people.length)))}${it('newtext', 'Novo canal de texto', 'hash')}${it('newvoice', 'Novo canal de voz', 'volume')}
+    <hr>${it('search', 'Buscar na sala', 'search', kbd('Ctrl F'))}${it('members', 'Pessoas na sala', 'users', kbd(String(people.length)))}${it('newtext', 'Novo canal de texto', 'hash')}${it('newvoice', 'Novo canal de voz', 'volume')}
     ${S.isHost ? it('look', 'Personalizar sala', 'image') + it('icon', S.roomIcon ? 'Trocar ícone da sala' : 'Pôr ícone na sala', 'upload') + (S.roomIcon ? it('noicon', 'Tirar ícone da sala', 'trash') : '') + (S.code && people.some((u) => u.id !== S.myId && u.canHost) ? it('transfer', 'Transferir anfitrião', 'crown') : '') : ''}
     ${it('dnd', settings.doNotDisturb ? 'Desligar Não perturbe' : 'Ligar Não perturbe', settings.doNotDisturb ? 'bellOff' : 'bell', '', settings.doNotDisturb ? 'is-on' : '')}
     ${it('mute', muted ? 'Ativar avisos da sala' : 'Silenciar a sala', muted ? 'bell' : 'bellOff')}${fav !== null ? it('fav', fav ? 'Não abrir ao iniciar' : 'Abrir esta sala ao iniciar', 'star', '', fav ? 'is-on' : '') : ''}
@@ -4115,6 +4161,7 @@ async function roomMenu(anchor) { // anchor: botão de onde o menu nasce (os tem
   items.forEach((el) => el.onclick = async () => {
     closeRoomMenu();
     const a = el.dataset.a;
+    if (a === 'search') { openChatSearch(); return; }
     if (a === 'dnd') { settings.doNotDisturb = !settings.doNotDisturb; saveSettings(); toast(settings.doNotDisturb ? 'Não perturbe ligado em todas as salas.' : 'Não perturbe desligado.'); return; }
     if (a === 'invite') openInvite();
     if (a === 'fav') toggleFavorite();
@@ -4341,6 +4388,8 @@ function bind() {
   $('#btn-send').innerHTML = icon('send', 18);
   $('#btn-send').onclick = () => sendMessage();
   $('#btn-code').onclick = (e) => { e.stopPropagation(); if (S.code) copy(fmtCode(S.code)); };
+  $('#btn-chat-search').innerHTML = icon('search', 18);
+  $('#btn-chat-search').onclick = openChatSearch;
   $('#btn-chat-toggle').innerHTML = icon('chat', 18);
   $('#btn-chat-toggle').onclick = () => { if ($('#main').dataset.rightOpen === 'true') roomUI?.close(); else roomUI?.open('chat'); };
   $('#btn-settings').innerHTML = icon('settings', 17);
