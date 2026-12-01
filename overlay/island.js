@@ -56,13 +56,14 @@ function render() {
   renderMusicPanel(); renderPeople(); report();
 }
 function renderMusicPanel() {
+  clearInterval(tick); tick = null;
   const m = S.music; if (!m) return;
   $('play').innerHTML = m.paused ? ICON.play : ICON.pause;
   $('vic').innerHTML = m.vol === 0 ? ICON.mute : ICON.vol;
   if (document.activeElement !== $('mvol')) { $('mvol').value = m.vol; setFill($('mvol')); }
   $('mvv').textContent = Math.round(m.vol) + '%'; $('dur').textContent = fmt(m.dur);
   progress();
-  clearInterval(tick); tick = isl.classList.contains('m') && !m.paused ? setInterval(progress, 500) : null;
+  if (isl.classList.contains('m') && !m.paused && !S.cfg.gameMode) tick = setInterval(progress, 500);
 }
 function progress() {
   const m = S.music; if (!m) return;
@@ -72,7 +73,7 @@ function progress() {
 function setFill(el) { el.style.setProperty('--p', ((el.value - el.min) / (el.max - el.min)) * 100 + '%'); }
 function renderPeople() {
   const box = $('plist');
-  if (!S.users.length) { box.innerHTML = '<div class="empty-msg">Ninguém na call.</div>'; return; }
+  if (!S.users.length) { if (!box.dataset.key && box.firstChild) return; box.dataset.key = ''; box.innerHTML = '<div class="empty-msg">Ninguém na call.</div>'; return; }
   const key = S.users.map((u) => u.id + u.name).join();
   if (box.dataset.key !== key) {
     box.dataset.key = key;
@@ -90,9 +91,13 @@ function renderPeople() {
     row.querySelector('.av').classList.toggle('sp', S.speaking.has(id));
   });
 }
-let lastSize = '';
+let lastSize = '', sizeQueued = false;
 function report() {
-  requestAnimationFrame(() => {
+  if (sizeQueued) return;
+  sizeQueued = true;
+  // A janela oculta pode não receber rAF até termos tamanho para mostrá-la.
+  queueMicrotask(() => {
+    sizeQueued = false;
     if (isl.classList.contains('empty')) { if (lastSize !== '0') { lastSize = '0'; window.ilha.size(0, 0); } return; }
     const open = isl.classList.contains('m') || isl.classList.contains('p');
     const w = Math.max(topRow.offsetWidth + 10, open ? 274 : 0);
@@ -115,10 +120,12 @@ $('play').onclick = () => act({ k: 'music', a: 'toggle' });
 $('prev').onclick = () => act({ k: 'music', a: 'prev' });
 $('next').onclick = () => act({ k: 'music', a: 'next' });
 $('mvol').oninput = () => { const v = +$('mvol').value; setFill($('mvol')); $('mvv').textContent = v + '%'; if (S.music) S.music.vol = v; clearTimeout($('mvol').t); $('mvol').t = setTimeout(() => act({ k: 'music', a: 'vol', v }), 40); };
-let dragFrom = null;
-$('grip').onpointerdown = (e) => { if (!S.hold) return; $('grip').setPointerCapture(e.pointerId); dragFrom = { x: e.screenX, y: e.screenY }; window.ilha.drag({ phase: 'start' }); };
-$('grip').onpointermove = (e) => { if (dragFrom) window.ilha.drag({ phase: 'move', dx: e.screenX - dragFrom.x, dy: e.screenY - dragFrom.y }); };
-$('grip').onpointerup = () => { if (dragFrom) { dragFrom = null; window.ilha.drag({ phase: 'end' }); } };
+let dragging = false;
+function finishDrag(phase) { if (dragging) { dragging = false; window.ilha.drag({ phase }); } }
+$('grip').onpointerdown = (e) => { if (!S.hold || e.button !== 0) return; $('grip').setPointerCapture(e.pointerId); dragging = true; window.ilha.drag({ phase: 'start' }); };
+$('grip').onpointermove = () => { if (dragging) window.ilha.drag({ phase: 'move' }); };
+$('grip').onpointerup = () => finishDrag('end');
+$('grip').onpointercancel = $('grip').onlostpointercapture = () => finishDrag('cancel');
 
 function setMusic(m) {
   const prev = S.music; S.music = m;
@@ -136,7 +143,7 @@ window.ilha.onMsg((msg) => {
     case 'mix': S.vols = msg.vols || {}; S.mic = !!msg.mic; S.deaf = !!msg.deaf; break;
     case 'music': setMusic(msg.m || null); break;
     case 'hold': S.hold = true; break;
-    case 'release': S.hold = false; S.m = false; S.p = false; break;
+    case 'release': finishDrag('cancel'); S.hold = false; S.m = false; S.p = false; break;
   }
   render();
 });

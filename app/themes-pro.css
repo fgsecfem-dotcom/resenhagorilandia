@@ -62,6 +62,9 @@ html.reduce-motion :is(#main, #home)::before, html.reduce-motion #main::after, h
 /* Os controles da call ancoram as próprias camadas (vidro do Líquido, feixe do Neon) */
 html.glass #call #call-controls { position: relative; }
 
+/* Em jogo, não deixe nem animações finitas esperando no primeiro quadro. */
+html.game-mode *, html.game-mode *::before, html.game-mode *::after { animation: none !important; transition: none !important; }
+
 /* Janela escondida (html.bg-paused): fundos, brilhos e feixes param no lugar e voltam iguais ao reabrir */
 html.bg-paused :is(#main, #home)::before, html.bg-paused :is(#main, #call)::after, html.bg-paused #call::before, html.bg-paused #call .tile, html.bg-paused #call .tile::before, html.bg-paused #call #call-controls::after,
 html.bg-paused :is(.mu-play, #sidebar .channel.active > svg, .m-slider-tabs, .mu-bar-fill, .mu-views button, label.check input),

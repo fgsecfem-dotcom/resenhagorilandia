@@ -21,7 +21,7 @@
   // "Reduzir animações": a opção do app (Configurações > Aparência) ou a do sistema. Tudo muda na hora.
   const osCalm = matchMedia('(prefers-reduced-motion: reduce)');
   let preference = 'auto';
-  const calm = () => preference === true || (preference !== false && osCalm.matches);
+  const calm = () => document.documentElement.classList.contains('game-mode') || preference === true || (preference !== false && osCalm.matches);
   function setPreference(mode) {
     preference = typeof mode === 'boolean' ? mode : 'auto';
     const classes = document.documentElement.classList;
