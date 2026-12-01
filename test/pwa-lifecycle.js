@@ -23,9 +23,10 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   const sw = { ...eventTarget, controller: null, register: async () => reg, ready: Promise.resolve(reg) };
   const home = { prepend: el => elements.set(el.id, el), before: el => elements.set(el.id, el) };
   const doc = { ...eventTarget, createElement, querySelector: () => home, getElementById: id => elements.get(id),
-    body: { appendChild: el => elements.set(el.id, el) } };
+    documentElement: { classList: { add() {} } },
+    body: { classList: { add() {} }, appendChild: el => elements.set(el.id, el) } };
   const boot = { window: {}, addEventListener: eventTarget.addEventListener, matchMedia: () => ({matches:false}),
-    document: doc, navigator: {serviceWorker:sw,onLine:true}, location: { reload: () => reloads++ }, setInterval() {}, console };
+    document: doc, navigator: {serviceWorker:sw,onLine:true}, location: { reload: () => reloads++ }, setTimeout() {}, setInterval() {}, console };
   vm.runInNewContext(read('pwa-boot.js'), boot);
   await flush();
   sw.controller = {};

@@ -37,14 +37,19 @@ let win, server, web;
 const invite = 'K7P4-QX9M';
 const types = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json',
   '.webmanifest':'application/manifest+json', '.wasm':'application/wasm', '.png':'image/png', '.woff2':'font/woff2' };
-let mobileResponse = null;
+let mobileResponse = null, clientFailure = null, clientResponse;
 
-async function serveBuild() {
+async function serveBuild(roomPort) {
   const root = path.join(dir, 'pwa');
   web = http.createServer(async (req, res) => {
     const name = new URL(req.url, 'http://localhost').pathname.slice(1) || 'index.html';
     const file = path.resolve(root, name);
     if (!file.startsWith(root + path.sep)) { res.writeHead(404).end(); return; }
+    if (name === 'client.js') {
+      if (clientFailure === '404') return res.writeHead(404).end();
+      if (clientFailure === 'aguardando') await clientResponse;
+      if (clientFailure === 'avaliacao') return res.writeHead(200, { 'Content-Type': 'text/javascript' }).end('throw new Error("falha de avaliação induzida")');
+    }
     if (name === 'mobile.js' && mobileResponse && !await mobileResponse) { res.writeHead(404).end(); return; }
     try {
       const body = await fs.promises.readFile(file);
@@ -52,14 +57,16 @@ async function serveBuild() {
       res.end(body);
     } catch { res.writeHead(404).end(); }
   });
-  const webPort = Number(process.env.RESENHA_MOBILE_WEB_PORT) || await freePort();
+  const webPort = Number(process.env.RESENHA_MOBILE_WEB_PORT) || await freePort(roomPort);
+  assert.notEqual(webPort, roomPort, 'O build PWA e a sala precisam de portas diferentes');
   await new Promise((resolve, reject) => web.once('error', reject).listen(webPort, '127.0.0.1', resolve));
   return `http://127.0.0.1:${web.address().port}`;
 }
 
-async function freePort() {
+async function freePort(exclude) {
   // Portas 9401–9405 são as reservadas para este trabalho; o teste não usa outras.
   for (let port = 9401; port <= 9405; port++) {
+    if (port === exclude) continue; // No Windows o bind IPv4 pode não detectar o listener dual stack.
     const probe = net.createServer();
     const ok = await new Promise(resolve => probe.once('error', () => resolve(false)).listen(port, '127.0.0.1', () => resolve(true)));
     if (ok) { await new Promise(resolve => probe.close(resolve)); return port; }
@@ -69,9 +76,9 @@ async function freePort() {
 
 app.whenReady().then(async () => {
   const port = Number(process.env.RESENHA_MOBILE_ROOM_PORT) || await freePort();
-  server = createServer({ port, code: invite, roomName: 'Sala de teste', dataDir: path.join(dir, 'room'), dj: {}, log() {} });
+  server = createServer({ port, code: invite, roomName: 'Sala de teste', dataDir: path.join(dir, 'room'), dj: {}, log: (...args) => console.error('Servidor:', ...args) });
   await server.listen();
-  const origin = await serveBuild();
+  const origin = await serveBuild(port);
   win = new BrowserWindow({ show: false, webPreferences: { offscreen: true, backgroundThrottling: false } });
   await win.loadURL('about:blank');
   const wc = win.webContents;
@@ -88,8 +95,9 @@ app.whenReady().then(async () => {
     if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
     return r.result.value;
   };
-  const wait = async js => {
-    for(let i = 0; i < 100; i++){ if(await ev(js)) return; await delay(30); }
+  const wait = async (js, timeout = 3000) => {
+    const until = Date.now() + timeout;
+    while (Date.now() < until) { if(await ev(js)) return; await delay(30); }
     throw Error('Tempo esgotado: ' + js);
   };
   const click = selector => ev(`document.querySelector(${JSON.stringify(selector)}).click()`);
@@ -149,7 +157,11 @@ app.whenReady().then(async () => {
       Object.defineProperty(window, 'RESENHA_PWA', { value: Object.assign(pwa, {
         base: 'http://127.0.0.1:${port}',
         connect: async code => { if (code !== '${invite}') throw Error('notfound'); },
-        http: async ({path}) => ({body: await (await fetch('http://127.0.0.1:${port}' + path)).arrayBuffer()}),
+        http: async ({path}) => {
+          const res = await fetch('http://127.0.0.1:${port}' + path);
+          if (!res.ok) throw Error('Sala de QA: HTTP ' + res.status + ' em ' + path);
+          return {body: await res.arrayBuffer()};
+        },
         socket: () => new WebSocket('ws://127.0.0.1:${port}'),
       }) });
     } });` });
@@ -185,6 +197,45 @@ app.whenReady().then(async () => {
   };
   const link = `${origin}/#${invite}`;
   await size(...sizes[1]);
+  for (const mode of ['404', 'bloqueado', 'aguardando', 'avaliacao']) {
+    clientFailure = mode;
+    let releaseClient;
+    if (mode === 'aguardando') clientResponse = new Promise(resolve => { releaseClient = resolve; });
+    if (mode === 'bloqueado') await cdp('Network.setBlockedURLs', {urls: ['*/client.js']});
+    const start = Date.now();
+    // Page.navigate não espera pelo módulo cujo pedido fica em aberto.
+    await cdp('Page.navigate', {url: `${origin}/?cliente=${mode}#${invite}`});
+    await wait(`location.search === '?cliente=${mode}' && !!document.querySelector('#pwa-entry-status')`);
+    await wait(`document.querySelector('#btn-join')?.textContent === 'Recarregar'`, 8000).catch(async e => {
+      console.error('Cliente principal sem saída:', mode, await readJoin());
+      throw e;
+    });
+    const failure = await readJoin();
+    assert.deepEqual({ disabled: failure.disabled, validation: failure.validation }, { disabled: false, validation: '' });
+    assert.match(failure.status, /não deu para carregar.*entrada/i);
+    assert.equal(await ev(`document.querySelector('#btn-create-toggle').hidden`), true, 'não oferece Criar sala');
+    console.log(`Cliente principal ${mode}: ${Date.now() - start} ms`, JSON.stringify(failure));
+    if (process.env.RESENHA_MOBILE_SHOTS) {
+      const shot = await cdp('Page.captureScreenshot', {format:'png'});
+      fs.writeFileSync(path.join(process.env.RESENHA_MOBILE_SHOTS, `cliente-${mode}.png`), Buffer.from(shot.data, 'base64'));
+    }
+    if (mode === 'bloqueado') await cdp('Network.setBlockedURLs', {urls: []});
+    clientFailure = null;
+    if (releaseClient) {
+      releaseClient();
+      await wait(`!!document.querySelector('#pwa-install')`);
+      const late = await readJoin();
+      assert.equal(late.button, 'Recarregar');
+      assert.equal(late.disabled, false, 'o cliente atrasado não invalida a ação de recuperação');
+      console.log('PASS: client.js chegou depois do prazo e Recarregar continuou acionável');
+    }
+    await tap('#btn-join');
+    await wait(`!document.querySelector('#btn-join')?.disabled && document.querySelector('#pwa-entry-status')?.hidden && document.querySelector('#join-addr').value === '${invite}'`);
+    assert.equal(await ev('window.qaInviteTouches'), 0, 'Recarregar deve navegar de verdade');
+    await tap('#btn-join');
+    await joinedInvite();
+    console.log(`PASS: cliente ${mode} → toque em Recarregar → mesma sala ${invite}`);
+  }
   let release;
   mobileResponse = new Promise(resolve => { release = resolve; });
   await load('/?mobile=atrasado');

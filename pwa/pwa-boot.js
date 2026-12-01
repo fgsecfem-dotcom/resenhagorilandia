@@ -12,12 +12,45 @@
       try { await prompt.prompt(); return true; } catch { return false; }
     },
   };
-  // O cliente pode esperar por outros módulos antes de instalar o leitor de convites.
-  document.querySelector('#btn-join').disabled = true;
+  // O shell já deve estar usável mesmo se o módulo principal nunca executar.
+  document.body.classList.add('web-viewer');
+  document.documentElement.classList.add('web-shell');
+  document.querySelector('#btn-create-toggle').hidden = true;
+  document.querySelector('.home-brand p').textContent = 'Entre para conversar, falar e assistir à live da galera.';
+  const join = document.querySelector('#btn-join');
+  join.disabled = true;
   const entry = document.createElement('p');
   entry.id = 'pwa-entry-status'; entry.className = 'muted small'; entry.setAttribute('role', 'status');
   entry.textContent = 'Preparando a entrada na sala…';
   document.querySelector('#home-error').before(entry);
+  let pending = true;
+  const stop = () => {
+    pending = false;
+    clearTimeout(deadline);
+    removeEventListener('error', scriptError, true);
+  };
+  const fail = () => {
+    if (!pending) return;
+    stop();
+    entry.textContent = 'Não deu para carregar a entrada na sala. Recarregue e tente de novo.';
+    join.textContent = 'Recarregar';
+    join.onclick = () => location.reload();
+    join.disabled = false;
+  };
+  const scriptError = (e) => { if (e.target?.matches?.('script[type="module"][src="client.js"]')) fail(); };
+  // Cobre também download pendurado, exceção no módulo e importação que nunca resolve.
+  const deadline = setTimeout(fail, 6000);
+  addEventListener('error', scriptError, true);
+  window.ResenhaEntry = {
+    ready(enter) {
+      if (!pending) return; // uma chegada tardia não troca o botão sob o dedo
+      stop();
+      entry.hidden = true;
+      join.onclick = enter;
+      join.disabled = false;
+    },
+    fail,
+  };
 
   const offline = document.createElement('p');
   offline.id = 'pwa-offline'; offline.setAttribute('role', 'status');

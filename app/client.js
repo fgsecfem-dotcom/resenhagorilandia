@@ -724,7 +724,7 @@ function initHome() {
     if (validPreviewCode($('#join-addr').value)) previewDebounce = setTimeout(refreshJoinPreview, 350);
   });
   startPresenceWatch();
-  $('#btn-join').onclick = () => joinRoom($('#join-addr').value, $('#join-pass').value);
+  if (!globalThis.RESENHA_PWA) $('#btn-join').onclick = () => joinRoom($('#join-addr').value, $('#join-pass').value);
   $('#join-addr').onkeydown = $('#join-pass').onkeydown = (e) => { if (e.key === 'Enter') $('#btn-join').click(); };
   if (!native) { $('#btn-host').disabled = true; $('#btn-host').textContent = 'Criar sala só no app'; }
   else native.version().then((v) => { $('#home-version').textContent = 'Resenha v' + v; });
@@ -4470,7 +4470,6 @@ if (WEB_VIEWER) {
   const field = $('#join-addr');
   const button = $('#btn-join');
   if (pwa) {
-    button.disabled = true;
     field.labels[0].textContent = 'Código ou link da sala';
     field.autocapitalize = 'characters';
     field.setAttribute('enterkeyhint', 'go');
@@ -4483,25 +4482,20 @@ if (WEB_VIEWER) {
     button.onclick = () => joinRoom(location.host, $('#join-pass').value);
     $('.home-brand p').textContent = 'Acompanhe a resenha da galera.';
   }
-  const entryStatus = $('#pwa-entry-status');
   import('./mobile.js').then(m => {
     mobileUI = m.initMobile(window.__resenha);
     if (!pwa) return;
     if (!field.value) field.value = m.inviteCode(location.href) || LS.get('pwaLastCode', '');
-    button.onclick = () => {
+    const enter = () => {
       const code = m.inviteCode(field.value);
       if (code) { field.value = code; joinByCode(code, $('#join-pass').value); }
       else $('#home-error').textContent = 'Cole o link do convite ou um código como K7P4-QX9M.';
     };
-    if (entryStatus) entryStatus.hidden = true;
-    button.disabled = false;
+    if (window.ResenhaEntry) window.ResenhaEntry.ready(enter);
+    else { button.onclick = enter; button.disabled = false; }
   }).catch(error => {
     console.warn('Não deu para carregar o cliente móvel', error);
-    if (!pwa) return;
-    (entryStatus || $('#home-error')).textContent = 'Não deu para carregar a entrada na sala. Recarregue e tente de novo.';
-    button.textContent = 'Recarregar';
-    button.onclick = () => location.reload();
-    button.disabled = false;
+    if (pwa) window.ResenhaEntry?.fail();
   });
 }
 registerShortcuts();
