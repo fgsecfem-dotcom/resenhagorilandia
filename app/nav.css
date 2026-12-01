@@ -44,7 +44,10 @@ html[data-tk] #sidebar .channel .ch-edit { width: 22px; height: 22px; min-height
 html[data-tk] #sidebar .channel:hover .ch-edit { display: grid; }
 html[data-tk] #sidebar .channel:hover .timer:not(:empty) + .ch-edit { margin-left: 2px; }
 html[data-tk] #sidebar .channel .ch-edit:hover { background: var(--active); color: var(--text-hi); }
-html[data-tk] #sidebar .n-dot { margin-left: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
+.channel-badge { margin-inline-start: auto; min-width: 1.5em; padding: 2px 6px; border-radius: 999px; background: var(--active); color: var(--text-hi); line-height: 1.25; font-size: 11px; font-weight: 700; text-align: center; white-space: nowrap; flex: none; }
+.channel-badge.has-mention { color: var(--link); background: var(--accent-soft); outline: 1px solid var(--link); }
+#web-nav [data-mobile-pane=chat] { position: relative; }
+#web-nav .chat-badge { position: absolute; top: 3px; right: 6px; min-width: 18px; padding: 2px 4px; border-radius: 999px; background: var(--text-hi); color: var(--bg-side); font-size: 10px; font-weight: 700; pointer-events: none; }
 
 html[data-tk] #sidebar .nsb-who { display: flex; flex-direction: column; gap: 1px; margin: 1px 0 5px 17px; padding: 0 0 0 9px; border: 0; border-left: 1px solid var(--line); }
 html[data-tk] #sidebar .vu, html[data-tk] #sidebar .ou { display: flex; align-items: center; gap: 8px; height: 28px; min-height: 28px; padding: 0 6px; border-radius: 6px; color: var(--muted); font-size: 13px; }
