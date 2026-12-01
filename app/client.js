@@ -3561,8 +3561,11 @@ function paletteRowHTML() {
     + Object.entries(RESENHA_PALETTES).map(([k, p]) => swatch(k, p.name, `<span class="settings-swatch" style="--p60:${p.c[0]};--p30:${p.c[1]};--p10:${p.c[2]}"></span>`)).join('');
 }
 function appearanceHTML(attr = 'data-theme') {
-  const group = (name, keys) => `<div class="section-title">${name}</div><div class="theme-grid settings-theme-grid">${keys.map((k) => themeCardHTML(k, attr)).join('')}</div>`;
-  return `${WEB_VIEWER ? group('Temas', VISIBLE_THEMES) : group('Só visual', VISIBLE_THEMES.filter((k) => !THEMES[k].skin)) + group('Sala inteira', VISIBLE_THEMES.filter((k) => THEMES[k].skin))}
+  const group = (name, keys, note = '') => `<div class="section-title">${name}</div>${note ? `<p class="muted small web-theme-note">${note}</p>` : ''}<div class="theme-grid settings-theme-grid">${keys.map((k) => themeCardHTML(k, attr)).join('')}</div>`;
+  const light = VISIBLE_THEMES.filter((k) => !THEMES[k].skin), full = VISIBLE_THEMES.filter((k) => THEMES[k].skin);
+  // No celular a sala não troca de arranjo: esses temas entram só como variantes de cor, e a tela diz isso.
+  const themes = WEB_VIEWER ? group('Temas', light) + group('Variantes de cor', full, 'No celular, estes temas mudam só as cores. A sala inteira (arranjo, desenhos e movimento) aparece no app do PC.') : group('Só visual', light) + group('Sala inteira', full);
+  return `${themes}
     <div class="pal-block" ${settings.theme === 'resenha' ? '' : 'hidden'}><div class="section-title" id="st-palette-title">Cores do Resenha</div><p class="muted small pal-note">As cores se ajustam para o texto ficar legível</p><div class="settings-palettes" role="group" aria-labelledby="st-palette-title">${paletteRowHTML()}</div></div>`;
 }
 let appearanceTransition, appearanceRevision = 0;
@@ -3621,7 +3624,7 @@ function bindAppearance(el, attr = 'data-theme') {
       if (theme === before.theme && color === before.color) return;
       assign(theme, color);
       const area = $('.settings-undo', el);
-      const message = b.dataset.palette ? `Paleta ${b.getAttribute('aria-label')} aplicada` : `Tema ${THEMES[theme].name} aplicado`;
+      const message = b.dataset.palette ? `Paleta ${b.getAttribute('aria-label')} aplicada` : WEB_VIEWER && THEMES[theme].skin ? `Cores de ${THEMES[theme].name} aplicadas. No celular, só as cores` : `Tema ${THEMES[theme].name} aplicado`;
       if (!area) { toast(message, 'ok'); return; }
       const undo = $('button', area);
       $('span', area).textContent = message + ' · ';

@@ -252,6 +252,18 @@ app.whenReady().then(async () => {
     await settings();
     await click(`[data-web-theme=${theme}]`);
     await wait(`document.documentElement.dataset.tk === '${theme}'`);
+    const labels = await ev(`({
+      titles:[...document.querySelectorAll('${modal} .section-title')].map(x => x.textContent),
+      note:document.querySelector('${modal} .web-theme-note')?.textContent || '',
+      colorOnly:[...document.querySelectorAll('${modal} .web-theme-note + .theme-grid [data-web-theme]')].map(x => x.dataset.webTheme),
+      skinActive:window.ResenhaSkins?.active || null,
+      roomMap:!!document.querySelector('#web-nav [data-mobile-pane=call]')
+    })`);
+    assert.ok(labels.titles.includes('Variantes de cor'), 'temas de sala inteira devem aparecer como variantes de cor');
+    assert.match(labels.note, /mudam só as cores/);
+    assert.deepEqual(labels.colorOnly.sort(), ['ape', 'caderno', 'mergulho', 'sintonia']);
+    assert.equal(labels.skinActive, null, 'no celular a sala inteira do tema não monta');
+    assert.ok(labels.roomMap, 'a navegação do celular continua a mesma');
     await back(modal);
   };
   const keyboards = [];
