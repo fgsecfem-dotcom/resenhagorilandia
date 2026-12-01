@@ -31,6 +31,7 @@ let tunnel = null;
 const profileArg = process.argv.find((a) => a.startsWith('--profile='));
 if (profileArg) app.setPath('userData', path.join(app.getPath('appData'), 'Resenha-' + profileArg.split('=')[1]));
 const TEST_MODE = !!profileArg;
+const ENABLE_TEST_TRAY = TEST_MODE && process.env.RESENHA_TEST_TRAY === '1';
 let overlay = null;
 // Pasta de dados do Resenha (salas, configurações, logs): continua no AppData de sempre.
 const DATA_DIR = app.getPath('userData');
@@ -49,8 +50,14 @@ if (process.platform === 'win32') {
 const roomStore=new RoomStore(DATA_DIR);
 const roomFoldersFile=path.join(DATA_DIR,'room-folders.json');
 let roomFolders={};try{roomFolders=JSON.parse(fs.readFileSync(roomFoldersFile,'utf8'))}catch{}
-const windowPrefsFile=path.join(DATA_DIR,'window-preferences.json');
-let keepHostOnline=false;try{keepHostOnline=!!JSON.parse(fs.readFileSync(windowPrefsFile,'utf8')).keepHostOnline}catch{}
+const windowPrefsFile = path.join(DATA_DIR, 'window-preferences.json');
+let quitOnClose = false, trayHintShown = false;
+try {
+  const prefs = JSON.parse(fs.readFileSync(windowPrefsFile, 'utf8'));
+  quitOnClose = prefs.quitOnClose === true; // a preferência antiga era só para quem hospedava
+  trayHintShown = prefs.trayHintShown === true;
+} catch {}
+function saveWindowPrefs(value = quitOnClose) { atomic(windowPrefsFile, { quitOnClose: value, trayHintShown }); }
 
 const capturePrefsFile = path.join(DATA_DIR, 'capture-preferences.json');
 const captureStateFile = path.join(DATA_DIR, 'capture-state.json');
@@ -105,7 +112,7 @@ const APP_ID = app.isPackaged ? 'com.lucas.resenha' : 'com.lucas.resenha.dev';
 app.setAppUserModelId(APP_ID);
 
 let win = null;
-let tray = null;
+let tray = null, unreadTotal = 0;
 let startupLauncher = null, startupOpenedCurrent = false, launchIntent = null;
 // O Hub do launcher guarda o que a pessoa escolheu; o app pega uma vez ao iniciar.
 ipcMain.handle('launch:intent', () => { const intent = launchIntent; launchIntent = null; return intent; });
@@ -185,15 +192,17 @@ function createWindow() {
     if (captureActive) { captureFailed = true; setCaptureState(true, { interrupted: true }); }
     // Do not automatically restart a capture that may be crashing a driver.
   });
-  // X = vai pra bandeja (segundo plano). Sair de verdade: menu da bandeja.
+  // O X mantém uma sala em uso. A opção explícita e o menu da bandeja encerram de verdade.
   win.on('close', (e) => {
-    if (quitting || TEST_MODE) return;
-    if(host && !keepHostOnline){quitting=true;app.quit();return;}
+    if (quitting || (TEST_MODE && !ENABLE_TEST_TRAY)) return;
     e.preventDefault();
+    const roomInUse = host ? host.server.clientCount() > 0 : updateVoice.roomWithPeople === true;
+    if (quitOnClose || !roomInUse) { quitting = true; app.quit(); return; }
     win.hide();
-    if (!app._trayHintShown && Notification.isSupported()) {
-      app._trayHintShown = true;
+    if (!trayHintShown && Notification.isSupported()) {
+      trayHintShown = true;
       new Notification({ title: 'Resenha continua aberto', body: IS_MAC ? 'Ele está no ícone da barra de menus, lá em cima. Pra sair: Cmd+Q ou clique no ícone.' : 'Ele está na bandeja, perto do relógio. Clique direito no ícone pra sair.', silent: true, icon: ICON }).show();
+      try { saveWindowPrefs(); } catch (e) { console.warn('[janela]', e.message); }
     }
   });
   tunnel = new Tunnel(win);
@@ -201,8 +210,8 @@ function createWindow() {
 }
 
 function createTray() {
-  if (TEST_MODE) return;
-  tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: IS_MAC ? 18 : 16, height: IS_MAC ? 18 : 16 }));
+  if (TEST_MODE && !ENABLE_TEST_TRAY && !process.env.RESENHA_TEST_CHAT_TRAY) return;
+  tray = new Tray(trayImage());
   tray.setToolTip('Resenha');
   tray.on('click', showWindow);
   updateTrayMenu({});
@@ -219,7 +228,31 @@ function updateTrayMenu(st) {
     { label: 'Sair do Resenha', click: () => { quitting = true; app.quit(); } },
   ]);
   tray.setContextMenu(menu);
-  tray.setToolTip(st.inVoice ? `Resenha: na call${st.muted ? ' (mutado)' : ''}` : 'Resenha');
+  updateTrayTooltip(st);
+}
+function updateTrayTooltip(st) {
+  const status = st.inVoice ? `Resenha: na call${st.muted ? ' (mutado)' : ''}` : 'Resenha';
+  tray?.setToolTip(unreadTotal ? `${status} · ${unreadLabel()}` : status);
+}
+const unreadLabel = () => `${unreadTotal} ${unreadTotal === 1 ? 'mensagem não lida' : 'mensagens não lidas'}`;
+const trayImage = () => nativeImage.createFromPath(ICON).resize({ width: IS_MAC ? 18 : 16, height: IS_MAC ? 18 : 16 });
+// 3×5: legível no overlay de 16 px e sem fonte/dependência no processo principal.
+const badgeGlyphs = ['75557', '26227', '71747', '71717', '55711', '74717', '74757', '71111', '75757', '75717'];
+function unreadImage(base) {
+  const width = base?.getSize().width || 16;
+  const bitmap = base?.toBitmap() || Buffer.alloc(width * width * 4);
+  const text = unreadTotal > 99 ? '99+' : String(unreadTotal);
+  const top = base ? width - 9 : 4;
+  const left = Math.floor((width - text.length * 4 - 2) / 2);
+  const put = (x, y, color) => bitmap.writeUInt32LE(color, (y * width + x) * 4);
+  for (let y = 0; y < 9; y++) for (let x = 0; x < text.length * 4 + 2; x++) {
+    if ((y === 0 || y === 8) && (x === 0 || x === text.length * 4 + 1)) continue;
+    put(left + x, top + y, 0xffa52d19);
+  }
+  [...text].forEach((digit, i) => [...(digit === '+' ? '02720' : badgeGlyphs[digit])].forEach((row, y) => {
+    for (let x = 0; x < 3; x++) if (row & (4 >> x)) put(left + 2 + i * 4 + x, top + 2 + y, 0xffffffff);
+  }));
+  return nativeImage.createFromBitmap(bitmap, { width, height: width });
 }
 
 app.on('second-instance', showWindow);
@@ -432,11 +465,17 @@ ipcMain.handle('rooms:import',(e,codes)=>{
  }
  return imported;
 });
-ipcMain.handle('window:host-background',(e,value)=>{if(typeof value==='boolean'){keepHostOnline=value;atomic(windowPrefsFile,{keepHostOnline});}return {keepHostOnline};});
+ipcMain.handle('window:quit-on-close', (e, value) => {
+  if (e.sender === win?.webContents && typeof value === 'boolean') {
+    saveWindowPrefs(value);
+    quitOnClose = value;
+  }
+  return quitOnClose;
+});
 
 // ---------- Túnel (código da sala) ----------
 ipcMain.handle('tun:guest-start', (e, code) => tunnel.guestStart(code));
-ipcMain.handle('tun:guest-offer', (e, sdp, ms) => tunnel.guestOffer(sdp, Math.max(3000, Math.min(60000, Number(ms) || 20000))));
+ipcMain.handle('tun:guest-offer', (e, sdp, ms, quick) => tunnel.guestOffer(sdp, Math.max(3000, Math.min(60000, Number(ms) || 20000)), quick === true));
 ipcMain.handle('tun:host-answer', (e, a) => tunnel.hostAnswer(a.peerId, a.nonce, a.sdp));
 ipcMain.handle('tun:stop', () => { if (tunnel.role === 'guest') tunnel.stop(); });
 ipcMain.on('tun:ready', (e, v) => tunnel.setReady(!!v));
@@ -541,14 +580,34 @@ ipcMain.handle('shortcuts:set', (e, map) => {
 
 ipcMain.on('voice-state', (e, st) => { if (e.sender !== win?.webContents) return; updateVoice = st || {}; if (!updateVoice.inVoice) talkKey.cancel(); updateTrayMenu(updateVoice); });
 
-ipcMain.handle('notify', (e, { title, body }) => {
-  if (!win || (win.isFocused() && win.isVisible())) return;
+ipcMain.on('chat:badge', (e, count) => {
+  if (!win || e.sender !== win.webContents || !Number.isSafeInteger(count) || count < 0 || count === unreadTotal) return;
+  unreadTotal = count;
+  if (process.platform === 'win32') win.setOverlayIcon(count ? unreadImage() : null, count ? unreadLabel() : '');
+  else app.setBadgeCount(count);
+  if (tray) { const base = trayImage(); tray.setImage(count ? unreadImage(base) : base); updateTrayTooltip(updateVoice); }
+});
+
+const chatNotifications = new Set();
+ipcMain.handle('notify', (e, { title, body, target } = {}) => {
+  if (!win || e.sender !== win.webContents || (win.isFocused() && win.isVisible())) return;
+  if (typeof title !== 'string' || typeof body !== 'string') return;
+  const hasTarget = target && ['room', 'channelId', 'messageId'].every(key => typeof target[key] === 'string' && target[key].length > 0 && target[key].length <= 256);
   win.flashFrame(true);
-  if (Notification.isSupported()) {
-    const n = new Notification({ title, body, silent: true, icon: nativeImage.createFromPath(ICON) });
-    n.on('click', showWindow);
-    n.show();
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title: title.slice(0, 160), body: body.slice(0, 240), silent: true, icon: nativeImage.createFromPath(ICON) });
+  if (chatNotifications.size >= 16) {
+    const oldest = chatNotifications.values().next().value;
+    chatNotifications.delete(oldest); oldest.close();
   }
+  chatNotifications.add(n);
+  const release = () => chatNotifications.delete(n);
+  n.once('close', release); n.once('failed', release);
+  n.once('click', () => {
+    release(); showWindow();
+    if (hasTarget && win?.webContents === e.sender) win.webContents.send('chat:jump', target);
+  });
+  n.show();
 });
 ipcMain.handle('download', (e, url) => { if (/^https?:/.test(url)) win.webContents.downloadURL(url); });
 ipcMain.handle('open-external', (e, url) => { if (/^https?:/.test(url)) shell.openExternal(url); });

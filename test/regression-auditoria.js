@@ -21,7 +21,8 @@ const join = async (extra = {}) => {
   const grab = (name) => { const i = src.indexOf(`function ${name}(`); assert(i > -1, name); let d = 0, j = src.indexOf('{', i); for (; j < src.length; j++) { if (src[j] === '{') d++; else if (src[j] === '}' && !--d) break; } return src.slice(i, j + 1); };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const S = { users: new Map([['1', { name: 'lucas' }]]), base: '', token: 't' }, me = { name: 'eu' };
-  const linkify = new Function('esc', 'S', 'me', grab('linkify') + '; return linkify;')(esc, S, me);
+  const { mentionMatches } = await import('../app/chat-mentions.js');
+  const linkify = new Function('esc', 'mentionMatches', 'messageMentionNames', 'isMyMention', grab('linkify') + '; return linkify;')(esc, mentionMatches, () => ['lucas'], () => false);
   const html = linkify('olha https://youtube.com/@lucas/**x** e @lucas', []);
   assert.match(html, /<a href="#" data-href="https:\/\/youtube\.com\/@lucas\/\*\*x\*\*">https:\/\/youtube\.com\/@lucas\/\*\*x\*\*<\/a>/);
   assert.match(html, / e <span class="mention ">@lucas<\/span>$/);

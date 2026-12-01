@@ -5,8 +5,12 @@ import { setScreenRemoteDescription } from './screen-startup.js';
 import { createRoomUI } from './room-ui.js';
 import { createMusic } from './music.js';
 import { createOverlayClient } from './overlay-client.js';
+import { badgeText, createUnread } from './chat-state.js';
+import { mentionMatches, mentionContext, mentionSuggestions } from './chat-mentions.js';
+import { createChatSearch } from './chat-search.js';
 import { clientIdentitySecret } from './client-identity.js';
 import { consumeReleaseNews, isRelease30, releaseNews } from './release-news.js';
+import { readVoiceStats, classifyVoice, patchVoiceQuality, micCaptureIssue, micTrackIssue, micLevelIssue, micHint, diagnoseVoice } from './voice-check.js';
 // Resenha: cliente (UI + voz WebRTC + chat + DJ). Módulo ES.
 let RnnoiseWorkletNode;
 let roomUI = null;
@@ -37,7 +41,7 @@ const SHORTCUTS = {
   chat: ['keyChat', 'Abrir/fechar chat'], liveFull: ['keyLiveFull', 'Tela cheia da live'],
 };
 const settings = Object.assign({
-  mutedRooms: {},
+  mutedRooms: {}, doNotDisturb: false,
   inputDevice: 'default', outputDevice: 'default', micGain: 100, autoSens: true, threshold: -55,
   aiNoise: true, vadSens: 60, echoCancellation: true, autoGain: true, sounds: true,
   voiceFx: 'normal', pitchSemis: 0, theme: 'resenha', themeColor: 'auto', stageStyle: 'roda',
@@ -86,7 +90,7 @@ const FX = {
 const S = {
   ws: null, addr: null, base: '', token: '', myId: null, turn: null, isHost: false, hostKey: null, password: '',
   users: new Map(), roomName: '', serverOffset: 0, closing: false, reconnectTries: 0, lastPing: null, away: false,
-  channels: [], history: {}, textChannel: null, unread: new Set(), typing: new Map(),
+  channels: [], history: {}, textChannel: null, unread: createUnread(), typing: new Map(),
   replyTo: null, editing: null, dj: null, djAvailable: false,
 };
 const V = {
@@ -382,10 +386,16 @@ function startPresenceWatch() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - lastPresenceCheck > PRESENCE_TTL) refreshPresenceNow(); });
 }
 // Cartão de quem digitou um código válido: nome, capa e quem está lá, antes de clicar em Entrar.
-let joinPreviewToken = 0;
+let joinPreviewToken = 0, previewDebounce;
+function clearJoinPreview() {
+  joinPreviewToken++;
+  clearTimeout(previewDebounce);
+  const box = $('#join-preview');
+  if (box) { box.hidden = true; box.replaceChildren(); }
+}
 async function refreshJoinPreview() {
   const box = $('#join-preview'), field = $('#join-addr');
-  if (!box || !field || !native?.rooms || !previewVisible() || !validPreviewCode(field.value)) return;
+  if (!box || !field || !native?.rooms || pendingCodeJoin || pendingRoomOpen || !previewVisible() || !validPreviewCode(field.value)) return;
   const code = normCode(field.value), token = ++joinPreviewToken;
   const entry = await inspectRoom(code);
   if (token !== joinPreviewToken || normCode(field.value) !== code || !previewVisible()) return;
@@ -402,9 +412,10 @@ async function refreshJoinPreview() {
     + (p && p.total ? presenceStack(p) : '') + (p && p.live > 0 ? '<span class="jp-live">Ao vivo</span>' : '');
 }
 let pendingRoomOpen = null;
-async function openStoredRoom(room) {
+async function openStoredRoom(room, { password: enteredPassword, fromCode = false } = {}) {
   if(!room||!native||!checkName()||pendingRoomOpen?.committing)return;
   if(S.away&&!await awayGuard(room.code))return;
+  pendingCodeJoin?.();
   pendingRoomOpen?.cancel();
   const code=fmtCode(room.code), controller=new AbortController(), signal=controller.signal;
   let timer, resolveStop;
@@ -416,11 +427,11 @@ async function openStoredRoom(room) {
   const wait=promise=>Promise.race([promise,stop]);
   endBoot(); // os botões de status precisam ficar visíveis também na volta automática
   try {
-    let password=$('#join-pass').value || $('#host-pass').value;
+    let password=enteredPassword ?? ($('#join-pass').value || $('#host-pass').value);
     setHomeStatus('Procurando a sala…',{busy:true,actions:[actions[1]]});
     timer=setTimeout(()=>{cancel();setHomeStatus('A sala está demorando para responder.',{note:true,actions});},8000);
     const hit=presenceCache.get(normCode(room.code));
-    const result=hit?.state==='online'&&Date.now()-hit.at<PRESENCE_TTL?{state:'online'}:await wait(native.rooms.claim({code:room.code,id:CID}));
+    const result=!fromCode&&hit?.state==='online'&&Date.now()-hit.at<PRESENCE_TTL?{state:'online'}:await wait(native.rooms.claim({code:room.code,id:CID}));
     if(signal.aborted)return;
     if(result.state==='online'||result.state==='lost'){
       if(result.state==='lost')await wait(new Promise(r=>setTimeout(r,1200)));
@@ -733,11 +744,9 @@ function initHome() {
   // Popover do perfil (quando já existe nome): Esc e clique fora fecham.
   document.addEventListener('keydown', (e) => { const d = $('#home-profile-d'); if (e.key === 'Escape' && d?.open && !d.classList.contains('first-run') && !$('#home').classList.contains('hidden')) { d.open = false; d.querySelector('summary')?.focus(); } });
   document.addEventListener('pointerdown', (e) => { const d = $('#home-profile-d'); if (d?.open && !d.classList.contains('first-run') && !d.contains(e.target)) d.open = false; });
-  let previewDebounce;
   $('#join-addr').addEventListener('input', () => {
-    joinPreviewToken++;
-    const box = $('#join-preview'); box.hidden = true; box.replaceChildren();
-    clearTimeout(previewDebounce);
+    pendingCodeJoin?.();
+    clearJoinPreview();
     if (validPreviewCode($('#join-addr').value)) previewDebounce = setTimeout(refreshJoinPreview, 350);
   });
   startPresenceWatch();
@@ -748,9 +757,7 @@ function initHome() {
   renderRecent();
   if(native?.rooms){
     native.rooms.import(LS.get('roomCodes',{})).then(()=>{renderMyRooms(true);openStartServer();}).catch(e=>{endBoot();throw e;}).catch(e=>toast('Não consegui ler as cópias de salas: '+e.message,'err'));
-    native.hostBackground().then(p=>{$('#host-background').checked=p.keepHostOnline;});
-    $('#host-background').onchange=e=>native.hostBackground(e.target.checked);
-  } else {$('#my-rooms').classList.add('hidden');$('#host-background').closest('label').classList.add('hidden');}
+  } else $('#my-rooms').classList.add('hidden');
 }
 function renderRecent() {
   const list = LS.get('recent', []);
@@ -797,6 +804,7 @@ function checkName() {
 
 async function hostRoom() {
   if (!checkName()||pendingRoomOpen?.committing) return;
+  pendingCodeJoin?.();
   pendingRoomOpen?.cancel();
   const roomName = $('#host-name').value.trim() || `Sala do ${me.name}`;
   const port = Number($('#host-port').value) || 7777;
@@ -819,6 +827,7 @@ async function hostRoom() {
 async function joinRoom(addrText, password) {
   if (!checkName()) return;
   if(pendingRoomOpen?.committing)return;
+  pendingCodeJoin?.();
   pendingRoomOpen?.cancel();
   pendingLaunchJoin = null;
   if (addrText && !looksLikeAddr(addrText)) return joinByCode(addrText, password);
@@ -841,71 +850,110 @@ async function joinRoom(addrText, password) {
   } finally { $('#btn-join').disabled = false; }
 }
 
-async function joinByCode(codeText, password, { signal, onStatus = (text) => setHomeStatus(text, { busy: true }) } = {}) {
-  const code = fmtCode(codeText);
-  if (code.replace('-', '').length !== 8) { $('#home-error').textContent = 'O código tem 8 letras/números, tipo K7P4-QX9M.'; return; }
-  if (!await awayGuard(code)) return;
-  if (globalThis.RESENHA_PWA) return pwaJoin(code, password);
-  if (!window.Tun) { $('#home-error').textContent = 'Entrar por código só funciona no app.'; return; }
-  const button = $('#btn-join');
-  if (button.disabled) return;
-  const cancel = () => { Tun.guestClose(); button.disabled = false; };
-  if (signal?.aborted) return;
-  signal?.addEventListener('abort', cancel, { once: true });
-  button.disabled = true; onStatus('Procurando a sala…');
+async function joinByCode(codeText, password, { signal, onStatus } = {}) {
+  const code = fmtCode(codeText), P = globalThis.RESENHA_PWA, button = $('#btn-join');
+  if (code.replace('-', '').length !== 8) return setHomeStatus('O código tem 8 letras/números, tipo K7P4-QX9M.');
+  if (button.disabled || pendingRoomOpen?.committing || !checkName() || !await awayGuard(code) || button.disabled || signal?.aborted) return;
+  if (!P && !window.Tun) return setHomeStatus('Entrar por código só funciona no app.');
+  if (P && !navigator.onLine) return setHomeStatus('Sem internet. Volte à rede para entrar na sala.');
+
+  const manual = !signal;
+  const controller = manual ? new AbortController() : null;
+  signal ||= controller.signal;
+  const close = () => P ? P.close() : Tun.guestClose();
+  const cancel = () => { controller.abort(); setHomeStatus(''); $('#join-addr')?.focus?.(); };
+  const actions = [{ label: 'Cancelar', fn: cancel }];
+  const abort = () => { close(); button.disabled = false; };
+  if (manual) { pendingCodeJoin = cancel; clearJoinPreview(); }
+  signal.addEventListener('abort', abort, { once: true });
+  button.disabled = true;
+  const status = onStatus || (text => setHomeStatus(text, { busy: true, actions }));
+  status('Procurando a sala…');
+  let waiting = false, waitingVisible = false, backoff = 2000;
   try {
-    const t = await Tun.guestConnect(code, onStatus, { signal });
-    if (signal?.aborted) return;
-    const a = parseAddr(t.addr);
-    const info = await fetch(`http://${a.text}/api/info`, { signal: signal || AbortSignal.timeout(7000) }).then((r) => r.json());
-    if (signal?.aborted) return;
-    if (info.needsPassword && !password) { Tun.guestClose(); $('#home-error').textContent = 'Essa sala tem senha.'; showJoinPass(); $('#btn-join').disabled = false; return; }
-    S.isHost = false; S.hostKey = null; S.viaCode = code; S.code = code; S.joinedAt = Date.now(); S.forceGuest = false;
-    addRecent(code, info.name);
-    connect(a, password, true);
-  } catch (e) {
-    if (signal?.aborted) return;
-    Tun.guestClose();
-    if(e.message==='notfound' && native?.rooms && !signal){
-      const cached=(await native.rooms.list()).find(r=>fmtCode(r.code)===code);
-      if(cached && await confirmModal('A sala não está aberta','Este PC tem uma cópia desta sala. Abrir aqui com o mesmo código?','Abrir sala',false)) {$('#btn-join').disabled=false;return openStoredRoom(cached);}
+    while (!signal.aborted) {
+      let addr, info;
+      try {
+        const options = { signal, quick: manual };
+        const update = text => {
+          if (signal.aborted || (waiting && !text.startsWith('Sala encontrada'))) return;
+          waitingVisible = false;
+          status(text);
+        };
+        if (P) {
+          await P.connect(code, update, options);
+          const response = await P.http({ path: '/api/info', signal });
+          info = JSON.parse(new TextDecoder().decode(response.body));
+          addr = PWA_ADDR;
+        } else {
+          const t = await Tun.guestConnect(code, update, options);
+          addr = parseAddr(t.addr);
+          const timeout = AbortSignal.any([signal, AbortSignal.timeout(7000)]);
+          info = await fetch(`http://${addr.text}/api/info`, { signal: timeout }).then(r => r.json());
+        }
+        signal.throwIfAborted();
+        if (info.app !== 'resenha') throw new Error('Resposta inesperada da sala.');
+      } catch (err) {
+        if (signal.aborted) return;
+        close();
+        if (!manual || (err.message !== 'notfound' && !(waiting && err.message === 'nobroker'))) throw err;
+        if (!waiting && native?.rooms && !P) {
+          const cached = (await native.rooms.list()).find(r => fmtCode(r.code) === code);
+          if (signal.aborted) return;
+          if (cached) {
+            // A mesma eleição do card consulta o anfitrião de novo e valida revisão e senha.
+            release();
+            return openStoredRoom(cached, { password, fromCode: true });
+          }
+        }
+        waiting = true;
+        const note = P ? ' O celular não pode abrir a sala.' : '';
+        if (!waitingVisible) {
+          waitingVisible = true;
+          setHomeStatus(`Ainda não encontrei a sala ${code}. Confere se o código está certo; se estiver, você entra sozinho assim que alguém do grupo abrir.${note}`, { note: true, actions });
+        }
+        await waitForRoom(backoff, signal);
+        backoff = Math.min(backoff * 2, 20000);
+        continue;
+      }
+      if (info.needsPassword && !password) { close(); setHomeStatus('Essa sala tem senha.'); showJoinPass(); return; }
+      S.isHost = false; S.hostKey = null; S.viaCode = code; S.code = code; S.joinedAt = Date.now(); S.forceGuest = false;
+      if (P) LS.set('pwaLastCode', code); else addRecent(code, info.name);
+      connect(addr, password, true);
+      return;
     }
+  } catch (e) {
+    if (signal.aborted) return;
     const msg = {
       notfound: `Não achei a sala ${code}. Confere o código ou pede pra galera abrir a sala.`,
-      nobroker: 'Sem internet, ou algo está bloqueando o app (antivírus/firewall).',
-      p2p: 'Achei a sala, mas não consegui ligar os dois PCs.\nA rede de um de vocês bloqueia conexão direta (comum em rede de faculdade/empresa ou 4G). Tente trocar quem abre a sala.',
+      nobroker: P ? 'Sem internet, ou a rede está bloqueando a busca da sala.' : 'Sem internet, ou algo está bloqueando o app (antivírus/firewall).',
+      p2p: P ? 'Achei a sala, mas não consegui ligar o celular ao PC de quem hospeda. Tente outra rede.' : 'Achei a sala, mas não consegui ligar os dois PCs. Tente outra rede ou troque quem abre a sala.',
     }[e.message] || 'Erro: ' + e.message;
-    if (signal) throw new Error(msg);
+    if (!manual) throw new Error(msg);
     setHomeStatus(msg);
-  } finally {
-    signal?.removeEventListener('abort', cancel);
-    if (!signal?.aborted) button.disabled = false;
+  } finally { release(); }
+
+  function release() {
+    signal.removeEventListener('abort', abort);
+    if (manual && pendingCodeJoin !== cancel) return;
+    if (manual) pendingCodeJoin = null;
+    if (!signal.aborted) button.disabled = false;
   }
 }
-// PWA (celular/tablet pelo navegador): acha a sala pelo código e conecta por dentro do túnel (pwa/pwa.js).
+let pendingCodeJoin = null;
 const PWA_ADDR = { text: 'túnel', host: 'tunel', port: 0 };
-async function pwaJoin(code, password) {
-  const P = globalThis.RESENHA_PWA;
-  if ($('#btn-join').disabled || !checkName()) return;
-  if (!navigator.onLine) { $('#home-error').textContent = 'Sem internet. Volte à rede para entrar na sala.'; return; }
-  $('#btn-join').disabled = true; $('#home-error').textContent = 'Procurando a sala...';
-  try {
-    await P.connect(code, (s) => ($('#home-error').textContent = s));
-    const info = await P.http({ path: '/api/info' }).then((r) => JSON.parse(new TextDecoder().decode(r.body))); // direto pelo túnel: não depende do service worker
-    if (info.app !== 'resenha') throw new Error('notfound');
-    if (info.needsPassword && !password) { P.close(); $('#home-error').textContent = 'Essa sala tem senha.'; showJoinPass(); $('#btn-join').disabled = false; return; }
-    S.isHost = false; S.hostKey = null; S.viaCode = code; S.code = code; S.joinedAt = Date.now(); S.forceGuest = false;
-    LS.set('pwaLastCode', code);
-    connect(PWA_ADDR, password, true);
-  } catch (e) {
-    P.close();
-    $('#home-error').textContent = {
-      notfound: `Não achei a sala ${code}. O código só funciona enquanto alguém está com a sala aberta no app do PC.`,
-      nobroker: 'Sem internet, ou a rede está bloqueando a busca da sala.',
-      p2p: 'Achei a sala, mas não consegui ligar o celular ao PC de quem hospeda. Tente outra rede (Wi-Fi em vez de 4G, por exemplo).',
-    }[e.message] || 'Erro: ' + e.message;
-  }
-  $('#btn-join').disabled = false;
+
+function waitForRoom(ms, signal) {
+  return new Promise(resolve => {
+    if (signal.aborted) return resolve();
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    }
+  });
 }
 // Conexão caiu no PWA: reconecta pelo túnel; se o anfitrião mudou (4003/4004), procura o código de novo.
 function pwaReconnect(code, password, closeCode, wasIn) {
@@ -1150,7 +1198,9 @@ async function removeBanner(done) { await bannerStore(null); me.hasBanner = fals
 const textChannels = () => S.channels.filter((c) => c.type === 'text');
 const voiceChannels = () => S.channels.filter((c) => c.type === 'voice');
 const chanById = (id) => S.channels.find((c) => c.id === id);
-const mentionsMe = (m) => m.userId !== S.myId && ((m.mentions || []).some((n) => n.toLowerCase() === me.name.toLowerCase() || n === 'todos') || (m.text || '').toLowerCase().includes('@' + me.name.toLowerCase()));
+const isMyMention = name => name.toLowerCase() === me.name.toLowerCase() || name.toLowerCase() === 'todos';
+const mentionsMe = m => m.userId !== S.myId && mentionMatches(m.text || '', messageMentionNames(m.mentions)).some(({ name }) => isMyMention(name));
+const mayNotify = () => !settings.doNotDisturb && !roomMuted();
 
 function handle(m) {
   switch (m.t) {
@@ -1173,6 +1223,7 @@ function handle(m) {
       S.serverOffset = m.serverTime - Date.now();
       S.users = new Map(m.users.map((u) => [u.id, u]));
       S.channels = m.channels; S.history = m.history || {};
+      S.unread.retain(textChannels().map(c => c.id)); updateChatBadge();
       S.dj = m.dj; S.djAvailable = m.djAvailable;
       S.serverVersion = m.version || 'não informada'; S.features = m.features || [];
       warnVersionMismatch(m.version);
@@ -1228,7 +1279,7 @@ function handle(m) {
       if (m.user.id !== S.myId && V.joined) {
         const wasHere = prev.voiceChannel === V.channel, isHere = m.user.voiceChannel === V.channel;
         const quiet = Date.now() < (S.quietUntil || 0);
-        if (!wasHere && isHere && !quiet) { sfx('join'); if (m.user.id !== DJ_ID) { toast(m.user.name + ' entrou na call', '', 2600); if (!roomMuted() && (document.hidden || !document.hasFocus())) native?.notify?.({ title: m.user.name + ' entrou na call', body: (chanById(V.channel)?.name || 'Call') + ' · ' + (S.roomName || 'Resenha') }); } }
+        if (!wasHere && isHere && !quiet) { sfx('join'); if (m.user.id !== DJ_ID) { toast(m.user.name + ' entrou na call', '', 2600); if (mayNotify() && (document.hidden || !document.hasFocus())) native?.notify?.({ title: m.user.name + ' entrou na call', body: (chanById(V.channel)?.name || 'Call') + ' · ' + (S.roomName || 'Resenha') }); } }
         if (wasHere && !isHere) { if (!quiet) sfx('leave'); closePeer(m.user.id); }
         // Som quando um amigo da call começa (sobe) ou encerra (desce) uma live.
         if (wasHere && isHere && !quiet && !prev.sharing && m.user.sharing) { sfx('share'); globalThis.ResenhaA11y?.announce(`${m.user.name} começou a transmitir.`); }
@@ -1246,6 +1297,7 @@ function handle(m) {
     }
     case 'channels': {
       S.channels = m.channels;
+      S.unread.retain(textChannels().map(c => c.id)); updateChatBadge();
       if (!chanById(S.textChannel)) { S.textChannel = textChannels()[0]?.id; renderMessages(); }
       for (const k of Object.keys(S.history)) if (!chanById(k)) delete S.history[k];
       if (V.joined && !chanById(V.channel)) leaveVoice();
@@ -1260,12 +1312,15 @@ function handle(m) {
       S.typing.delete(msg.userId); renderTyping();
       cacheAttachments(msg);
       if (msg.channelId === S.textChannel) appendMessage(msg);
-      else if (msg.userId !== S.myId) { S.unread.add(msg.channelId); renderChannels(); }
-      if (msg.userId !== S.myId && !roomUI?.isChatVisible()) { chatMissed++; updateChatBadge(); }
+      const ment = mentionsMe(msg);
+      if (S.unread.receive({ channelId: msg.channelId, mine: msg.userId === S.myId, visible: seesChannel(msg.channelId), mention: ment })) updateUnreadChannel(msg.channelId);
       if (msg.userId !== S.myId) {
-        const ment = mentionsMe(msg);
-        if (ment && !roomMuted()) sfx('mention');
-        if (!roomMuted() && (!document.hasFocus() || document.hidden)) { if (!ment) sfx('msg'); native && native.notify({ title: (ment ? '🔔 ' : '') + msg.name + ' em #' + (chanById(msg.channelId)?.name || ''), body: msg.text || '📎 Anexo' }); }
+        if (ment && mayNotify()) sfx('mention');
+        if (mayNotify() && (!document.hasFocus() || document.hidden)) {
+          if (!ment) sfx('msg');
+          native?.notify?.({ title: ment ? `${msg.name} mencionou você em #${chanById(msg.channelId)?.name || 'chat'}` : `${msg.name} em #${chanById(msg.channelId)?.name || 'chat'}`,
+            body: msg.text || '📎 Anexo', target: ment ? { room: roomKey(), channelId: msg.channelId, messageId: msg.id } : undefined });
+        }
       }
       break;
     }
@@ -1308,9 +1363,10 @@ async function leaveRoom(endForAll) {
   window.FirstTips?.finish();
   S.closing = true;
   if (dmPanel) dmPanel.close();
+  chatSearchModal?.close();
   dmUnread.clear();
   exitAway();
-  chatMissed = 0; updateChatBadge();
+  S.unread.clear(); updateChatBadge();
   teardownVoice();
   hideBanner();
   try { if (S.ws) S.ws.close(); } catch {}
@@ -1385,13 +1441,13 @@ async function watchChannelLive(uid) {
 }
 function renderChannels() {
   $('#text-channels').innerHTML = textChannels().map((c) => {
-    return `<div class="channel nsb-ch ${c.id === S.textChannel ? 'active' : ''} ${S.unread.has(c.id) ? 'unread' : ''}" draggable="true" data-ch="${esc(c.id)}">${icon('hash', 16)}<span class="cn">${esc(c.name)}</span>${S.unread.has(c.id) && c.id !== S.textChannel ? '<span class="n-dot" aria-label="mensagens novas"></span>' : ''}<button class="ch-edit" data-edit="${esc(c.id)}" title="Editar canal">${icon('settings', 14)}</button></div>`;
+    return `<div class="channel nsb-ch ${c.id === S.textChannel ? 'active' : ''} ${S.unread.get(c.id).count ? 'unread' : ''}" draggable="true" data-ch="${esc(c.id)}">${icon('hash', 16)}<span class="cn">${esc(c.name)}</span>${unreadBadgeHTML(c.id)}<button class="ch-edit" data-edit="${esc(c.id)}" title="Editar canal">${icon('settings', 14)}</button></div>`;
   }).join('');
   $('#voice-channels').innerHTML = voiceChannels().map((c) => {
     const us = usersIn(c.id), live = us.some((u) => u.sharing);
     const since = us.filter((u) => u.voiceSince).map((u) => u.voiceSince);
     return `<div class="channel voice nsb-ch ${V.joined && V.channel === c.id ? 'connected' : ''} ${live ? 'is-live' : ''}" draggable="true" data-vch="${esc(c.id)}">${icon('volume', 16)}<span class="cn">${esc(c.name)}</span><span class="timer" data-since="${since.length ? Math.min(...since) : ''}"></span><button class="ch-edit" data-edit="${esc(c.id)}" title="Editar canal">${icon('settings', 14)}</button></div>
-      ${us.length ? `<div class="voice-users nsb-who">${us.map((u) => `<div class="vu ${isSpeaking(u.id) ? 'speaking' : ''} ${u.id === DJ_ID ? 'is-dj' : ''}" data-uid="${esc(u.id)}">${avatarHTML(u)}<span class="nm">${listName(u)}${u.isHost ? `<span class="host-ic" title="Anfitrião">${icon('crown', 12)}</span>` : ''}${u.id === DJ_ID ? '<span class="tag bot">BOT</span>' : ''}</span><span class="st">${statusIcons(u)}</span></div>`).join('')}</div>` : ''}`;
+      ${us.length ? `<div class="voice-users nsb-who">${us.map((u) => `<div class="vu ${isSpeaking(u.id) ? 'speaking' : ''} ${u.id === DJ_ID ? 'is-dj' : ''}" data-uid="${esc(u.id)}">${avatarHTML(u)}<span class="nm">${listName(u)}${u.isHost ? `<span class="host-ic" title="Anfitrião">${icon('crown', 12)}</span>` : ''}${u.id === DJ_ID ? '<span class="tag bot">BOT</span>' : ''}</span><span class="st">${statusIcons(u)}</span>${voiceQualityHTML(u)}</div>`).join('')}</div>` : ''}`;
   }).join('');
   tickTimers();
 }
@@ -1541,7 +1597,7 @@ function updateTile(key, u, isScreen) {
     if (body.dataset.sig !== sig) { body.dataset.sig = sig; body.innerHTML = avatarHTML(u, 'tile-av'); }
     const self = u.id === S.myId, live = self ? !!V.screen : u.sharing;
     const muted = self ? V.muted || V.deafened : u.muted || u.deafened;
-    t.querySelector('.label').innerHTML = (self && muted ? '<span class="mute-tag">mudo</span>' : u.deafened ? icon('headphonesOff', 14) : u.muted ? icon('micOff', 14) : '') + `<span>${nameHTML(u)}</span>`;
+    t.querySelector('.label').innerHTML = (self && muted ? '<span class="mute-tag">mudo</span>' : u.deafened ? icon('headphonesOff', 14) : u.muted ? icon('micOff', 14) : '') + `<span>${nameHTML(u)}</span>${voiceQualityHTML(u)}`;
     const watching = self ? !V.previewHidden : V.watching.has(u.id);
     const tools = t.querySelector('.tile-tools');
     // O selo não é uma ação; sair continua na barra da live.
@@ -1729,7 +1785,7 @@ function avatarGrid(n, w, h) {
 }
 new ResizeObserver(() => layoutGrid()).observe(document.getElementById('call-stage'));
 addEventListener('resenha-theme', () => requestAnimationFrame(layoutGrid));
-function renderAll() { overlayClient?.sync(); renderSidebar(); renderCall(); renderDM(); renderChatOnline(); pushTray(); $('#web-nav').classList.toggle('hidden', $('#main').classList.contains('hidden')); renderAwayPill(); syncSkinSoon(); }
+function renderAll() { markVisibleChatRead(); overlayClient?.sync(); renderSidebar(); renderCall(); renderDM(); renderChatOnline(); pushTray(); $('#web-nav').classList.toggle('hidden', $('#main').classList.contains('hidden')); renderAwayPill(); syncSkinSoon(); }
 
 // ---------------- Temas com sala própria (2.6) ----------------
 // Sintonia, Apê, Caderno e Mergulho desenham a sala inteira (app/skins/<tema>.js, registrados em window.ResenhaSkins).
@@ -1737,7 +1793,7 @@ function renderAll() { overlayClient?.sync(); renderSidebar(); renderCall(); ren
 // A live chega como MediaStream: o tema cria o próprio <video muted> e respeita a proporção real (videoWidth/videoHeight).
 function skinUser(u) {
   return { id: u.id, name: u.name, color: u.color || '#5865f2', nameColor: u.nameColor || u.color, avatar: u.avatar || '', me: u.id === S.myId, host: !!u.isHost, bot: u.id === DJ_ID,
-    speaking: isSpeaking(u.id), muted: !!(u.muted || u.deafened), deafened: !!u.deafened, sharing: !!u.sharing, voice: u.voiceChannel || null };
+    quality: voiceQuality(u), speaking: isSpeaking(u.id), muted: !!(u.muted || u.deafened), deafened: !!u.deafened, sharing: !!u.sharing, voice: u.voiceChannel || null };
 }
 function skinModel() {
   if ($('#main').classList.contains('hidden')) return null;
@@ -1750,7 +1806,7 @@ function skinModel() {
     room: { name: S.roomName || 'Sala', code: S.code ? fmtCode(S.code) : '', color: look.color || serverColor(S.code || S.roomName), icon: S.roomIcon || look.cover || '', cover: look.cover || '', about: look.about || '', host: S.isHost },
     me: skinUser(S.users.get(S.myId) || { ...me, id: S.myId }),
     voice: voiceChannels().map((c) => ({ id: c.id, name: c.name, here: V.joined && V.channel === c.id, users: usersIn(c.id).map(skinUser) })),
-    text: textChannels().map((c) => ({ id: c.id, name: c.name, active: c.id === S.textChannel, unread: S.unread.has(c.id) && c.id !== S.textChannel })),
+    text: textChannels().map((c) => ({ id: c.id, name: c.name, active: c.id === S.textChannel, unread: S.unread.get(c.id).count, mentioned: !!S.unread.get(c.id).mentions })),
     lobby: [...S.users.values()].filter((u) => !u.voiceChannel).map(skinUser),
     call: { joined: V.joined, channel: V.channel, muted: micMuted(), deafened: V.deafened, sharing: !!V.screen, dj: !!(S.dj && S.dj.active && S.dj.channelId === V.channel), djAvailable: !!S.djAvailable, canShare: !WEB_VIEWER },
     live,
@@ -1762,7 +1818,7 @@ function skinModel() {
 const skinActions = {
   joinVoice: (id) => joinVoice(id), leaveVoice: () => leaveVoice(),
   toggleMute: () => setMuted(!(V.muted || V.deafened)), toggleDeafen: () => setDeafened(!V.deafened),
-  toggleShare: () => toggleShare(), openDJ: () => openDJPanel(),
+  toggleShare: () => toggleShare(), openDJ: () => openDJPanel(), voiceHelp: () => openVoiceHelp(),
   watch: (uid, on = true) => { if (on && !V.joined && !WEB_VIEWER) return watchChannelLive(uid); setWatching(uid, on); renderAll(); },
   selectText: (id) => selectTextChannel(id),
   send: (text) => { text = String(text || '').trim(); if (!text) return false; input.value = text; sendMessage(); return true; },
@@ -1792,7 +1848,10 @@ addEventListener('resenha-reduce-motion', () => syncSkinSoon());
 addEventListener('resenha-theme', () => {
   for (const el of $$('[data-person-color]')) el.style.color = window.readableColor(el.dataset.personColor, el.dataset.personSurface);
 });
-function pushTray() { if (native) native.voiceState({ inVoice: V.joined, muted: micMuted(), deafened: V.deafened }); }
+function pushTray() {
+  if (native) native.voiceState({ inVoice: V.joined, muted: micMuted(), deafened: V.deafened,
+    roomWithPeople: !!S.myId && [...S.users.values()].some(u => u.id !== S.myId && u.id !== DJ_ID) });
+}
 
 function refreshSpeaking() {
   overlayClient?.syncSpeaking();
@@ -1971,21 +2030,28 @@ function applyVoiceFx() {
     V.fxActive = active;
   }
 }
-async function openMic(attempt = V.voiceAttempt) {
-  // A supressão do navegador fica ligada junto: ela tira ruído constante e o RNNoise cuida do resto
+function micConstraints(device = settings.inputDevice) {
   const c = { echoCancellation: WEB_VIEWER ? true : settings.echoCancellation, noiseSuppression: true, autoGainControl: WEB_VIEWER ? true : settings.autoGain, channelCount: 1, sampleRate: 48000 };
-  if (settings.inputDevice && settings.inputDevice !== 'default') c.deviceId = { exact: settings.inputDevice };
-  let raw;
+  if (device && device !== 'default') c.deviceId = { exact: device };
+  return c;
+}
+async function openMic(attempt = V.voiceAttempt) {
+  const c = micConstraints();
+  let raw, issue = null;
   try { raw = await navigator.mediaDevices.getUserMedia({ audio: c }); }
   catch (e) {
-    if (c.deviceId) { delete c.deviceId; raw = await navigator.mediaDevices.getUserMedia({ audio: c }); toast('Microfone escolhido não encontrado, usando o padrão.'); }
-    else throw e;
+    issue = micCaptureIssue(e);
+    if (attempt === V.voiceAttempt) V.micIssue = issue;
+    if (!c.deviceId || issue !== 'missing') throw e;
+    delete c.deviceId;
+    raw = await navigator.mediaDevices.getUserMedia({ audio: c });
+    if (attempt === V.voiceAttempt) toast('Microfone escolhido não encontrado, usando o padrão.');
   }
   // A newer join or a teardown happened while the device was opening: release this capture.
   if (attempt !== V.voiceAttempt) { raw.getTracks().forEach((t) => t.stop()); return; }
   if (V.src) try { V.src.disconnect(); } catch {}
   if (V.raw) V.raw.getTracks().forEach((t) => t.stop());
-  V.raw = raw;
+  V.raw = raw; V.micIssue = issue;
   V.src = V.ctx.createMediaStreamSource(raw);
   V.src.connect(V.micGain);
   applyNoiseMode();
@@ -1995,18 +2061,152 @@ function applyOutputDevice() {
   for (const c of [V.ctx, sfxCtx, V.outEl]) if (c && c.setSinkId) c.setSinkId(id).catch(() => c.setSinkId('').catch(() => {}));
 }
 
+// É um teste local: não usa a trilha da call nem o filtro de voz.
+function openMicCheck({ first = false, done } = {}) {
+  let stream, ctx, source, loop, monitor, generation = 0, proceed = false;
+  const desc = first ? 'Confira se sua voz entra antes de falar com a galera, ou pule se já estiver tudo certo.' : 'Confira se o aparelho está recebendo sua voz; o som do teste não é enviado à call.';
+  const stop = () => {
+    generation++;
+    clearInterval(loop); loop = null;
+    stream?.getTracks().forEach(track => track.stop()); stream = null;
+    if (ctx) ctx.close().catch(() => {});
+    ctx = source = monitor = null;
+  };
+  const m = openModal(`<header><div><h2 id="mic-check-title">Teste de microfone</h2><p>${desc}</p></div><button class="icon-btn" data-close aria-label="Fechar teste de microfone">${icon('x')}</button></header>
+    <div class="body mic-check-body">
+      <div class="field"><label for="mic-test-input">Microfone</label><select id="mic-test-input"><option value="default">Padrão do aparelho</option></select></div>
+      <div class="mic-check-meter"><label for="mic-test-level" class="small">Nível da sua voz</label><meter id="mic-test-level" min="0" max="1" value="0"></meter><p class="small muted" role="status" id="mic-test-status">Clique em Começar teste e fale normalmente.</p></div>
+      <label class="check"><input id="mic-test-hear" type="checkbox" disabled> Ouvir a mim mesmo (use fone)</label>
+    </div><footer>${first ? '<button class="btn" id="mic-test-skip">Pular e entrar</button>' : '<button class="btn" data-close>Pronto</button>'}<button class="btn primary" id="mic-test-start">Começar teste</button></footer>`,
+    { cls: 'mic-check', label: 'mic-check-title', onClose: () => { stop(); navigator.mediaDevices?.removeEventListener('devicechange', refreshInputs); done?.(proceed); } });
+  const input = $('#mic-test-input', m.el), meter = $('#mic-test-level', m.el), result = $('#mic-test-status', m.el);
+  const start = $('#mic-test-start', m.el), hear = $('#mic-test-hear', m.el), skip = $('#mic-test-skip', m.el);
+  const status = (text) => { if (result.textContent !== text) result.textContent = text; };
+  const refreshInputs = async () => {
+    const devices = await listDevices('audioinput', false);
+    if (m.el.inert || !m.el.isConnected) return;
+    const current = settings.inputDevice || 'default';
+    const options = [new Option('Padrão do aparelho', 'default'), ...devices.map((dev, i) => new Option(dev.label || `Microfone ${i + 1}`, dev.deviceId))];
+    if (!options.some(option => option.value === current)) options.push(new Option('Microfone selecionado (indisponível)', current));
+    input.replaceChildren(...options); input.value = current;
+    if (stream && micTrackIssue(stream.getAudioTracks()[0]) === 'missing') status(micHint('missing'));
+  };
+  navigator.mediaDevices?.addEventListener('devicechange', refreshInputs);
+  refreshInputs();
+  const run = async () => {
+    stop();
+    const revision = generation;
+    const device = settings.inputDevice;
+    hear.checked = false; hear.disabled = true; meter.value = 0;
+    if (skip) { skip.classList.remove('primary'); start.classList.add('primary'); skip.textContent = 'Pular e entrar'; }
+    start.textContent = 'Abrindo…'; start.disabled = true;
+    status('Abrindo o microfone…');
+    try {
+      ctx = new AudioContext();
+      const resume = ctx.resume().then(() => true, () => false);
+      const pending = navigator.mediaDevices.getUserMedia({ audio: { ...micConstraints(device), autoGainControl: false, noiseSuppression: false } });
+      const raw = await pending;
+      if (revision !== generation) { raw.getTracks().forEach(track => track.stop()); return; }
+      stream = raw;
+      const ready = await resume;
+      if (revision !== generation) return;
+      if (!ready) throw new Error('Áudio indisponível');
+      const out = settings.outputDevice;
+      if (out && out !== 'default') ctx.setSinkId?.(out).catch(() => {});
+      source = ctx.createMediaStreamSource(raw);
+      const analyser = ctx.createAnalyser(); analyser.fftSize = 512; source.connect(analyser);
+      const track = raw.getAudioTracks()[0];
+      let loudAt = performance.now(), heard = false;
+      const tick = () => {
+        const now = performance.now(), db = level(analyser), issue = micTrackIssue(track);
+        meter.value = issue ? 0 : clamp((db + 65) / 55, 0, 1);
+        if (issue) { status(micHint(issue)); return; }
+        const low = micLevelIssue(db);
+        if (!low) { loudAt = now; heard = true; status('Seu microfone está captando som.'); if (skip && !skip.classList.contains('primary')) { skip.textContent = 'Entrar na call'; skip.classList.add('primary'); start.classList.remove('primary'); } }
+        else if (now - loudAt > 1800) status(micHint(low));
+        else if (!heard) status('Fale normalmente para ver o nível subir.');
+      };
+      hear.disabled = false; refreshInputs(); tick(); loop = setInterval(tick, 100);
+    } catch (error) {
+      if (revision !== generation) return;
+      stop(); status(micHint(micCaptureIssue(error)));
+      refreshInputs();
+    } finally {
+      if (!m.el.inert && generation <= revision + 1) { start.textContent = 'Testar de novo'; start.disabled = false; }
+    }
+  };
+  start.onclick = run;
+  input.onchange = async () => {
+    settings.inputDevice = input.value; saveSettings();
+    const selected = $('#st-in'); if (selected && [...selected.options].some(opt => opt.value === input.value)) selected.value = input.value;
+    if (V.joined) openMic().catch(error => toast(micHint(micCaptureIssue(error)), 'err'));
+    if (ctx || start.disabled || start.textContent !== 'Começar teste') run();
+  };
+  hear.onchange = () => {
+    if (hear.checked && ctx && source) { monitor = ctx.createGain(); monitor.gain.value = .35; source.connect(monitor).connect(ctx.destination); }
+    else if (monitor) { source.disconnect(monitor); monitor.disconnect(); monitor = null; }
+  };
+  if (skip) skip.onclick = () => { proceed = true; m.close(); };
+}
+
+function restartVoiceIce(p) {
+  if (!p?.pc.restartIce || p.pc.signalingState === 'closed' || performance.now() - (p.lastVoiceRestart ?? -Infinity) < 8000) return false;
+  try { p.pc.restartIce(); p.lastVoiceRestart = performance.now(); return true; } catch { return false; }
+}
+
+async function openVoiceHelp() {
+  if (!V.joined || $('.overlay:not([inert]) > .voice-help')) return;
+  const attempt = V.voiceAttempt;
+  const m = openModal(`<header><h2 id="voice-help-title">Não estão me ouvindo?</h2><button class="icon-btn" data-close aria-label="Fechar diagnóstico">${icon('x')}</button></header>
+    <div class="body"><p role="status" id="voice-help-result">Fale normalmente por um instante…</p></div><footer><button class="btn primary" data-close>Entendi</button></footer>`, { cls: 'voice-help', label: 'voice-help-title' });
+  const active = () => V.joined && attempt === V.voiceAttempt && m.el.isConnected && !m.el.inert;
+  const track = V.raw?.getAudioTracks()[0];
+  let mic = V.micIssue || micTrackIssue(track);
+  if (!micMuted() && !mic && settings.micGain > 0 && V.ctx.state === 'running') {
+    const analyser = V.ctx.createAnalyser(); analyser.fftSize = 512;
+    const source = V.src;
+    let peak = -Infinity;
+    source.connect(analyser);
+    try {
+      for (let i = 0; i < 15 && active() && V.raw?.getAudioTracks()[0] === track && !micTrackIssue(track); i++) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        peak = Math.max(peak, level(analyser));
+        if (!micLevelIssue(peak)) break;
+      }
+      mic = V.micIssue || micTrackIssue(track) || (peak === -Infinity ? null : micLevelIssue(peak));
+    } finally { try { source.disconnect(analyser); } catch {} }
+  }
+  if (!active()) return;
+  const peers = myVoiceUsers().filter(u => u.id !== S.myId && u.id !== DJ_ID).map(u => {
+    const peer = V.peers.get(u.id);
+    return { id: u.id, name: u.name, muted: u.muted, deafened: u.deafened, connection: peer?.pc.connectionState, stats: peer?.voiceStats };
+  });
+  const result = diagnoseVoice({ appMuted: V.muted || V.deafened, ptt: heldMicBlocked(), mic, gain: settings.micGain, peers });
+  const retry = peers.find(p => p.id === result.retryPeer);
+  const restarted = retry && restartVoiceIce(V.peers.get(retry.id));
+  $('#voice-help-result', m.el).textContent = restarted ? `A conexão com ${retry.name} caiu: aguarde enquanto tento reconectar.` : result.text;
+}
+
 async function joinVoice(channelId) {
   channelId = channelId || voiceChannels()[0]?.id;
   if (!channelId) return;
-  if (V.joined && V.channel === channelId) return;
+  if (V.firstMicPrompt || (V.joined && V.channel === channelId)) return;
   if (V.joined) leaveVoice(true);
   const attempt = V.voiceAttempt = (V.voiceAttempt || 0) + 1;
+  if ((!WEB_VIEWER || WEB_VOICE) && S.ws && !LS.get('micCheckSeen', false)) {
+    LS.set('micCheckSeen', true);
+    V.firstMicPrompt = true;
+    let proceed;
+    try { proceed = await new Promise(done => openMicCheck({ first: true, done })); }
+    finally { V.firstMicPrompt = false; }
+    if (!proceed || S.closing || attempt !== V.voiceAttempt) return;
+  }
   try {
     await ensureAudio();
     if (!WEB_VIEWER || WEB_VOICE) await openMic(attempt);
     else V.muted = true;
   } catch (e) {
-    if (attempt === V.voiceAttempt) toast('Não consegui acessar o microfone: ' + (e.message || e.name), 'err', 6000);
+    if (attempt === V.voiceAttempt) toast(micHint(micCaptureIssue(e)), 'err', 6500);
     return;
   }
   // The person left the room or picked another channel while the microphone was starting.
@@ -2114,7 +2314,50 @@ function tickSpeaking() {
   }
   if (changed) refreshSpeaking();
 }
+function voiceQuality(u) {
+  return V.joined && u.voiceChannel === V.channel ? V.peers.get(u.id)?.voiceQuality : null;
+}
+function voiceQualityHTML(u) {
+  if (!V.joined || u.voiceChannel !== V.channel || u.id === S.myId || u.id === DJ_ID) return '';
+  const badge = document.createElement('span');
+  badge.className = 'voice-quality'; badge.dataset.voiceQuality = u.id;
+  patchVoiceQuality(badge, voiceQuality(u));
+  return badge.outerHTML;
+}
+let qualityTimer, qualityRunning = false;
+function qualityActive() { return V.joined && V.windowVisible && !document.hidden && document.hasFocus(); }
+function syncVoiceQuality() {
+  if (!qualityActive()) {
+    clearTimeout(qualityTimer); qualityTimer = null;
+    // Não misturar os contadores de pacotes com o intervalo que não foi observado.
+    for (const peer of V.peers.values()) peer.voiceStats = null;
+  } else if (!qualityTimer && !qualityRunning) qualityTimer = setTimeout(sampleVoiceQuality, 2000);
+}
+async function sampleVoiceQuality() {
+  qualityTimer = null;
+  if (!qualityActive()) return;
+  qualityRunning = true;
+  const attempt = V.voiceAttempt;
+  try {
+    const updated = new Map();
+    await Promise.all([...V.peers].map(async ([id, p]) => {
+      if (S.users.get(id)?.voiceChannel !== V.channel) return;
+      const raw = await p.pc.getStats().catch(() => null);
+      if (!qualityActive() || V.voiceAttempt !== attempt || V.peers.get(id) !== p) return;
+      if (raw) p.voiceStats = readVoiceStats(raw, p.voiceStats, p.voiceTransceiver?.mid);
+      const quality = classifyVoice(p.pc.connectionState, p.voiceStats);
+      if (p.voiceQuality?.label === quality?.label) return;
+      p.voiceQuality = quality;
+      updated.set(id, quality);
+    }));
+    if (updated.size && qualityActive() && V.voiceAttempt === attempt) {
+      for (const el of $$('[data-voice-quality]')) if (updated.has(el.dataset.voiceQuality)) patchVoiceQuality(el, updated.get(el.dataset.voiceQuality));
+      syncSkinSoon();
+    }
+  } finally { qualityRunning = false; syncVoiceQuality(); }
+}
 function syncVoiceTimers() {
+  syncVoiceQuality();
   if (V.joined || V.testing) V.micTimer ??= setInterval(tickMic, MIC_TICK);
   else { clearInterval(V.micTimer); V.micTimer = null; }
   if (V.joined) {
@@ -2163,8 +2406,8 @@ function getPeer(uid) {
   pc.onicecandidate = ({ candidate }) => { if (candidate) sig(uid, { cand: candidate }); };
   pc.oniceconnectionstatechange = () => {
     clearTimeout(p.iceRetry); p.iceRetry = null;
-    if (pc.iceConnectionState === 'failed') { try { pc.restartIce(); } catch {} }
-    if (pc.iceConnectionState === 'disconnected') p.iceRetry = setTimeout(() => { if (pc.iceConnectionState === 'disconnected') try { pc.restartIce(); } catch {} }, 3000);
+    if (pc.iceConnectionState === 'failed') restartVoiceIce(p);
+    if (pc.iceConnectionState === 'disconnected') p.iceRetry = setTimeout(() => { if (pc.iceConnectionState === 'disconnected') restartVoiceIce(p); }, 3000);
   };
   pc.ontrack = (ev) => {
     const stream = ev.streams[0] || new MediaStream([ev.track]);
@@ -2181,6 +2424,7 @@ function getPeer(uid) {
   const voiceTrack = (!WEB_VIEWER || WEB_VOICE) && V.dest.stream.getAudioTracks()[0];
   if (voiceTrack) { const sender = pc.addTrack(voiceTrack, V.dest.stream); tuneSender(sender, { maxBitrate: 96000 }); }
   else pc.addTransceiver('audio', { direction: 'recvonly' });
+  p.voiceTransceiver = pc.getTransceivers?.()[0];
   const watching = V.watching.get(uid);
   if (watching) sig(uid, watchMsg(watching));
   return p;
@@ -2873,16 +3117,40 @@ function dmContacts() {
     .sort((a, b) => (b.unread - a.unread) || ((b.last?.ts || 0) - (a.last?.ts || 0)) || (b.online - a.online) || String(a.name).localeCompare(b.name));
 }
 function renderFriends() { roomUI?.updateUnread(dmUnread); updateChatBadge(); }
-// Contador no botão do chat quando a conversa está fechada (janela pequena, chat flutuando): mensagens novas + DMs não lidas.
-let chatMissed = 0;
+function seesChannel(id) {
+  return id === S.textChannel && !document.hidden && document.hasFocus() && V.windowVisible && roomUI?.isChatVisible() &&
+    (!WEB_VIEWER || $('#main').dataset.mobilePane === 'chat') && (!window.ResenhaSkins?.active || $('#main').hasAttribute('data-shared-chat'));
+}
+function unreadBadgeHTML(id) {
+  const { count, mentions } = S.unread.get(id);
+  return count ? `<span class="channel-badge${mentions ? ' has-mention' : ''}" aria-label="${count} ${count === 1 ? 'mensagem não lida' : 'mensagens não lidas'}${mentions ? `, ${mentions} ${mentions === 1 ? 'menção' : 'menções'}` : ''}">${mentions ? '@ ' : ''}${badgeText(count)}</span>` : '';
+}
+function updateUnreadChannel(id) {
+  const row = $(`#text-channels [data-ch="${CSS.escape(id)}"]`);
+  if (row) {
+    $('.channel-badge', row)?.remove();
+    $('.cn', row).insertAdjacentHTML('afterend', unreadBadgeHTML(id));
+    row.classList.toggle('unread', !!S.unread.get(id).count);
+  }
+  updateChatBadge(); syncSkinSoon();
+}
+function readChannel(id) { if (S.unread.read(id)) updateUnreadChannel(id); }
+function markVisibleChatRead() { if (seesChannel(S.textChannel)) readChannel(S.textChannel); }
+window.addEventListener('focus', markVisibleChatRead);
+document.addEventListener('visibilitychange', markVisibleChatRead);
+
+let sentUnreadTotal = 0;
 function updateChatBadge() {
-  const b = $('#btn-chat-toggle'); if (!b) return;
-  const n = chatMissed + dmUnread.size;
-  let el = $('.chat-badge', b);
-  if (!n) { el?.remove(); b.setAttribute('aria-label', 'Mostrar ou esconder a conversa'); return; }
-  if (!el) { el = document.createElement('span'); el.className = 'chat-badge'; b.append(el); }
-  el.textContent = n > 99 ? '99+' : String(n);
-  b.setAttribute('aria-label', `Mostrar ou esconder a conversa, ${n} ${n === 1 ? 'não lida' : 'não lidas'}`);
+  if (sentUnreadTotal !== S.unread.total) { sentUnreadTotal = S.unread.total; native?.chatBadge?.(sentUnreadTotal); }
+  const n = S.unread.total + dmUnread.size;
+  for (const [b, label] of [[$('#btn-chat-toggle'), 'Mostrar ou esconder a conversa'], [$('#web-nav [data-mobile-pane=chat]'), 'Chat']]) {
+    if (!b) continue;
+    let el = $('.chat-badge', b);
+    b.setAttribute('aria-label', n ? `${label}, ${n} ${n === 1 ? 'não lida' : 'não lidas'}` : label);
+    if (!n) { el?.remove(); continue; }
+    if (!el) { el = document.createElement('span'); el.className = 'chat-badge'; el.setAttribute('aria-hidden', 'true'); b.append(el); }
+    el.textContent = badgeText(n);
+  }
 }
 function receiveDM(msg) {
   const HISTORY_LIMIT = 300;
@@ -2968,11 +3236,11 @@ async function transferHost(uid) {
 }
 
 // ---------- Escolher microfone / saída (clique direito nos botões) ----------
-async function listDevices(kind) {
+async function listDevices(kind, askPermission = true) {
   if (WEB_VIEWER && !navigator.mediaDevices?.enumerateDevices) return [];
   let devs = [];
   try { devs = await navigator.mediaDevices.enumerateDevices(); } catch {}
-  if (!devs.some((d) => d.label)) { try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach((t) => t.stop()); devs = await navigator.mediaDevices.enumerateDevices(); } catch {} }
+  if (askPermission && !devs.some((d) => d.label)) { try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach((t) => t.stop()); devs = await navigator.mediaDevices.enumerateDevices(); } catch {} }
   return devs.filter((d) => d.kind === kind && d.deviceId !== 'default' && d.deviceId !== 'communications');
 }
 async function deviceMenu(e, kind) {
@@ -3006,7 +3274,9 @@ document.addEventListener('mousedown', (e) => {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { hideMenu(); $('.lightbox')?.remove(); } });
 // Atalhos da sala (mostrados nos menus): Ctrl+I convida, Ctrl+, abre as Configurações.
 document.addEventListener('keydown', (e) => {
-  if (!e.ctrlKey || e.altKey || e.shiftKey || $('#main').classList.contains('hidden') || $('#modal-root').children.length) return;
+  if ((!e.ctrlKey && !e.metaKey) || e.altKey || e.shiftKey || $('#main').classList.contains('hidden')) return;
+  if (e.key.toLowerCase() === 'f' && (chatSearchModal || !$('#modal-root > .overlay:not([inert])'))) { e.preventDefault(); openChatSearch(); return; }
+  if (!e.ctrlKey || $('#modal-root').children.length) return;
   if (e.key === 'i' || e.key === 'I') { e.preventDefault(); openInvite(); }
   else if (e.key === ',') { e.preventDefault(); openSettings(); }
 });
@@ -3026,19 +3296,22 @@ function channelMenu(e, id) {
       hideMenu();
       const a = el.dataset.a;
       if (a === 'rename') { const r = await promptModal('Editar canal', { value: c.name }); if (r && r.value && r.value !== c.name) wsSend({ t: 'ch-rename', id, name: r.value }); }
-      if (a === 'read') { S.unread.delete(id); renderChannels(); }
+      if (a === 'read') readChannel(id);
       if (a === 'join') joinVoice(id);
       if (a === 'del' && await confirmModal('Excluir canal', `Excluir <b>${esc(c.name)}</b>?${c.type === 'text' ? ' As mensagens dele somem pra todo mundo.' : ''}`, 'Excluir')) wsSend({ t: 'ch-delete', id });
     });
   });
 }
-function selectTextChannel(id) {
-  roomUI?.open('chat');
-  if (S.textChannel === id) { $('#input').focus(); return; }
-  S.textChannel = id; S.unread.delete(id); S.typing.clear();
-  cancelReply(); S.editing = null;
-  renderChannels(); renderMessages(); renderTyping();
-  $('#input').focus();
+function selectTextChannel(id, focusInput = true) {
+  if (chanById(id)?.type !== 'text') return;
+  if (S.textChannel !== id) {
+    S.textChannel = id; S.typing.clear();
+    cancelReply(); S.editing = null; hideMentionPop();
+    renderChannels(); renderMessages(); renderTyping();
+  }
+  if (WEB_VIEWER) setMobilePane('chat'); else roomUI?.open('chat');
+  if (window.ResenhaSkins?.active) readChannel(id);
+  if (focusInput) $('#input').focus();
 }
 // Topo do chat (2.1.5): pilha de avatares de quem está na sala, como no design de referência.
 function renderChatOnline() {
@@ -3056,22 +3329,63 @@ function renderChatHeader() {
 }
 
 // ---------------- Chat ----------------
+let chatSearchModal;
+const searchChat = createChatSearch();
+function openChatSearch() {
+  if (!S.myId) return;
+  if (chatSearchModal) { $('#chat-search-input', chatSearchModal.el).focus(); return; }
+  hideMentionPop();
+  closeRoomMenu();
+  let timer;
+  const modal = chatSearchModal = openModal(`<header><h2 id="chat-search-title">Buscar na sala</h2><button type="button" class="icon-btn" data-close aria-label="Fechar busca">${icon('x', 18)}</button></header>
+    <div class="body chat-search-body"><div class="field"><label for="chat-search-input">Palavra ou trecho da mensagem</label>
+    <input type="search" id="chat-search-input" maxlength="120" autocomplete="off" placeholder="Ex.: café com pão"></div>
+    <p class="muted small chat-search-status" role="status">A busca usa as mensagens disponíveis neste aparelho.</p>
+    <ul class="chat-search-results" aria-label="Resultados da busca"></ul></div>`,
+    { cls: 'chat-search-dialog', label: 'chat-search-title', onClose: () => { clearTimeout(timer); chatSearchModal = null; } });
+  const field = $('#chat-search-input', modal.el), resultsEl = $('.chat-search-results', modal.el), status = $('.chat-search-status', modal.el);
+  let results = [];
+  const render = () => {
+    clearTimeout(timer);
+    const query = field.value.trim();
+    const found = searchChat(S.history, query);
+    results = found.results;
+    status.textContent = !query ? 'A busca usa as mensagens disponíveis neste aparelho.' : !found.total ? 'Nenhuma mensagem encontrada.' :
+      found.total > results.length ? `Mostrando ${results.length} de ${found.total} resultados. Refine a busca para ver outros.` :
+      found.total === 1 ? '1 mensagem encontrada' : `${found.total} mensagens encontradas`;
+    resultsEl.innerHTML = results.map(({ msg, channelId, excerpt }, i) => `<li><button type="button" data-result="${i}">
+      <span class="search-result-meta"><b>${esc(msg.name)}</b><span>#${esc(chanById(channelId)?.name || channelId)} · ${esc(fmtTime(msg.ts))}</span></span>
+      <span class="search-result-excerpt">${esc(excerpt)}</span></button></li>`).join('');
+    resultsEl.scrollTop = 0;
+  };
+  field.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 90); });
+  field.addEventListener('keydown', e => {
+    if (e.isComposing) return;
+    if (e.key === 'Enter') { e.preventDefault(); render(); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); $('button', resultsEl)?.focus(); }
+  });
+  resultsEl.addEventListener('click', e => {
+    const result = results[e.target.closest('[data-result]')?.dataset.result];
+    if (!result) return;
+    modal.close(); jumpToMessage(result.channelId, result.msg.id);
+  });
+  field.focus();
+}
 function linkify(text, mentions) {
-  let h = esc(text);
+  text = text.replace(/\u0000/g, '');
   const blocks = [];
-  h = h.replace(/```(?:\w+\n)?([\s\S]*?)```/g, (_, c) => { blocks.push(`<pre>${c.replace(/^\n/, '')}</pre>`); return `\u0000${blocks.length - 1}\u0000`; });
-  h = h.replace(/`([^`\n]+)`/g, '<code>$1</code>');
-  // O link vira bloco protegido: menção (@canal) e negrito não podem cair dentro do data-href.
-  h = h.replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, (_, u) => { blocks.push(`<a href="#" data-href="${u}">${u}</a>`); return `\u0000${blocks.length - 1}\u0000`; });
-  h = h.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
-  // Menções: nomes conhecidos (podem ter espaço) e @todos
-  const names = [...new Set([...(mentions || []), ...[...S.users.values()].map((u) => u.name), 'todos'])].filter(Boolean).sort((a, b) => b.length - a.length);
-  for (const n of names) {
-    const re = new RegExp('@' + esc(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}_])', 'giu');
-    h = h.replace(re, (mm) => `<span class="mention ${n.toLowerCase() === me.name.toLowerCase() || n === 'todos' ? 'me' : ''}">${mm}</span>`);
+  const protect = html => `\u0000${blocks.push(html) - 1}\u0000`;
+  let h = '', offset = 0;
+  for (const { name, start, end } of mentionMatches(text, messageMentionNames(mentions))) {
+    h += esc(text.slice(offset, start)) + protect(`<span class="mention ${isMyMention(name) ? 'me' : ''}">${esc(text.slice(start, end))}</span>`);
+    offset = end;
   }
-  h = h.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[i]);
-  return h;
+  h += esc(text.slice(offset));
+  h = h.replace(/```(?:\w+\n)?([\s\S]*?)```/g, (_, c) => protect(`<pre>${c.replace(/^\n/, '')}</pre>`));
+  h = h.replace(/`([^`\n]+)`/g, (_, c) => protect(`<code>${c}</code>`));
+  h = h.replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'\"])/g, (_, u) => protect(`<a href="#" data-href="${u}">${u}</a>`));
+  h = h.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
+  return h.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[i]);
 }
 const fileUrl = (a, dl) => `${S.base}${a.url}?t=${S.token}${dl ? '&dl=1' : ''}`;
 function attHTML(a) {
@@ -3196,6 +3510,24 @@ function msgMenu(e, id) {
     $$('[data-a]', menu).forEach((el) => el.onclick = () => { hideMenu(); msgAction(el.dataset.a, id); });
   });
 }
+let messageHighlight;
+function jumpToMessage(channelId, messageId) {
+  if (chanById(channelId)?.type !== 'text') { toast('Esse canal não está mais disponível.'); return false; }
+  if (S.away) backToRoom();
+  if (window.ResenhaSkins?.active) $('#main').setAttribute('data-shared-chat', '');
+  selectTextChannel(channelId, false);
+  const el = $(`#msg-list .msg[data-id="${CSS.escape(messageId)}"]`);
+  if (!el) { toast('Essa mensagem não está mais no histórico local.'); return false; }
+  if (messageHighlight) { clearTimeout(messageHighlight.timer); messageHighlight.el.classList.remove('chat-jump'); }
+  el.tabIndex = -1; el.focus({ preventScroll: true });
+  el.scrollIntoView({ block: 'center', behavior: 'instant' });
+  el.classList.add('chat-jump');
+  messageHighlight = { el, timer: setTimeout(() => { el.classList.remove('chat-jump'); messageHighlight = null; }, 2400) };
+  return true;
+}
+native?.onChatJump?.(({ room, channelId, messageId }) => {
+  if (S.myId && room && room === roomKey()) jumpToMessage(channelId, messageId);
+});
 $('#msg-list').addEventListener('click', (e) => {
   const mt = e.target.closest('[data-mt]');
   if (mt) {
@@ -3204,7 +3536,7 @@ $('#msg-list').addEventListener('click', (e) => {
     return;
   }
   const jump = e.target.closest('[data-jump]');
-  if (jump) { const el = $(`#msg-list .msg[data-id="${CSS.escape(jump.dataset.jump)}"]`); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1500); } return; }
+  if (jump) { jumpToMessage(S.textChannel, jump.dataset.jump); return; }
   const a = e.target.closest('a[data-href]');
   if (a) { e.preventDefault(); if (native) native.openExternal(a.dataset.href); else window.open(a.dataset.href); return; }
   const dl = e.target.closest('.att-dl');
@@ -3242,31 +3574,45 @@ function renderTyping() {
 const input = $('#input');
 let mentionState = null; // { start, items, sel }
 function mentionCandidates() {
-  const names = [...new Set([...S.users.values()].filter((u) => u.id !== DJ_ID).map((u) => u.name))];
-  return [...names.map((n) => ({ name: n, u: [...S.users.values()].find((x) => x.name === n) })), { name: 'todos', u: null }];
+  const users = new Map();
+  for (const u of S.users.values()) if (u.id !== DJ_ID && u.name) users.set(u.name, u);
+  users.set('todos', null);
+  return users;
+}
+function messageMentionNames(mentions) {
+  return [...mentionCandidates().keys(), ...(Array.isArray(mentions) ? mentions : [])];
 }
 function updateMentionPop() {
-  const pos = input.selectionStart;
-  const before = input.value.slice(0, pos);
-  const m = /(^|\s)@([^\s@]{0,32})$/.exec(before);
-  if (!m) return hideMentionPop();
-  const q = m[2].toLowerCase();
-  const items = mentionCandidates().filter((c) => c.name.toLowerCase().includes(q)).slice(0, 8);
+  if (input.selectionStart !== input.selectionEnd) return hideMentionPop();
+  const context = mentionContext(input.value, input.selectionStart);
+  if (!context) return hideMentionPop();
+  const people = mentionCandidates();
+  const items = mentionSuggestions([...people.keys()], context.query);
   if (!items.length) return hideMentionPop();
-  mentionState = { start: pos - m[2].length - 1, items, sel: mentionState && mentionState.items.length === items.length ? Math.min(mentionState.sel, items.length - 1) : 0 };
+  const sel = mentionState?.query === context.query ? Math.min(mentionState.sel, items.length - 1) : 0;
+  mentionState = { ...context, items, sel };
   const pop = $('#mention-pop');
-  pop.innerHTML = `<div class="mp-title">Membros</div>` + items.map((c, i) => `<div class="mp-item ${i === mentionState.sel ? 'sel' : ''}" data-i="${i}">${c.u ? avatarHTML(c.u) : `<div class="avatar at-all">${icon('at', 16)}</div>`}<span>${esc(c.name)}</span>${c.u ? '' : '<span class="muted small">avisa todo mundo</span>'}</div>`).join('');
+  pop.innerHTML = `<div class="mp-title" aria-hidden="true">Membros</div>` + items.map((name, i) => {
+    const u = people.get(name);
+    return `<button type="button" id="mention-option-${i}" role="option" tabindex="-1" aria-selected="${i === sel}" class="mp-item ${i === sel ? 'sel' : ''}" data-i="${i}">${u ? avatarHTML(u) : `<div class="avatar at-all">${icon('at', 16)}</div>`}<span>${esc(name)}</span>${u ? '' : '<span class="muted small">avisa todo mundo</span>'}</button>`;
+  }).join('');
   pop.classList.remove('hidden');
-  $$('.mp-item', pop).forEach((el) => el.onmousedown = (e) => { e.preventDefault(); pickMention(+el.dataset.i); });
+  input.setAttribute('aria-activedescendant', 'mention-option-' + sel);
+  $$('.mp-item', pop).forEach(el => {
+    el.onmousedown = e => e.preventDefault(); // clique sem perder o cursor; toque dispara click também
+    el.onclick = () => pickMention(+el.dataset.i);
+  });
 }
-function hideMentionPop() { mentionState = null; $('#mention-pop').classList.add('hidden'); }
+function hideMentionPop() {
+  mentionState = null; $('#mention-pop').classList.add('hidden'); input.removeAttribute('aria-activedescendant');
+}
 function pickMention(i) {
-  const c = mentionState.items[i];
-  const after = input.value.slice(input.selectionStart);
-  input.value = input.value.slice(0, mentionState.start) + '@' + c.name + ' ' + after;
-  const p = mentionState.start + c.name.length + 2;
-  input.setSelectionRange(p, p);
-  hideMentionPop(); autosize(); input.focus();
+  const name = mentionState?.items[i]; if (!name) return;
+  const after = input.value.slice(input.selectionEnd);
+  input.value = input.value.slice(0, mentionState.start) + '@' + name + ' ' + after;
+  const p = mentionState.start + name.length + 2;
+  input.focus(); input.setSelectionRange(p, p);
+  hideMentionPop(); autosize();
 }
 function insertMention(name) {
   const v = input.value;
@@ -3274,9 +3620,7 @@ function insertMention(name) {
   autosize(); input.focus(); input.setSelectionRange(input.value.length, input.value.length);
 }
 function extractMentions(text) {
-  const out = [];
-  for (const c of mentionCandidates()) if (new RegExp('@' + c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}_])', 'iu').test(text)) out.push(c.name);
-  return out;
+  return [...new Set(mentionMatches(text, messageMentionNames()).map(m => m.name))];
 }
 
 // ---------- Composer ----------
@@ -3290,8 +3634,9 @@ input.addEventListener('input', () => {
 });
 input.addEventListener('click', updateMentionPop);
 input.addEventListener('keydown', (e) => {
+  if (e.isComposing) return;
   if (mentionState) {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); mentionState.sel = (mentionState.sel + (e.key === 'ArrowDown' ? 1 : -1) + mentionState.items.length) % mentionState.items.length; updateMentionPop(); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); mentionState.sel = (mentionState.sel + (e.key === 'ArrowDown' ? 1 : -1) + mentionState.items.length) % mentionState.items.length; updateMentionPop(); $(`#mention-option-${mentionState?.sel}`)?.scrollIntoView({ block: 'nearest' }); return; }
     if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickMention(mentionState.sel); return; }
     if (e.key === 'Escape') { e.preventDefault(); hideMentionPop(); return; }
   }
@@ -3673,12 +4018,13 @@ function bindAppearance(el, attr = 'data-theme', { animate = true } = {}) {
 }
 function openViewerSettings(tab) {
   const install = window.ResenhaInstall && !window.ResenhaInstall.standalone();
-  const m = openModal(`<header><div><h2>Configurações</h2><p>Perfil e aparência neste aparelho</p></div><button class="icon-btn" data-close>${icon('x')}</button></header><div class="body"><div class="web-profile-fields"><div class="field"><label for="web-name">Seu nome</label><input id="web-name" maxlength="32" value="${esc(me.name)}"></div><div class="field"><label for="web-color">Cor</label><input id="web-color" type="color" value="${esc(me.color)}"></div></div><div class="field"><label for="web-motion">Reduzir animações</label><select id="web-motion"><option value="auto">Seguir o aparelho</option><option value="yes">Sempre</option><option value="no">Nunca</option></select></div>${appearanceHTML('data-web-theme')}${install ? '<button class="btn" id="web-install">Instalar na tela inicial</button>' : ''}</div><footer><p class="web-appearance-status" role="status" aria-atomic="true"></p><button class="btn primary" data-close>Pronto</button></footer>`, {cls:'web-settings'});
+  const m = openModal(`<header><div><h2>Configurações</h2><p>Perfil e aparência neste aparelho</p></div><button class="icon-btn" data-close>${icon('x')}</button></header><div class="body"><div class="web-profile-fields"><div class="field"><label for="web-name">Seu nome</label><input id="web-name" maxlength="32" value="${esc(me.name)}"></div><div class="field"><label for="web-color">Cor</label><input id="web-color" type="color" value="${esc(me.color)}"></div></div><div class="field"><label for="web-motion">Reduzir animações</label><select id="web-motion"><option value="auto">Seguir o aparelho</option><option value="yes">Sempre</option><option value="no">Nunca</option></select></div>${WEB_VOICE ? '<button type="button" class="btn" id="web-mic-test">Testar microfone</button>' : ''}${appearanceHTML('data-web-theme')}${install ? '<button class="btn" id="web-install">Instalar na tela inicial</button>' : ''}</div><footer><p class="web-appearance-status" role="status" aria-atomic="true"></p><button class="btn primary" data-close>Pronto</button></footer>`, {cls:'web-settings'});
   $('#web-name', m.el).onchange = (e) => { const name = e.target.value.trim(); if (name) { me.name = name; LS.set('profile',me); $('#home-name').value = name; sendProfile(); renderAll(); } };
   $('#web-color', m.el).oninput = (e) => { me.color=e.target.value; LS.set('profile',me); sendProfile(); renderAll(); };
   const motion = $('#web-motion', m.el);
   motion.value = settings.reduceMotion === 'auto' ? 'auto' : settings.reduceMotion ? 'yes' : 'no';
   motion.onchange = () => { settings.reduceMotion = motion.value === 'auto' ? 'auto' : motion.value === 'yes'; saveSettings(); applyReduceMotion(); };
+  if (WEB_VOICE) $('#web-mic-test', m.el).onclick = () => openMicCheck();
   if (install) $('#web-install', m.el).onclick = () => mobileUI?.openInstall();
   bindAppearance(m.el, 'data-web-theme');
   if (tab === 'aparencia') $('.settings-theme-grid .theme-card', m.el)?.focus();
@@ -3688,15 +4034,16 @@ async function openSettings(tab = 'voz') {
   const opener = document.activeElement;
   if ($('.overlay:not([inert]) > .settings-dialog')) return;
   clearTimeout(pttTimer); setPttPressed(false);
-  const inDevs = await listDevices('audioinput');
-  const outDevs = await listDevices('audiooutput');
+  const inDevs = await listDevices('audioinput', false);
+  const outDevs = await listDevices('audiooutput', false);
   const opt = (list, cur) => `<option value="default">Padrão do Windows</option>` + list.map((d) => `<option value="${esc(d.deviceId)}" ${d.deviceId === cur ? 'selected' : ''}>${esc(d.label || 'Dispositivo')}</option>`).join('');
   const fxBtns = Object.entries(FX).map(([k, f]) => `<button class="fx-btn ${settings.voiceFx === k ? 'sel' : ''}" data-fx="${k}">${esc(f.name)}${f.semis ? `<span>${f.semis > 0 ? '+' : ''}${f.semis}</span>` : ''}</button>`).join('');
   if ($('.overlay:not([inert]) > .settings-dialog')) return;
   const tabButton = ([id, name]) => `<button type="button" class="tab" data-t="${id}" id="st-tab-${id}" role="tab" aria-controls="st-panel-${id}" tabindex="-1">${name}</button>`;
-  const tabs = [['voz', 'Voz'], ['filtros', 'Filtros de voz'], ['aparencia', 'Aparência'], ['perfil', 'Perfil'], ...(native ? [['atalhos', 'Atalhos']] : [])];
+  const tabs = [['voz', 'Voz'], ['filtros', 'Filtros de voz'], ['aparencia', 'Aparência'], ['perfil', 'Perfil'], ...(native ? [['atalhos', 'Atalhos'], ['janela', 'Janela']] : [])];
   let cancelAppearance, cancelShortcutRecording;
   const closeSettingsMic = () => { if (!V.joined && V.src) { V.raw.getTracks().forEach((t) => t.stop()); V.src.disconnect(); V.src = null; V.raw = null; } };
+  const stopFilterMonitor = () => { if (!V.testing) return; V.testing = false; setMonitor(false); closeSettingsMic(); applyNoiseMode(); syncVoiceTimers(); };
   const m = openModal(`<header><h2 id="st-title">Configurações</h2><button class="icon-btn" data-close aria-label="Fechar configurações">${icon('x')}</button></header>
     <div class="tabs" role="tablist" aria-label="Seções de configurações">${tabs.map(tabButton).join('')}${overlayClient ? overlayClient.tabHTML() : ''}</div>
     <div class="body">
@@ -3746,7 +4093,7 @@ async function openSettings(tab = 'voz') {
           <div class="field"><label>Microfone</label><select id="st-in">${opt(inDevs, settings.inputDevice)}</select></div>
           <div class="field"><label>Saída (fone/caixa)</label><select id="st-out">${opt(outDevs, settings.outputDevice)}</select></div>
           <div class="field"><label>Volume do microfone <span id="st-mg-v">${settings.micGain}%</span></label><input type="range" id="st-mg" min="0" max="200" value="${settings.micGain}"></div>
-          <div class="field"><label>Seu microfone agora</label><div class="meter"><div class="lvl"></div><div class="thr"></div></div><div class="small muted" id="st-state"></div></div>
+          <div class="field"><label for="st-mic-test">Confira a entrada</label><button type="button" class="btn" id="st-mic-test">${icon('mic', 16)} Testar microfone</button></div>
         </div>
         <div class="ns-box">
           <label class="check big"><input type="checkbox" id="st-ai" ${settings.aiNoise ? 'checked' : ''}> <span><b>Supressão de ruído com IA</b><br><span class="muted small">Tira teclado, ventilador, cachorro e barulho de fundo. Quando você não está falando, não sai som nenhum.</span></span></label>
@@ -3770,6 +4117,10 @@ async function openSettings(tab = 'voz') {
         <div class="field" id="st-semis-box"><label>Tom personalizado <span id="st-semis-v">${settings.pitchSemis > 0 ? '+' : ''}${settings.pitchSemis}</span> semitons</label><input type="range" id="st-semis" min="-12" max="12" step="1" value="${settings.pitchSemis}"></div>
         <button class="btn" id="st-monitor">${icon('headphones', 16)} Testar: ouvir minha voz</button>
       </div>
+      ${native ? `<div class="tp" data-p="janela">
+        <label class="check"><input type="checkbox" id="st-quit-on-close" aria-describedby="st-quit-on-close-note" disabled> Sair de verdade ao fechar</label>
+        <p class="muted small" id="st-quit-on-close-note">Por padrão, em uma sala em uso, fechar a janela mantém o Resenha aberto na bandeja. Para sair sem mudar essa opção, use o menu da bandeja.</p>
+      </div>` : ''}
       <div class="tp" data-p="atalhos">
         <p class="muted small">Escolha uma combinação para usar mesmo com o jogo aberto. Esc limpa a tecla.</p>
         <div class="settings-shortcuts">${Object.entries(SHORTCUTS).map(([a, [k, title]]) => `<div class="settings-key-row"><label for="st-key-${a}">${title}</label><button type="button" class="kbd" id="st-key-${a}" data-key="${a}">${esc(settings[k] || 'Nenhum')}</button></div>`).join('')}</div>
@@ -3780,7 +4131,7 @@ async function openSettings(tab = 'voz') {
       ${overlayClient ? overlayClient.panelHTML() : ''}
     </div>
     <div class="settings-undo" hidden><span role="status"></span><button type="button">Desfazer</button></div>
-    <footer><span class="muted small" style="margin-right:auto" id="st-ver"></span>${native ? '<button class="btn" id="st-updates">Atualizações</button>' : ''}<button class="btn primary" data-close>Pronto</button></footer>`, { label: 'st-title', cls: 'settings-dialog', opener, onClose: () => { cancelAppearance?.(); cancelShortcutRecording?.(); V.testing = false; setMonitor(false); closeSettingsMic(); applyNoiseMode(); syncVoiceTimers(); } });
+    <footer><span class="muted small" style="margin-right:auto" id="st-ver"></span>${native ? '<button class="btn" id="st-updates">Atualizações</button>' : ''}<button class="btn primary" data-close>Pronto</button></footer>`, { label: 'st-title', cls: 'settings-dialog', opener, onClose: () => { cancelAppearance?.(); cancelShortcutRecording?.(); stopFilterMonitor(); } });
   const el = m.el;
   overlayClient?.bindPanel(el);
   const tabEls = $$('[role="tab"]', el), panels = $$('[data-p]', el);
@@ -3790,6 +4141,7 @@ async function openSettings(tab = 'voz') {
   }
   const showTab = (t) => {
     if (t !== 'aparencia') cancelAppearance?.();
+    if (t !== 'filtros' && V.testing) { stopFilterMonitor(); $('#st-monitor', el).innerHTML = `${icon('headphones', 16)} Testar: ouvir minha voz`; }
     el.classList.toggle('with-appearance', t === 'aparencia');
     for (const x of tabEls) {
       const on = x.dataset.t === t;
@@ -3834,6 +4186,7 @@ async function openSettings(tab = 'voz') {
   $('#st-banner', el).onclick = () => chooseBanner(() => setTimeout(previewCard, 800));
   $('#st-banner-x', el).onclick = () => removeBanner(() => setTimeout(previewCard, 300));
   const remic = async () => { saveSettings(); if (V.src) { try { await openMic(); } catch (e) { toast('Microfone: ' + e.message, 'err'); } } };
+  $('#st-mic-test', el).onclick = () => openMicCheck();
   $('#st-in', el).onchange = (e) => { settings.inputDevice = e.target.value; remic(); };
   $('#st-out', el).onchange = (e) => { settings.outputDevice = e.target.value; saveSettings(); applyOutputDevice(); };
   $('#st-mg', el).oninput = (e) => { settings.micGain = +e.target.value; $('#st-mg-v', el).textContent = e.target.value + '%'; if (V.micGain) V.micGain.gain.value = settings.micGain / 100; saveSettings(); };
@@ -3853,6 +4206,16 @@ async function openSettings(tab = 'voz') {
     if (native?.setAppIcon) { const r = await native.setAppIcon(settings.appIcon, await PIPOCA.rasterize(settings.appIcon)); toast(r?.ok ? 'Ícone trocado. A barra de tarefas pode levar alguns segundos para atualizar.' : 'Não consegui trocar o ícone da janela.', r?.ok ? 'ok' : '', 3500); }
   });
   if ($('#st-music', el)) $('#st-music', el).onchange = (e) => music?.setEnabled(e.target.checked);
+  const quitOption = $('#st-quit-on-close', el);
+  if (quitOption && native?.quitOnClose) {
+    native.quitOnClose().then(value => { quitOption.checked = value; quitOption.disabled = false; }).catch(() => {});
+    quitOption.onchange = async () => {
+      quitOption.disabled = true;
+      try { quitOption.checked = await native.quitOnClose(quitOption.checked); }
+      catch { quitOption.checked = !quitOption.checked; toast('Não consegui salvar a opção de fechar a janela.', 'err'); }
+      finally { quitOption.disabled = false; }
+    };
+  }
   if ($('#st-glass', el)) $('#st-glass', el).onchange = (e) => { settings.translucent = e.target.checked; saveSettings(); applyWindowMaterial(); };
   if ($('#st-perf', el)) $('#st-perf', el).onchange = (e) => { settings.perfTelemetry = e.target.checked; saveSettings(); if (!e.target.checked) perfStop(false); else if (V.joined) perfStart(); };
   $('#st-motion', el).onchange = (e) => { const v = e.target.value; settings.reduceMotion = v === 'auto' ? v : v === 'true'; saveSettings(); applyReduceMotion(); syncSkinSoon(); };
@@ -3867,30 +4230,25 @@ async function openSettings(tab = 'voz') {
   fxUI();
   $$('.fx-btn', el).forEach((b) => b.onclick = () => { settings.voiceFx = b.dataset.fx; saveSettings(); applyVoiceFx(); fxUI(); });
   $('#st-semis', el).oninput = (e) => { settings.pitchSemis = +e.target.value; $('#st-semis-v', el).textContent = (settings.pitchSemis > 0 ? '+' : '') + settings.pitchSemis; saveSettings(); applyVoiceFx(); };
-  $('#st-monitor', el).onclick = () => { setMonitor(!V.monitor); $('#st-monitor', el).classList.toggle('primary', !!V.monitor); $('#st-monitor', el).innerHTML = `${icon('headphones', 16)} ${V.monitor ? 'Parar teste' : 'Testar: ouvir minha voz'}`; };
+  $('#st-monitor', el).onclick = async (e) => {
+    const btn = e.currentTarget;
+    if (V.monitor) stopFilterMonitor();
+    else {
+      btn.disabled = true;
+      const attempt = V.voiceAttempt;
+      try {
+        await ensureAudio();
+        if (el.inert || $('#st-panel-filtros', el).hidden) return;
+        if (!V.src) await openMic(attempt);
+        if (attempt !== V.voiceAttempt || el.inert || $('#st-panel-filtros', el).hidden) { closeSettingsMic(); return; }
+        V.testing = true; applyNoiseMode(); syncVoiceTimers(); setMonitor(true);
+      } catch (error) { toast(micHint(micCaptureIssue(error)), 'err'); }
+      finally { btn.disabled = false; }
+    }
+    btn.innerHTML = `${icon('headphones', 16)} ${V.monitor ? 'Parar teste' : 'Testar: ouvir minha voz'}`;
+  };
   cancelShortcutRecording = bindShortcuts(el);
-  // Medidor
-  try {
-    await ensureAudio();
-    if (el.inert) return;
-    if (!V.src) await openMic();
-    if (el.inert) { if (!V.joined) closeSettingsMic(); return; }
-    V.testing = true; applyNoiseMode(); syncVoiceTimers();
-    const lvl = $('.lvl', el), thr = $('.thr', el), st = $('#st-state', el);
-    const pos = (db) => clamp((db + 80) / 70 * 100, 0, 100) + '%';
-    const tick = () => {
-      if (el.inert || !el.isConnected) return;
-      const ai = settings.aiNoise && (V.rnReady || V.dfnReady);
-      const open = ai ? V.vadOpen : V.gateOpen;
-      lvl.style.width = pos(V.selfLevel);
-      lvl.style.background = open ? 'var(--green)' : '#4e5058';
-      thr.style.display = ai ? 'none' : '';
-      thr.style.left = pos(settings.autoSens ? (V.autoThr ?? -50) : settings.threshold);
-      st.textContent = ai ? (open ? 'Voz detectada: enviando' : 'Sem voz: silêncio') : (open ? 'Enviando' : 'Abaixo da sensibilidade');
-      requestAnimationFrame(tick);
-    };
-    tick();
-  } catch {}
+
 }
 function setMonitor(on) {
   if (!V.ctx) return;
@@ -4037,8 +4395,9 @@ async function roomMenu(anchor) { // anchor: botão de onde o menu nasce (os tem
     ${it('invite', 'Convidar pessoas', 'userPlus', kbd('Ctrl I'))}
     ${it('copy', S.code ? 'Copiar código' : 'Copiar endereço', 'copy', S.code ? `<span class="n-code">${esc(fmtCode(S.code))}</span>` : '')}
     ${live.length ? `<hr><div class="n-label">Ao vivo agora</div>${live.map((u) => it('watch', esc(u.name), 'screen', `<span class="n-live">${V.watching?.has(u.id) ? 'assistindo' : 'assistir'}</span>`, '', `data-uid="${esc(u.id)}"`)).join('')}` : ''}
-    <hr>${it('members', 'Pessoas na sala', 'users', kbd(String(people.length)))}${it('newtext', 'Novo canal de texto', 'hash')}${it('newvoice', 'Novo canal de voz', 'volume')}
+    <hr>${it('search', 'Buscar na sala', 'search', kbd('Ctrl F'))}${it('members', 'Pessoas na sala', 'users', kbd(String(people.length)))}${it('newtext', 'Novo canal de texto', 'hash')}${it('newvoice', 'Novo canal de voz', 'volume')}
     ${S.isHost ? it('look', 'Personalizar sala', 'image') + it('icon', S.roomIcon ? 'Trocar ícone da sala' : 'Pôr ícone na sala', 'upload') + (S.roomIcon ? it('noicon', 'Tirar ícone da sala', 'trash') : '') + (S.code && people.some((u) => u.id !== S.myId && u.canHost) ? it('transfer', 'Transferir anfitrião', 'crown') : '') : ''}
+    ${it('dnd', settings.doNotDisturb ? 'Desligar Não perturbe' : 'Ligar Não perturbe', settings.doNotDisturb ? 'bellOff' : 'bell', '', settings.doNotDisturb ? 'is-on' : '')}
     ${it('mute', muted ? 'Ativar avisos da sala' : 'Silenciar a sala', muted ? 'bell' : 'bellOff')}${fav !== null ? it('fav', fav ? 'Não abrir ao iniciar' : 'Abrir esta sala ao iniciar', 'star', '', fav ? 'is-on' : '') : ''}
     ${native?.rooms ? `<hr><div class="n-label">Suas salas</div>${others.map((r) => `<div class="n-it" role="menuitem" tabindex="-1" data-a="room" data-code="${esc(normCode(r.code))}">${roomAv(r.name, r.look?.color || serverColor(r.code), r.icon, 20)}<span class="n-lb">${esc(r.name)}</span>${normCode(r.code) === favoriteCode() ? icon('star', 12, 'n-fav') : ''}</div>`).join('')}${it('home', 'Entrar ou criar sala', 'plus')}` : ''}
     <hr>${it('leave', 'Sair da sala', 'logout', '', 'danger')}`;
@@ -4067,6 +4426,8 @@ async function roomMenu(anchor) { // anchor: botão de onde o menu nasce (os tem
   items.forEach((el) => el.onclick = async () => {
     closeRoomMenu();
     const a = el.dataset.a;
+    if (a === 'search') { openChatSearch(); return; }
+    if (a === 'dnd') { settings.doNotDisturb = !settings.doNotDisturb; saveSettings(); toast(settings.doNotDisturb ? 'Não perturbe ligado em todas as salas.' : 'Não perturbe desligado.'); return; }
     if (a === 'invite') openInvite();
     if (a === 'fav') toggleFavorite();
     if (a === 'mute') toggleRoomMute();
@@ -4297,6 +4658,8 @@ function bind() {
   $('#btn-send').innerHTML = icon('send', 18);
   $('#btn-send').onclick = () => sendMessage();
   $('#btn-code').onclick = (e) => { e.stopPropagation(); if (S.code) copy(fmtCode(S.code)); };
+  $('#btn-chat-search').innerHTML = icon('search', 18);
+  $('#btn-chat-search').onclick = openChatSearch;
   $('#btn-chat-toggle').innerHTML = icon('chat', 18);
   $('#btn-chat-toggle').onclick = () => { if ($('#main').dataset.rightOpen === 'true') roomUI?.close(); else roomUI?.open('chat'); };
   $('#btn-settings').innerHTML = icon('settings', 17);
@@ -4315,6 +4678,8 @@ function bind() {
   $('#up-user').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSettings('perfil'); } };
   $('#cc-leave').onclick = () => leaveVoice();
   $('#cc-share').onclick = toggleShare;
+  $('#cc-voice-help').innerHTML = icon('info', 22);
+  $('#cc-voice-help').onclick = openVoiceHelp;
   $('#btn-dj').onclick = openDJPanel;
   $('#side-home').onclick = () => goHome();
   // Canais
@@ -4399,12 +4764,13 @@ function setBackgroundFocus(focused) {
 window.addEventListener('blur', () => setBackgroundFocus(false));
 window.addEventListener('focus', () => setBackgroundFocus(true));
 setBackgroundFocus(document.hasFocus());
-native?.onWindowVisible?.((visible) => { V.windowVisible = visible; if (!visible && V.focus === 'screen:' + S.myId) V.focus = null; syncBgPaused(); syncWatchingVisibility(); renderCall(); });
-document.addEventListener('visibilitychange', () => { if (!native) { V.windowVisible = !document.hidden; renderCall(); } syncBgPaused(); syncWatchingVisibility(); });
+for (const event of ['focus', 'blur']) addEventListener(event, syncVoiceQuality);
+native?.onWindowVisible?.((visible) => { V.windowVisible = visible; if (visible) markVisibleChatRead(); syncVoiceQuality(); if (!visible && V.focus === 'screen:' + S.myId) V.focus = null; syncBgPaused(); syncWatchingVisibility(); renderCall(); });
+document.addEventListener('visibilitychange', () => { if (!native) { V.windowVisible = !document.hidden; renderCall(); } syncBgPaused(); syncWatchingVisibility(); syncVoiceQuality(); });
 // Modo compatibilidade (sem GPU): animações reduzidas, como em "Reduzir animações".
 native?.captureInfo?.().then((info) => { if (info?.compatibility) document.documentElement.classList.add('reduce-motion'); }).catch(() => {});
 bind();
-roomUI = createRoomUI({icon,openDM,contacts:dmContacts,avatar:avatarHTML,time:fmtTime,responsive:!WEB_VIEWER,onPanel:(view)=>{if(view==='chat'){chatMissed=0;updateChatBadge();}},onDMVisible:()=>{if(dmPeer){dmUnread.delete(dmPeer);renderFriends();}},onResize:layoutGrid,liveVolume:u=>settings.streamVolumes[u.name]??100,setLiveVolume:(u,value)=>{settings.streamVolumes[u.name]=value;applyUserVolume(u.id);saveSettings();}});
+roomUI = createRoomUI({icon,openDM,contacts:dmContacts,avatar:avatarHTML,time:fmtTime,responsive:!WEB_VIEWER,onPanel:(view)=>{if(view==='chat')markVisibleChatRead();},onClose:()=>$('#main').removeAttribute('data-shared-chat'),onDMVisible:()=>{if(dmPeer){dmUnread.delete(dmPeer);renderFriends();}},onResize:layoutGrid,liveVolume:u=>settings.streamVolumes[u.name]??100,setLiveVolume:(u,value)=>{settings.streamVolumes[u.name]=value;applyUserVolume(u.id);saveSettings();}});
 // Volumes em pílula (item 8): mantém --p (preenchimento) em dia e deixa a rodinha do mouse ajustar.
 const PILL = '#call .live-volume input[type=range], #ctx-menu .ctx-row input[type=range], .dj-vol input[type=range]';
 const pillFill = (el) => el.style.setProperty('--p', ((el.value - el.min) / ((el.max - el.min) || 1) * 100) + '%');

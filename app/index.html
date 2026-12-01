@@ -96,7 +96,6 @@
             <div class="field"><label for="host-port">Porta</label><input id="host-port" type="number" min="1024" max="65000" value="7777"></div>
             <div class="field grow"><label for="host-pass">Senha (opcional)</label><input id="host-pass" type="password" placeholder="sem senha"></div>
           </div>
-          <label class="check"><input type="checkbox" id="host-background"> Manter a sala online em segundo plano ao fechar a janela</label>
         </details>
       </div>
 
@@ -144,6 +143,7 @@
       <button class="cc-btn" id="cc-deafen" title="Mutar som e microfone (clique direito: escolher saída)" aria-label="Silenciar áudio" aria-pressed="false"></button>
       <button class="cc-btn" id="cc-share" title="Compartilhar tela" aria-label="Compartilhar tela"></button>
       <button class="cc-btn dj-btn" id="btn-dj" title="Chamar o DJ Resenha" aria-label="DJ Resenha"></button>
+      <button type="button" class="cc-btn" id="cc-voice-help" title="Não estão me ouvindo?" aria-label="Não estão me ouvindo?"></button>
       <span class="cc-sep" aria-hidden="true"></span>
       <button class="cc-btn danger" id="cc-leave" title="Sair da call"></button>
     </div>
@@ -151,16 +151,16 @@
 
 
   <section id="chat">
-    <header class="pane-header"><div class="pane-heading"><span id="chat-title">geral</span></div><div id="chat-online" aria-label="Quem está na sala"></div></header>
+    <header class="pane-header"><div class="pane-heading"><span id="chat-title">geral</span></div><div class="chat-header-tools"><div id="chat-online" aria-label="Quem está na sala"></div><button type="button" class="icon-btn" id="btn-chat-search" aria-label="Buscar na sala" aria-keyshortcuts="Control+F Meta+F" title="Buscar na sala (Ctrl+F)"></button></div></header>
     <div id="messages"><div id="msg-list" role="log" aria-live="polite" aria-relevant="additions" aria-label="Mensagens do canal"></div></div>
     <div id="typing"></div>
     <div id="composer">
-      <div id="mention-pop" class="hidden"></div>
+      <div id="mention-pop" class="hidden" role="listbox" aria-label="Sugestões de menção"></div>
       <div id="reply-bar" class="hidden"></div>
       <div id="pending-files"></div>
       <div class="composer-row">
         <button class="icon-btn" id="btn-attach" title="Enviar arquivo"></button>
-        <textarea id="input" rows="1" placeholder="Conversar em #geral" aria-label="Mensagem"></textarea>
+        <textarea id="input" aria-autocomplete="list" aria-controls="mention-pop" rows="1" placeholder="Conversar em #geral" aria-label="Mensagem"></textarea>
         <button class="icon-btn send-btn" id="btn-send" title="Enviar" aria-label="Enviar"></button>
       </div>
     </div>

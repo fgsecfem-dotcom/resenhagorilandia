@@ -89,7 +89,7 @@ body:not(.web-viewer) #main[data-sidebar-compact=true] #sidebar .nsb-sec { font-
 body:not(.web-viewer) #main[data-sidebar-compact=true] #sidebar .nsb-sec.hidden { display: none; }
 body:not(.web-viewer) #main[data-sidebar-compact=true] #sidebar .nsb-sec::before { content: ''; width: 20px; height: 1px; background: var(--line); }
 body:not(.web-viewer) #main[data-sidebar-compact=true] #sidebar :is(.channel, .ou, .vu) { justify-content: center; margin-inline: auto; padding: 0; width: var(--rail-item); height: var(--rail-item); min-height: var(--rail-item); }
-body:not(.web-viewer) #main[data-sidebar-compact=true] #sidebar :is(.cat-add, .vu .st, .channel .ch-edit, .channel .n-dot) { display: none; }
+body:not(.web-viewer) #main[data-sidebar-compact=true] #sidebar :is(.cat-add, .vu .st, .channel .ch-edit) { display: none; }
 body:not(.web-viewer) #main[data-sidebar-compact=true] #sidebar :is(.nsb-ib, #sidebar-toggle, #btn-invite, #up-user, #btn-settings) { width: var(--rail-item); min-width: var(--rail-item); height: var(--rail-item); min-height: var(--rail-item); padding: 0; justify-content: center; box-sizing: border-box; }
 
 /* Contatos e histórico privado só na aba DMs. */
@@ -151,3 +151,26 @@ html #call #call-stage .tile.is-voice .label { background: transparent !importan
 html #call #call-stage .tile.is-voice .label .ic { color: var(--muted); }
 html #call #call-stage .tile.is-voice .mute-tag { color: #b91c1c; }
 html:not(.light) #call #call-stage .tile.is-voice .mute-tag { color: #fca5a5; }
+
+/* Leitura de voz: o símbolo distingue o caminho sem depender da cor. */
+.voice-quality { display: inline-flex; align-items: center; gap: .25em; flex: none; white-space: nowrap; font-size: 11px; line-height: 1.3; font-weight: 650; font-variant-numeric: tabular-nums; }
+.voice-quality[hidden] { display: none; }
+.voice-quality::before { font-weight: 800; }
+.voice-quality[data-state="direct"]::before { content: '↔'; }
+.voice-quality[data-state="relay"]::before { content: '↪'; }
+.voice-quality[data-state="bad"]::before { content: '!'; }
+.tile .voice-quality { border-radius: 9px; padding: 2px 5px; background: var(--hover); }
+.voice-users .voice-quality { margin-left: 3px; }
+.sn-mini-face, .mg-face { position: relative; }
+.sn-mini-face > .voice-quality, .mg-face > .voice-quality { position: absolute; inset: auto auto -5px 50%; transform: translateX(-50%); padding: 1px 4px; border-radius: 8px; background: #151621; color: white; }
+
+#modal-root :is(.mic-check, .voice-help) { width: min(450px, calc(100vw - 28px)); }
+.mic-check-body { display: grid; gap: 14px; }
+.mic-check-body .field { margin: 0; }
+.mic-check-meter { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.mic-check-meter meter { display: block; width: 100%; height: 13px; }
+.mic-check-meter meter::-webkit-meter-bar { background: var(--hover); border: 0; border-radius: 9px; }
+.mic-check-meter meter::-webkit-meter-optimum-value { background: var(--accent); }
+.mic-check-meter p, #voice-help-result { margin: 0; }
+#voice-help-result { font-size: 15px; line-height: 1.5; }
+body:not(.web-viewer) #main[data-sidebar-compact=true] #sidebar .channel-badge { position: absolute; inset: 0 0 auto auto; padding: 1px 3px; }

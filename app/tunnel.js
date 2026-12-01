@@ -119,7 +119,7 @@ const Tun = (() => {
 
   // ---------- Convidado ----------
   // Resolve com o endereço local (127.0.0.1:porta) que já leva até a sala do anfitrião
-  async function guestConnect(code, onStatus = () => {}, { attempts = 3, timeoutMs = 20000, signal } = {}) {
+  async function guestConnect(code, onStatus = () => {}, { attempts = 3, timeoutMs = 20000, signal, quick = false } = {}) {
     const check = () => signal?.throwIfAborted();
     check();
     guestClose(true);
@@ -133,12 +133,12 @@ const Tun = (() => {
       await pc.setLocalDescription(await pc.createOffer());
       await gatherDone(pc, { relay: ice.turn, relayOnly: ice.relayOnly });
       check();
-      const r = await T.guestOffer({ type: 'offer', sdp: pc.localDescription.sdp }, timeoutMs);
+      const r = await T.guestOffer({ type: 'offer', sdp: pc.localDescription.sdp }, timeoutMs, quick && attempt === 1);
       if (guest !== g) { pc.close(); throw new Error('cancelado'); }
       if (!r || !r.ok || !r.sdp) {
         pc.close(); guest = null;
-        if (r && r.error === 'nobroker') throw new Error('nobroker');
-        if (attempt === attempts) throw new Error('notfound');
+        if (r?.error === 'nobroker' || r?.error === 'cancelado') throw new Error(r.error);
+        if ((quick && attempt === 1 && r?.error === 'notfound') || attempt === attempts) throw new Error(r?.error || 'notfound');
         continue;
       }
       onStatus('Sala encontrada, conectando...');

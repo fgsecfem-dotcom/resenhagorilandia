@@ -65,6 +65,7 @@
           ${railButton('deafen', 'Áudio', I('headphones'), 'aria-pressed="false"')}
           ${railButton('share', 'Compartilhar tela', I('screen'), 'aria-pressed="false"')}
           ${railButton('dj', 'DJ', I('music'), 'aria-pressed="false"')}
+          ${railButton('voice-help', 'Não estão me ouvindo?', I('info'))}
           ${railButton('leave', 'Sair da call', I('phoneOff'))}
         </div>
         <hr>
@@ -179,8 +180,9 @@
       return el;
     }, (el, u) => {
       paintAvatar(el.firstElementChild, u.name, u.color, u.avatar);
-      prop(el, 'title', u.name);
-      if (interactive) { attr(el, 'aria-label', `Opções de ${u.name}`); el.snUid = u.id; }
+      prop(el, 'title', u.quality ? `${u.name} · ${u.quality.label}` : u.name);
+      if (interactive) { attr(el, 'aria-label', `Opções de ${el.title}`); el.snUid = u.id; }
+      if (interactive) window.ResenhaSkins.voiceBadge(el, u.quality);
     });
   }
 
@@ -290,7 +292,9 @@
       hide(el.querySelector('.sn-live-chip'), !sharing);
       text(el.querySelector('.sn-seat-status > span:last-child'), sharing ? '' : u.me ? 'Você' : u.deafened ? 'Áudio desligado' : u.muted ? 'Microfone mudo' : u.bot ? 'DJ' : '');
       attr(el, 'aria-label', `Opções de ${u.name}${sharing ? ', ao vivo' : ''}${u.deafened ? ', áudio desligado' : u.muted ? ', microfone mudo' : ''}`);
-      prop(el, 'title', u.name);
+      if (u.quality) attr(el, 'aria-label', `${el.getAttribute('aria-label')} · ${u.quality.label}`);
+      prop(el, 'title', u.quality?.label || u.name);
+      window.ResenhaSkins.voiceBadge(el, u.quality);
     });
     const lower = q('.sn-lower');
     const active = model.live.length;
@@ -485,6 +489,7 @@
       case 'deafen': actions.toggleDeafen(); break;
       case 'share': actions.toggleShare(); break;
       case 'dj': actions.openDJ(); break;
+      case 'voice-help': actions.voiceHelp(); break;
       case 'leave': actions.leaveVoice(); break;
       case 'voice':
         state.pendingWatch = null;

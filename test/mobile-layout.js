@@ -338,6 +338,8 @@ app.whenReady().then(async () => {
   const joinCall = async () => {
     await pane('call');
     await click('.vc-join');
+    await wait(`window.__resenha.V.joined || !!document.querySelector('#mic-test-skip')`);
+    if (await ev(`!!document.querySelector('.overlay:not([inert]) #mic-test-skip')`)) await click('#mic-test-skip');
     await wait('window.__resenha.V.joined', 12000).catch(async error => {
       console.error('Entrada na call:', await ev(`({ context:window.__resenha.V.ctx?.state,
         mic:!!window.__resenha.V.raw, notices:document.querySelector('#toasts')?.textContent })`));

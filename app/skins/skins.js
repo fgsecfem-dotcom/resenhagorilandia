@@ -27,5 +27,17 @@ window.ResenhaSkins = (() => {
     try { cur.update(model); window.ResenhaA11y?.syncSkinChannels(root); } catch (e) { console.error('[skin] update', theme, e); }
   }
   function speaking(ids) { try { cur?.speaking?.(ids); } catch (e) { console.error('[skin] speaking', curName, e); } }
-  return { register: (name, skin) => reg.set(name, skin), has: (name) => reg.has(name), sync, speaking, stop, shortcut: (action) => cur?.shortcut?.(action), get active() { return curName; } };
+  function voiceBadge(parent, quality, existing) {
+    let badge = existing || parent.querySelector(':scope > .voice-quality');
+    if (!quality && !badge) return;
+    if (!badge) { badge = document.createElement('span'); parent.append(badge); }
+    badge.classList.add('voice-quality');
+    badge.hidden = !quality;
+    if (!quality) return;
+    if (badge.title === quality.label) return;
+    badge.dataset.state = quality.state;
+    badge.title = quality.label;
+    badge.textContent = quality.ms == null ? { direct: 'Direta', relay: 'Repasse', bad: 'Ruim' }[quality.state] : `${quality.ms} ms`;
+  }
+  return { voiceBadge, register: (name, skin) => reg.set(name, skin), has: (name) => reg.has(name), sync, speaking, stop, shortcut: (action) => cur?.shortcut?.(action), get active() { return curName; } };
 })();
