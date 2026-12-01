@@ -39,7 +39,7 @@ let win, server, web;
 const invite = 'K7P4-QX9M';
 const themes = ['resenha', 'vidro', 'sintonia', 'ape', 'caderno', 'mergulho'];
 const regression = process.argv.includes('--regressao-local');
-const types = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json',
+const types = { '.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.css':'text/css', '.json':'application/json',
   '.webmanifest':'application/manifest+json', '.wasm':'application/wasm', '.png':'image/png', '.woff2':'font/woff2' };
 let mobileResponse = null, clientFailure = null, clientResponse;
 
@@ -234,6 +234,10 @@ app.whenReady().then(async () => {
     try { await wait(`!!window.__resenha.S.myId`); }
     catch (e) { console.error('Entrada:', await readJoin()); throw e; }
     assert.equal(await ev(`window.__resenha.S.code`), invite);
+    await wait(`(() => {
+      const { counts } = JSON.parse(localStorage.getItem('resenha.uso.diario') || '{}');
+      return counts?.abriu >= 1 && counts?.convite >= 1 && counts?.celular >= 1;
+    })()`);
   };
   const link = `${origin}/#${invite}`;
   await size(...sizes[1]);

@@ -4,9 +4,11 @@ const part=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
 (async()=>{
  for(const web of [false,true]){
   let mic=0,peer=0;const track={enabled:true},V={joined:false,muted:false,deafened:false,raw:{getAudioTracks:()=>[track]},gate:{gain:{value:0}},peers:new Map()};
-  const ctx=vm.createContext({WEB_VIEWER:web,WEB_VOICE:web,V,micMuted:()=>V.muted||V.deafened,updatePttTrack:()=>{track.enabled=!V.muted&&!V.deafened},applyNoiseMode:()=>{},syncVoiceTimers:()=>{},clearTimeout,pttTimer:null,pttPressed:false,S:{myId:'me'},LS:{set(){}},ensureAudio:async()=>{},openMic:async()=>{mic++},voiceChannels:()=>[{id:'lobby'}],usersIn:()=>[{id:'peer'}],getPeer:()=>peer++,wsSend:()=>{},sfx:()=>{},setConnStatus:()=>{},renderAll:()=>{},toast:()=>{},stopShare:()=>{},tileCache:new Map(),closePeer:()=>{},perfStart:()=>{},perfStop:()=>{},perf:{timer:null},watchDevices:()=>{}});
+  const usageEvents=[];
+  const ctx=vm.createContext({usage:{record:event=>usageEvents.push(event)},WEB_VIEWER:web,WEB_VOICE:web,V,micMuted:()=>V.muted||V.deafened,updatePttTrack:()=>{track.enabled=!V.muted&&!V.deafened},applyNoiseMode:()=>{},syncVoiceTimers:()=>{},clearTimeout,pttTimer:null,pttPressed:false,S:{myId:'me'},LS:{set(){}},ensureAudio:async()=>{},openMic:async()=>{mic++},voiceChannels:()=>[{id:'lobby'}],usersIn:()=>[{id:'peer'}],getPeer:()=>peer++,wsSend:()=>{},sfx:()=>{},setConnStatus:()=>{},renderAll:()=>{},toast:()=>{},stopShare:()=>{},tileCache:new Map(),closePeer:()=>{},perfStart:()=>{},perfStop:()=>{},perf:{timer:null},watchDevices:()=>{}});
   vm.runInContext(part('async function joinVoice(','// Laço: portão'),ctx);
   await ctx.joinVoice('lobby');assert.equal(mic,1);assert.equal(peer,1);assert(V.joined);
+  await ctx.joinVoice('lobby');assert.deepEqual(usageEvents,['call']);
   ctx.setMuted(true);assert(V.muted);if(web)assert.equal(track.enabled,false);
   ctx.setMuted(false);ctx.setDeafened(true);assert(V.muted&&V.deafened);if(web)assert.equal(track.enabled,false);
   ctx.setDeafened(false);assert(!V.muted&&!V.deafened);if(web)assert.equal(track.enabled,true);

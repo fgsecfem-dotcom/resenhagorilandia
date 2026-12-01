@@ -1,6 +1,8 @@
 import { createDMStorage } from './dm-storage.js';
 import { createCommandController } from './command-controller.js';
 import { esc, clamp, fmtCode } from './format-utils.js';
+import { inviteCode, roomCode, shareInvite } from './invite.mjs';
+import { createUsage } from './usage.mjs';
 import { setScreenRemoteDescription } from './screen-startup.js';
 import { createRoomUI } from './room-ui.js';
 import { createOverlayClient } from './overlay-client.js';
@@ -66,6 +68,15 @@ if ('noiseSuppression' in settings) { settings.aiNoise = settings.noiseSuppressi
 function noiseModeFromSettings(saved) { return saved.noiseMode === 'dfn' ? 'dfn' : 'rnnoise'; }
 settings.noiseMode = noiseModeFromSettings(settings);
 const saveSettings = () => LS.set('settings', settings);
+const usage = createUsage({
+  enabled: () => LS.get('settings', {}).perfTelemetry !== false,
+  storage: localStorage,
+  // O Electron abre uma janela por perfil; no PWA a trava coordena as abas da mesma origem.
+  locks: native ? { request: (_, update) => Promise.resolve().then(update) } : navigator.locks,
+});
+const usageWatches = new WeakSet();
+const mobileDevice = WEB_VIEWER && (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 // 1.6 layout: move untouched old default widths (440/240) to the new ones once; custom widths stay.
 if (!LS.get('layout16', false)) { if (settings.chatWidth === 440) settings.chatWidth = 360; if (settings.sidebarWidth === 240) settings.sidebarWidth = 264; saveSettings(); LS.set('layout16', true); }
 // Legacy id for older hosts and election tie-breaking. Updated hosts derive the
@@ -265,7 +276,7 @@ function sfx(kind) {
 const presenceCache = new Map(), presenceRequests = new Map();
 const PRESENCE_TTL = 20000;
 const previewVisible = () => document.visibilityState === 'visible' && !$('#home').classList.contains('hidden');
-const validPreviewCode = (raw) => /^[a-z0-9]{4}-?[a-z0-9]{4}$/i.test(String(raw || '').trim());
+const validPreviewCode = raw => !!roomCode(String(raw || '').trim());
 function inspectRoom(code) {
   if (!native?.rooms?.inspect || !previewVisible() || !validPreviewCode(code)) return Promise.resolve(null);
   const key = normCode(code);
@@ -565,10 +576,23 @@ function rememberRoomCard(){
 function endBoot(){document.documentElement.classList.remove('booting');}
 let startTried=false;
 let pendingLaunchJoin = null;
+async function enterInvite(code) {
+  code = roomCode(code);
+  if (!code) return;
+  usage.record('convite');
+  if (S.myId && normCode(code) === normCode(S.code)) { backToRoom(); return; }
+  await goHome();
+  $('#join-addr').value = code;
+  $('#join-pass').value = '';
+  if (!me.name.trim()) { pendingLaunchJoin = code; refreshJoinPreview(); checkName(); return; }
+  return joinRoom(code, '');
+}
 async function openStartServer(){
   if(startTried)return;startTried=true;
   if(!native?.rooms||WEB_VIEWER)return endBoot();
   const intent=await native.launchIntent?.().catch(()=>null);
+  native.onInvite?.(code => enterInvite(code).catch(() => {}));
+  if (intent?.invite) { endBoot(); return enterInvite(intent.code); }
   if(intent?.type==='join'&&intent.code){
     const code=fmtCode(intent.code);
     $('#join-addr').value=code;
@@ -829,7 +853,13 @@ async function joinRoom(addrText, password) {
   pendingCodeJoin?.();
   pendingRoomOpen?.cancel();
   pendingLaunchJoin = null;
-  if (addrText && !looksLikeAddr(addrText)) return joinByCode(addrText, password);
+  const code = inviteCode(addrText);
+  if (code) {
+    if (!roomCode(String(addrText).trim())) usage.record('convite');
+    $('#join-addr').value = code;
+    return joinByCode(code, password);
+  }
+  if (addrText && !looksLikeAddr(addrText)) return setHomeStatus('Cole o link do convite ou um código como K7P4-QX9M.');
   const a = parseAddr(addrText);
   if (!a) { $('#home-error').textContent = 'Código ou endereço inválido. Exemplo: K7P4-QX9M'; return; }
   $('#btn-join').disabled = true; $('#home-error').textContent = 'Conectando...';
@@ -979,7 +1009,12 @@ function connect(addr, password, first) {
   const ws = viaPWA ? viaPWA.socket() : new WebSocket(WEB_VIEWER ? location.origin.replace(/^http/, 'ws') : `ws://${addr.text}`);
   S.ws = ws;
   ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', cid: CID, identitySecret: IDENTITY_SECRET, resume: sessionResume(), joinedAt: S.joinedAt, name: me.name.trim(), color: me.color, avatar: me.avatar, ...profileExtras(), password, hostKey: S.hostKey, canHost: !!native && !WEB_VIEWER }));
-  ws.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch { return; } handle(m); };
+  let countMobileEntry = first && mobileDevice;
+  ws.onmessage = (ev) => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (countMobileEntry && m?.t === 'welcome') { countMobileEntry = false; usage.record('celular'); }
+    handle(m);
+  };
   ws.onclose = (ev) => {
     if (S.ws !== ws || S.closing) return;
     rejectPendingCommands('A conexão com a sala caiu. Tente novamente após reconectar.');
@@ -1200,6 +1235,8 @@ const mentionsMe = m => m.userId !== S.myId && mentionMatches(m.text || '', mess
 const mayNotify = () => !settings.doNotDisturb && !roomMuted();
 
 function handle(m) {
+  // A confirmação de nova reação vem da sala, não do clique nem do histórico.
+  if (m.t === 'reaction' && S.myId && m.added?.userId === S.myId) usage.record('reagiu');
   switch (m.t) {
     case 'host-transfer': {
       S.nextHost = { id: m.to, at: Date.now() };
@@ -2193,6 +2230,7 @@ async function joinVoice(channelId) {
   // The person left the room or picked another channel while the microphone was starting.
   if (attempt !== V.voiceAttempt || S.closing) return;
   V.joined = true; V.channel = channelId; watchDevices();
+  usage.record('call');
   syncVoiceTimers();
   if (V.deafened) V.muted = true;
   updatePttTrack();
@@ -2389,7 +2427,14 @@ function getPeer(uid) {
     const owner = u && u.screenStreamId === stream.id ? u : [...S.users.values()].find((x) => x.screenStreamId === stream.id && x.id !== uid);
     const isScreen = !!owner;
     if (ev.track.kind === 'audio') attachRemoteAudio(owner && owner.id !== uid ? V.peers.get(owner.id) || p : p, stream, isScreen);
-    ev.track.onunmute = () => renderCall();
+    const countLive = () => {
+      if (ev.track.kind === 'video' && owner && V.watching.get(owner.id) === stream.id && !usageWatches.has(stream)) {
+        usageWatches.add(stream);
+        usage.record('live');
+      }
+    };
+    ev.track.onunmute = () => { countLive(); renderCall(); };
+    if (!ev.track.muted) countLive();
     stream.onremovetrack = () => { if (!stream.getTracks().length) { p.streams.delete(stream.id); renderCall(); } };
     renderCall();
   };
@@ -2746,7 +2791,7 @@ function startShareWithStream(stream, q, startupEnabled = true) {
   native?.captureStatus({ active: true, stage: 'streaming', quality: q, audio: stream.getAudioTracks().length > 0 });
   const vt = stream.getVideoTracks()[0];
   if (vt) { vt.contentHint = 'motion'; vt.onended = () => stopShare(); }
-  wsSend({ t: 'state', sharing: true, screenStreamId: stream.id });
+  if (wsSend({ t: 'state', sharing: true, screenStreamId: stream.id }) && vt) usage.record('transmitiu');
   // Tracks are sent only after a viewer explicitly subscribes.
   globalThis.ResenhaA11y?.announce('Você começou a transmitir.');
   sfx('share');
@@ -3358,10 +3403,12 @@ function openChatSearch() {
     <ul class="chat-search-results" aria-label="Resultados da busca"></ul></div>`,
     { cls: 'chat-search-dialog', label: 'chat-search-title', onClose: () => { clearTimeout(timer); chatSearchModal = null; } });
   const field = $('#chat-search-input', modal.el), resultsEl = $('.chat-search-results', modal.el), status = $('.chat-search-status', modal.el);
-  let results = [];
+  let results = [], lastQuery = '';
   const render = () => {
     clearTimeout(timer);
     const query = field.value.trim();
+    if (query && query !== lastQuery) usage.record('busca');
+    lastQuery = query;
     const found = searchChat(S.history, query);
     results = found.results;
     status.textContent = !query ? 'Só mensagens desta sala que estão neste aparelho.' : !found.total ? 'Nenhuma mensagem encontrada.' :
@@ -3830,17 +3877,18 @@ function openPerformance() {
 
 // ---------------- Convite ----------------
 async function openInvite() {
-  const code = S.code;
-  const m = openModal(`<header><div><h2>Convidar pessoas para ${esc(S.roomName)}</h2><p>Mande o código ou o link. Quem receber abre o Resenha, cola o código em Código da sala e entra.</p></div><button class="icon-btn" data-close aria-label="Fechar convite">${icon('x')}</button></header>
-    <div class="body">${code ? `<div class="code-box"><div class="muted small">Código da sala</div><div class="code">${esc(code)}</div><button class="btn primary invite-primary" id="inv-copy">${icon('copy', 16)} Copiar código</button></div><div id="inv-pwa"></div>` : '<p>Esta sala não tem código. Peça um convite a quem abriu a sala.</p>'}</div>`, { cls: 'invite-dialog' });
+  const code = roomCode(S.code), link = shareInvite(code);
+  const m = openModal(`<header><div><h2>Convidar pessoas para ${esc(S.roomName)}</h2><p>Mande o link para abrir a sala no Resenha ou entrar pelo navegador.</p></div><button class="icon-btn" data-close aria-label="Fechar convite">${icon('x')}</button></header>
+    <div class="body">${code ? `<div class="code-box"><div class="muted small">Código da sala</div><div class="code">${esc(code)}</div><button class="btn primary invite-primary" id="inv-copy">${icon('copy', 16)} Copiar link do convite</button><button class="btn" id="inv-code">Copiar só o código</button></div><div id="inv-pwa"></div>` : '<p>Esta sala não tem código. Peça um convite a quem abriu a sala.</p>'}</div>`, { cls: 'invite-dialog' });
   if (!code) return;
-  $('#inv-copy', m.el).onclick = () => copy(code);
+  $('#inv-copy', m.el).onclick = () => copy(link);
+  $('#inv-code', m.el).onclick = () => copy(code);
   if (!native?.pwaInvite) return;
   try {
     const p = await native.pwaInvite(code);
     if (!p?.url || !m.el.isConnected || m.el.inert) return;
     const box = $('#inv-pwa', m.el);
-    box.innerHTML = `<div class="invite-phone">${p.qr ? `<img width="104" height="104" src="${esc(p.qr)}" alt="QR code para entrar pelo celular">` : ''}<div><b>Pelo celular</b><p class="muted small">Escaneie o código ou mande o link.</p><button class="btn" id="inv-link">Copiar link</button></div></div>`;
+    box.innerHTML = `<div class="invite-phone">${p.qr ? `<img width="104" height="104" src="${esc(p.qr)}" alt="QR code para entrar pelo celular">` : ''}<div><b>Pelo celular</b><p class="muted small">Escaneie o código ou mande o link.</p><button class="btn" id="inv-link">Copiar link para navegador</button></div></div>`;
     $('#inv-link', m.el).onclick = () => copy(p.url);
   } catch { /* O código continua disponível se o link não puder ser gerado. */ }
 }
@@ -3898,6 +3946,7 @@ function bindAppearance(el, attr = 'data-theme', { animate = true } = {}) {
   };
   const assign = (theme, color) => {
     const alreadyShowing = preview?.theme === theme && preview?.color === color;
+    if (theme !== settings.theme) usage.record('tema_' + theme);
     stopHover(); preview = null; settings.theme = theme; settings.themeColor = color;
     saveSettings();
     if (!alreadyShowing) (animate ? displayAppearance : applyTheme)(theme, color);
@@ -3942,6 +3991,16 @@ function bindAppearance(el, attr = 'data-theme', { animate = true } = {}) {
   }
   return () => { cancel(); if (el.inert) clearTimeout(undoTimer); };
 }
+function usageSettingHTML() {
+  return `<label class="check"><input type="checkbox" id="st-perf" aria-describedby="st-perf-note" ${settings.perfTelemetry !== false ? 'checked' : ''}> Enviar dados anônimos de uso e desempenho</label><p class="muted small settings-switch-note" id="st-perf-note">Contagens por dia, sem nome, sala ou mensagens. No app de computador, também inclui CPU, memória e qualidade da call.</p>`;
+}
+function bindUsageSetting(el) {
+  $('#st-perf', el).onchange = (e) => {
+    settings.perfTelemetry = e.target.checked; saveSettings();
+    if (!e.target.checked) { usage.discard(); perfStop(false); }
+    else { usage.flush(); if (V.joined) perfStart(); }
+  };
+}
 function openViewerSettings(tab) {
   if ($('.overlay:not([inert]) > .settings-dialog')) return;
   const install = window.ResenhaInstall && !window.ResenhaInstall.standalone();
@@ -3953,6 +4012,8 @@ function openViewerSettings(tab) {
       settingsRow('Reduzir animações', '<select id="web-motion"><option value="auto">Seguir o aparelho</option><option value="yes">Sempre</option><option value="no">Nunca</option></select>', { id: 'web-motion', description: 'Diminui os movimentos das transições.' })) },
     ...(WEB_VOICE ? [{ id: 'voz', name: 'Voz', glyph: 'mic', description: 'Confira seu microfone.', content: settingsCard(
       settingsRow('Entrada de áudio', '<button type="button" class="btn" id="web-mic-test">Testar microfone</button>', { description: 'Confira se o Resenha está recebendo sua voz.' })) }] : []),
+    { id: 'dados', name: 'Dados de uso', glyph: 'signal', description: 'Ajude a decidir o que melhorar.', content: settingsCard(
+      settingsSwitch('Enviar dados anônimos de uso', 'st-perf', settings.perfTelemetry !== false, { descriptionId: 'st-perf-note', description: 'Contagens por dia, sem nome, sala ou mensagens.' })) },
     ...(install ? [{ id: 'app', name: 'Aplicativo', glyph: 'download', description: 'Abra o Resenha pela tela inicial.', content: settingsCard(
       settingsRow('Acesso rápido', '<button class="btn" id="web-install">Instalar na tela inicial</button>', { description: 'Adicione um atalho do Resenha neste aparelho.' })) }] : []),
   ];
@@ -3960,6 +4021,7 @@ function openViewerSettings(tab) {
     footer: '<p class="web-appearance-status" role="status" aria-atomic="true"></p>' });
   $('#web-name', m.el).onchange = (e) => { const name = e.target.value.trim(); if (name) { me.name = name; LS.set('profile',me); $('#home-name').value = name; sendProfile(); renderAll(); } };
   $('#web-color', m.el).oninput = (e) => { me.color=e.target.value; LS.set('profile',me); sendProfile(); renderAll(); };
+  bindUsageSetting(m.el);
   const motion = $('#web-motion', m.el);
   motion.value = settings.reduceMotion === 'auto' ? 'auto' : settings.reduceMotion ? 'yes' : 'no';
   motion.onchange = () => { settings.reduceMotion = motion.value === 'auto' ? 'auto' : motion.value === 'yes'; saveSettings(); applyReduceMotion(); };
@@ -4020,7 +4082,7 @@ async function openSettings(tab) {
         settingsSwitch('Cancelamento de eco', 'st-ec', settings.echoCancellation, { description: 'Evita que o som da call volte pelo microfone.' }),
         settingsSwitch('Ganho automático', 'st-ag', settings.autoGain, { description: 'Compensa variações no volume da sua voz.' }),
         settingsSwitch('Sons de entrar/sair', 'st-snd', settings.sounds, { description: 'Toca um aviso quando alguém entra ou sai da call.' }),
-        native?.performanceSample ? settingsSwitch('Enviar dados anônimos de desempenho', 'st-perf', settings.perfTelemetry !== false, { descriptionId: 'st-perf-note', description: 'CPU, memória e qualidade da call. Sem nome, sala, IP ou mensagens. Ajuda a deixar o Resenha mais leve.' }) : '') },
+        native?.performanceSample ? settingsSwitch('Enviar dados anônimos de uso e desempenho', 'st-perf', settings.perfTelemetry !== false, { descriptionId: 'st-perf-note', description: 'Contagens por dia de uso e, durante a call, CPU, memória e qualidade. Sem nome, sala, IP ou mensagens. Ajuda a decidir o que melhorar.' }) : '') },
     { id: 'filtros', name: 'Filtros de voz', glyph: 'wave', content: settingsCard(
       settingsRow('Efeito de voz', `<div class="fx-grid">${fxBtns}</div>`, { wide: true, description: 'Muda sua voz pra todo mundo da call.' }),
       settingsRange('Tom personalizado', 'st-semis', -12, 12, settings.pitchSemis, { unit: ' semitons', signed: true, rowId: 'st-semis-box', child: true, description: 'Disponível quando você escolhe o efeito Personalizado.' }),
@@ -4112,7 +4174,7 @@ async function openSettings(tab) {
     };
   }
   if ($('#st-glass', el)) $('#st-glass', el).onchange = (e) => { settings.translucent = e.target.checked; saveSettings(); applyWindowMaterial(); };
-  if ($('#st-perf', el)) $('#st-perf', el).onchange = (e) => { settings.perfTelemetry = e.target.checked; saveSettings(); if (!e.target.checked) perfStop(false); else if (V.joined) perfStart(); };
+  if ($('#st-perf', el)) bindUsageSetting(el);
   $('#st-motion', el).onchange = (e) => { const v = e.target.value; settings.reduceMotion = v === 'auto' ? v : v === 'true'; saveSettings(); applyReduceMotion(); syncSkinSoon(); };
   if ($('#st-game-mode', el)) $('#st-game-mode', el).onchange = (e) => {
     settings.gameModeEnabled = e.target.checked; saveSettings(); overlayClient?.syncPreferences();
@@ -4656,6 +4718,7 @@ const gameMode = { active: false };
 function applyGameMode(active) {
   if (gameMode.active === active) return;
   gameMode.active = active;
+  if (active) usage.record('modo_jogo');
   document.documentElement.classList.toggle('game-mode', active);
   const status = $('#st-game-status'); if (status) status.hidden = !active;
   syncBgPaused(); syncSkinSoon(); perfSyncCollection();
@@ -4698,10 +4761,14 @@ document.addEventListener('wheel', (e) => {
   e.preventDefault(); const step = (el.max - el.min) / 20; el.value = Math.max(+el.min, Math.min(+el.max, +el.value - Math.sign(e.deltaY) * step));
   el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
 }, { passive: false });
-overlayClient = createOverlayClient({ native, settings, saveSettings, S, V, isSpeaking, setMuted, setDeafened, applyUserVolume, renderAll, initials, openModal, openSettings, icon, esc, $, $$, toast, applyGameMode }); // ilha por cima do jogo (opcional)
+overlayClient = createOverlayClient({ native, settings, saveSettings, S, V, isSpeaking, setMuted, setDeafened, applyUserVolume, renderAll, initials, openModal, openSettings, icon, esc, $, $$, toast, applyGameMode, onIslandUse: () => usage.record('ilha') }); // ilha por cima do jogo (opcional)
 // Wide windows show the conversation next to the call; narrower ones open it on demand.
 if (innerWidth >= 1180) roomUI.open('chat');
 initHome();
+usage.record('abriu');
+window.addEventListener('online', usage.flush);
+window.addEventListener('storage', e => { if (e.key === 'resenha.settings') settings.perfTelemetry = LS.get('settings', {}).perfTelemetry !== false; });
+setInterval(usage.flush, 60 * 1000);
 overlayClient.start();
 function setMobilePane(pane) {
   $('#main').dataset.mobilePane = pane;
@@ -4736,7 +4803,6 @@ if (WEB_VIEWER) {
   const field = $('#join-addr');
   const button = $('#btn-join');
   if (pwa) {
-    field.labels[0].textContent = 'Código ou link da sala';
     field.autocapitalize = 'characters';
     field.setAttribute('enterkeyhint', 'go');
     $('#join-hint').textContent = 'A sala precisa estar aberta no PC de alguém da galera.';
@@ -4751,10 +4817,21 @@ if (WEB_VIEWER) {
   import('./mobile.js').then(m => {
     mobileUI = m.initMobile(window.__resenha);
     if (!pwa) return;
-    if (!field.value) field.value = m.inviteCode(location.href) || LS.get('pwaLastCode', '');
+    const prefill = (event) => {
+      const code = inviteCode(location.href);
+      if (!code) return false;
+      if (event || !field.value) field.value = code;
+      usage.record('convite');
+      return true;
+    };
+    if (!prefill() && !field.value) field.value = LS.get('pwaLastCode', '');
+    window.addEventListener('hashchange', prefill);
     const enter = () => {
-      const code = m.inviteCode(field.value);
-      if (code) { field.value = code; joinByCode(code, $('#join-pass').value); }
+      const code = inviteCode(field.value);
+      if (code) {
+        if (!roomCode(field.value.trim())) usage.record('convite');
+        field.value = code; joinByCode(code, $('#join-pass').value);
+      }
       else $('#home-error').textContent = 'Cole o link do convite ou um código como K7P4-QX9M.';
     };
     if (window.ResenhaEntry) window.ResenhaEntry.ready(enter);

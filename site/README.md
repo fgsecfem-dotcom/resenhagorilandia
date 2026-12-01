@@ -4,6 +4,8 @@ Landing (`index.html`), downloads (`baixar.html`) e `404.html`. HTML, CSS e um m
 
 ## Rodar localmente
 
+Cloudflare Pages serve `entrar.html` em `/entrar`. Inclua `entrar.html`, `entrar.js` e `privacidade.html` em uploads manuais. O código fica no fragmento, fora da requisição HTTP.
+
 Na raiz do repositório:
 
 ```sh

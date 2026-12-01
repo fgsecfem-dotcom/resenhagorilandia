@@ -1,3 +1,6 @@
+/* Os atalhos do site usam flex, mas o fallback do convite começa oculto. */
+.pagina-convite [hidden] { display: none; }
+
 @font-face {
   font-family: Figtree;
   src: url("assets/Figtree-Latin.woff2") format("woff2");
