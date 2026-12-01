@@ -34,7 +34,7 @@ html.glass {
   & :is(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]), textarea, select):focus,
   & :is(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]), textarea, select):focus-visible {
     outline: none !important; box-shadow: inset 0 -1.5px 0 var(--hl) !important; background-color: color-mix(in srgb, var(--text) 8%, transparent) !important; transition: box-shadow .25s, background-color .25s; }
-  & #composer #input:focus, & #composer #input:focus-visible, & #chat .right-music .mu-searchbox .mu-search:focus { box-shadow: none !important; background-color: transparent !important; }
+  & #composer #input:focus, & #composer #input:focus-visible { box-shadow: none !important; background-color: transparent !important; }
 }
 
 
@@ -67,15 +67,15 @@ html.game-mode *, html.game-mode *::before, html.game-mode *::after { animation:
 
 /* Janela escondida (html.bg-paused): fundos, brilhos e feixes param no lugar e voltam iguais ao reabrir */
 html.bg-paused :is(#main, #home)::before, html.bg-paused :is(#main, #call)::after, html.bg-paused #call::before, html.bg-paused #call .tile, html.bg-paused #call .tile::before, html.bg-paused #call #call-controls::after,
-html.bg-paused :is(.mu-play, #sidebar .channel.active > svg, .m-slider-tabs, .mu-bar-fill, .mu-views button, label.check input),
-html.bg-paused :is(#music-mini .mm-bar, .mu-views button, label.check input[type="checkbox"]:checked)::after, html.bg-paused label.check input[type="checkbox"]:checked::before { animation-play-state: paused !important; }
+html.bg-paused :is(#sidebar .channel.active > svg, .m-slider-tabs, label.check input),
+html.bg-paused :is(label.check input[type="checkbox"]:checked)::after, html.bg-paused label.check input[type="checkbox"]:checked::before { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) { #call .tile.speaking::before { animation: none !important; } }
 
 
 @property --ai-a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 @keyframes ai-spin { to { --ai-a: 360deg; } }
 @keyframes ai-halo { 0% { opacity: 0; transform: scale(1); } 18% { opacity: .55; } 100% { opacity: 0; transform: scale(var(--s, 1.05)); } }
-/* 2.2: halo ao passar o mouse (capa do álbum em todos os temas; no Holofoil também no tocar e nos botões da call).
+/* 2.2: halo ao passar o mouse (no Holofoil, nos botões da call).
    Cada tema usa a própria cor de destaque; o Holofoil usa o anel holográfico (--ai-ring). */
 .ai-halo { position: fixed; z-index: 9000; pointer-events: none; padding: 1.5px; box-sizing: border-box;
   background: var(--ai-ring, conic-gradient(from var(--ai-a), var(--hl, #fff), color-mix(in srgb, var(--hl, #fff) 35%, #fff) 30%, var(--hl, #fff) 55%, color-mix(in srgb, var(--hl, #fff) 55%, transparent) 80%, var(--hl, #fff)));
@@ -108,7 +108,7 @@ html[data-tk="vidro"] {
   & #sidebar .channel:hover { background: var(--lg-thin) !important; }
   & #sidebar .channel.active, & #sidebar .channel.voice.connected { background: var(--lg-sel) !important; color: #fff !important; box-shadow: none !important; }
   & #sidebar .channel.active *, & #sidebar .channel.voice.connected * { color: #fff !important; }
-  & #chat .msg .text, & #chat .msg.mine .text, & #composer .composer-row, & #music-mini {
+  & #chat .msg .text, & #chat .msg.mine .text, & #composer .composer-row {
     background: var(--lg-thin) !important; box-shadow: none !important; border: 0 !important; color: #fff !important; }
   & #composer #input::placeholder { color: rgba(255,255,255,.62); }
   /* ação principal em branco, como os botões de destaque do visionOS */

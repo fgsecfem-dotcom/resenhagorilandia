@@ -1,5 +1,5 @@
-// Resenha · "fundo vivo" (2.6): a luz de fundo da sala vem do que está acontecendo na call, como a capa do álbum no Apple Music.
-// Ordem: tela transmitida > câmera de quem fala > capa da música tocando > nada (fica o grafite neutro do tema).
+// Resenha · "fundo vivo" (2.6): a luz de fundo da sala vem do que está acontecendo na call.
+// Ordem: tela transmitida > câmera de quem fala > nada (fica o grafite neutro do tema).
 // Barato de propósito: desenha a fonte num canvas de 16x9 duas vezes por segundo e o CSS só amplia (sem blur ao vivo).
 (() => {
   const W = 16, H = 9, TICK = 500, MIX = 0.22; // MIX: quanto de cada leitura nova entra (a troca de cor leva ~2 s)
@@ -13,8 +13,6 @@
     if (ready(screen)) return screen;
     const cam = doc.querySelector('#call .tile.speaking video');
     if (ready(cam)) return cam;
-    const cover = doc.querySelector('#music-mini:not(.mm-away) .mu-cover, .right-music .mu-cover');
-    if (cover && cover.complete && cover.naturalWidth > 0 && cover.getAttribute('src')) return cover;
     return null;
   }
   const active = () => {

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const read = (f) => fs.readFileSync(require.resolve('../app/' + f), 'utf8');
-const motion = read('motion.js'), glass = read('glass.css'), pro = read('themes-pro.css'), music = read('music.css');
+const motion = read('motion.js'), glass = read('glass.css'), pro = read('themes-pro.css');
 
 // Roda o motion.js num navegador falso e devolve o que ele expõe.
 function load(osReduce) {
@@ -48,7 +48,6 @@ console.log('PASS: "Reduzir animações" do sistema vale no app inteiro');
   const bouncy = (css) => [...css.matchAll(/cubic-bezier\(([^)]*)\)/g)].map((m) => m[1].split(',').map(Number)).filter((v) => v[1] > 1.05 || v[3] > 1.05);
   assert.deepEqual(bouncy(glass), [], 'glass.css sem curvas que passam do ponto');
   assert.deepEqual(bouncy(pro), [], 'themes-pro.css sem curvas que passam do ponto');
-  assert.deepEqual(bouncy(music), [], 'music.css sem curvas que passam do ponto');
   // Exceção: a bolinha de um controle deslizante cresce para mostrar que dá para arrastar.
   assert.ok(![...glass.matchAll(/:hover([^{]*)\{[^}]*scale:\s*1\.\d/g)].some((m) => !/slider-thumb/.test(m[1])), 'hover sem zoom (glass.css)');
   assert.ok(!/:hover[^{]*\{[^}]*(scale\(1\.\d|translateY\(-)/.test(pro), 'hover sem zoom nem subir (themes-pro.css)');

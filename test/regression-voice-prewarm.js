@@ -42,7 +42,7 @@ function setup() {
   const pending = c.fire(); c.V.voiceAttempt++; await c.ctx.ensureAudio(); await pending;
   assert.equal(c.V.ctx.state, 'running', 'quem entrou na voz no meio continua com áudio');
 
-  assert.match(source, /syncDJ\(\);\r?\n      prewarmVoice\(\);/, 'pré-carrega ao entrar na sala');
+  assert.match(source, /uploadBanner\(\);\r?\n      prewarmVoice\(\);/, 'pré-carrega ao entrar na sala');
   // Vigiar troca de dispositivo na abertura deixava os serviços de captura de vídeo e de áudio abertos (~157 MB).
   assert.equal((source.match(/addEventListener\?\.\('devicechange'/g) || []).length, 1, 'um registro só');
   assert.match(declaration(source, 'watchDevices'), /devicechange/, 'registrado dentro de watchDevices');

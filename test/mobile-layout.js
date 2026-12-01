@@ -81,8 +81,7 @@ async function freePort(exclude) {
 app.whenReady().then(async () => {
   const port = Number(process.env.RESENHA_MOBILE_ROOM_PORT) || await freePort();
   const hostKey = regression ? require('node:crypto').randomUUID() : undefined;
-  const dj = regression ? require('./mobile-dj').localDJ(dir) : {};
-  server = createServer({ port, code: invite, roomName: 'Sala de teste', dataDir: path.join(dir, 'room'), hostKey, dj, log: (...args) => console.error('Servidor:', ...args) });
+  server = createServer({ port, code: invite, roomName: 'Sala de teste', dataDir: path.join(dir, 'room'), hostKey, log: (...args) => console.error('Servidor:', ...args) });
   await server.listen();
   const origin = await serveBuild(port);
   win = new BrowserWindow({ show: false, webPreferences: { offscreen: true, backgroundThrottling: false } });
@@ -378,8 +377,6 @@ app.whenReady().then(async () => {
   if (regression) {
     await size(...sizes[1]);
     await joinCall();
-    await require('./mobile-dj').exerciseDJ({ BrowserWindow, port, hostKey, ev, wait, click, tap, shot, pane });
-    await back(modal);
     // Deixa passar avisos de presença/voz. A confirmação de cor é medida separadamente.
     await wait(`!document.querySelector('#toasts .toast')`, 12000);
     await require('./mobile-appearance').exerciseAppearance({ ev, wait, tap, shot, settings, size: () => size(...sizes[3]) });
@@ -417,9 +414,6 @@ app.whenReady().then(async () => {
   await click('#btn-send');
   await wait(`!!document.querySelector('.msg.mine .att-file') && document.querySelector('.msg.mine .att-img')?.naturalWidth === 192`);
   await pane('call');
-  await click('#btn-dj');
-  await wait(`!!document.querySelector('#dj-in')`);
-  await back(modal);
   await ev(`(() => {
     const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 360;
     canvas.getContext('2d').fillRect(0,0,640,360);
@@ -502,14 +496,10 @@ app.whenReady().then(async () => {
       await measure('DM', ['#dm-input', '#dm-compose button', '#dm-favorite', '.dm-panel [data-close]'], '.dm-panel');
       if (theme === 'resenha') await shot(`dm-${viewport[0]}`);
       await back('.dm-panel');
-      await measure('call / miniatura da live', ['#cc-mute', '#cc-deafen', '#cc-leave', '#web-audio-options', '#btn-dj', '#pips [data-full]'], '#call');
+      await measure('call / miniatura da live', ['#cc-mute', '#cc-deafen', '#cc-leave', '#web-audio-options', '#pips [data-full]'], '#call');
       await click('#pips .tile.is-screen');
       await measure('live em foco', ['.focus-main .tile-tools [data-full]'], '.focus-main .tile-tools');
       await click('.focus-main .tile.is-screen');
-      await click('#btn-dj');
-      await wait(`!!document.querySelector('#dj-in')`);
-      await measure('DJ', ['#dj-in', '#dj-go', '#dj-vol'], modal);
-      await back(modal);
     }
   }
   peer.close();
@@ -529,7 +519,7 @@ app.whenReady().then(async () => {
   console.log(`Layout: ${samples.length} telas, ${controls.length} alvos (mín. ${Math.min(...controls.map(([, w, h]) => Math.min(w, h))).toFixed(3)} px), ${fields.length} campos (mín. ${Math.min(...fields.map(([, , , font]) => font))} px), ${samples.filter(s => s.decoration).length} recortes decorativos`);
   assert.equal(issues.length, 0, '\n' + issues.join('\n'));
   assert.ok(samples.some(s => s.theme === 'vidro' && s.decoration), 'a varredura deve conferir o canvas recortado do Vidro');
-  console.log('PASS: 6 temas, Sala/Call/Chat/DM/pessoa/anexos/Live/DJ, alvos ≥44, campos ≥16, teclado e bordas simulados, Voltar');
+  console.log('PASS: 6 temas, Sala/Call/Chat/DM/pessoa/anexos/Live, alvos ≥44, campos ≥16, teclado e bordas simulados, Voltar');
 }).then(() => finish(0), e => { console.error(e); return finish(1); });
 
 async function finish(code) {

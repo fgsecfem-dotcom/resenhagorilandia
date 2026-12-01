@@ -207,14 +207,14 @@ export function initMobile(R) {
    panel.appendChild(slider('Som da live',settings.streamVolumes[u.name]??100,v=>{settings.streamVolumes[u.name]=v;R.saveSettings();R.applyUserVolume(uid)}));
    if(!V.watching.has(uid)){const live=button('Assistir',()=>{R.setWatching(uid,true);closeSheet();});live.className='primary';panel.appendChild(live);}
   }
-  if(uid!=='dj-resenha')panel.appendChild(button('Mensagem privada',()=>{closeSheet();R.openDM(uid);}));
+  panel.appendChild(button('Mensagem privada',()=>{closeSheet();R.openDM(uid);}));
 
  }
  // Captura antes do clique normal do quadro (que no PC foca a pessoa).
  document.addEventListener('click',e=>{
   const t=e.target.closest('#call-stage .tile[data-key^="user:"]');
-  if(!t||t.classList.contains('is-dj')||e.target.closest('.tile-tools button'))return;
-  const uid=t.dataset.key.slice(5);if(uid===S.myId||uid==='dj-resenha')return;
+  if(!t||e.target.closest('.tile-tools button'))return;
+  const uid=t.dataset.key.slice(5);if(uid===S.myId)return;
   e.preventDefault();e.stopPropagation();openPerson(uid);
  },true);
  function sync() {

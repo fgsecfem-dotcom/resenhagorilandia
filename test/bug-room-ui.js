@@ -17,4 +17,4 @@ const watchCtx=vm.createContext({V,S:{users:new Map([['peer',{sharing:true,scree
 vm.runInContext(['canRelay','watchMsg','setWatching'].map(n=>declaration(client,n)).join('\n'),watchCtx);
 watchCtx.setWatching('peer',true);assert.equal(V.focus,'screen:peer');assert.equal(V.watching.get('peer'),'stream');
 watchCtx.setWatching('peer',false);assert.equal(V.focus,null);assert.equal(V.watching.has('peer'),false);assert.equal(signals[1][1].watch,false);
-console.log('PASS: bounded DJ placement, private DM unread/visibility/no interruption/isolation, explicit live focus; renderer integration tested separately');
+console.log('PASS: private DM unread/visibility/no interruption/isolation, explicit live focus; renderer integration tested separately');

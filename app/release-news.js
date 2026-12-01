@@ -24,6 +24,6 @@ export function releaseNews(platform) {
     { id: 'conexao', title: 'O que está rolando com a conexão', image: 'skins/news-conexao.webp',
       text: 'Na call, veja ao lado de cada pessoa se a conexão é direta, passa pelo repasse ou está ruim.' },
     ...(windows ? [{ id: 'jogo', title: 'Modo jogo', image: 'skins/news-jogo.webp',
-      text: 'Ao focar um jogo, o Resenha pausa os efeitos visuais e dá prioridade ao jogo. Voz, live e DJ continuam. Vem ligado; dá para desligar em Configurações › Desempenho.', tab: 'desempenho', action: 'Ver em Desempenho' }] : []),
+      text: 'Ao focar um jogo, o Resenha pausa os efeitos visuais e dá prioridade ao jogo. Voz e live continuam. Vem ligado; dá para desligar em Configurações › Desempenho.', tab: 'desempenho', action: 'Ver em Desempenho' }] : []),
   ];
 }

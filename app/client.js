@@ -3,7 +3,6 @@ import { createCommandController } from './command-controller.js';
 import { esc, clamp, fmtCode } from './format-utils.js';
 import { setScreenRemoteDescription } from './screen-startup.js';
 import { createRoomUI } from './room-ui.js';
-import { createMusic } from './music.js';
 import { createOverlayClient } from './overlay-client.js';
 import { badgeText, createUnread } from './chat-state.js';
 import { mentionMatches, mentionContext, mentionSuggestions } from './chat-mentions.js';
@@ -11,16 +10,17 @@ import { createChatSearch } from './chat-search.js';
 import { clientIdentitySecret } from './client-identity.js';
 import { consumeReleaseNews, isRelease30, releaseNews } from './release-news.js';
 import { readVoiceStats, classifyVoice, patchVoiceQuality, micCaptureIssue, micTrackIssue, micLevelIssue, micHint, diagnoseVoice } from './voice-check.js';
-// Resenha: cliente (UI + voz WebRTC + chat + DJ). Módulo ES.
+// Resenha: cliente (UI + voz WebRTC + chat). Módulo ES.
 let RnnoiseWorkletNode;
 let roomUI = null;
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const native = window.resenhaNative || null;
-let overlayClient = null; // ilha por cima do jogo (criada depois da música)
-const DJ_ID = 'dj-resenha';
-const DJ_NAME = 'DJ Resenha';
+let overlayClient = null; // ilha por cima do jogo
+// O DJ saiu na 3.0, mas uma sala hospedada pela 2.5 ainda tem o bot: ele não aparece para quem está na 3.0.
+const LEGACY_DJ_ID = 'dj-resenha';
+const isLegacyDJ = (x) => !!x && (x.id === LEGACY_DJ_ID || x.userId === LEGACY_DJ_ID);
 const WEB_VIEWER = !native && location.protocol.startsWith('http');
 const WEB_VOICE = WEB_VIEWER && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
 let mobileUI = null, roomMenuBack, ctxBack;
@@ -91,7 +91,7 @@ const S = {
   ws: null, addr: null, base: '', token: '', myId: null, turn: null, isHost: false, hostKey: null, password: '',
   users: new Map(), roomName: '', serverOffset: 0, closing: false, reconnectTries: 0, lastPing: null, away: false,
   channels: [], history: {}, textChannel: null, unread: createUnread(), typing: new Map(),
-  replyTo: null, editing: null, dj: null, djAvailable: false,
+  replyTo: null, editing: null,
 };
 const V = {
   joined: false, channel: null, muted: LS.get('muted', false), deafened: LS.get('deafened', false), mutedBeforeDeafen: false,
@@ -101,7 +101,6 @@ const V = {
   screen: null, screenSenders: new Map(), watching: new Map(), previewHidden: true,
   relayId: null, relayed: new Set(), relayVia: new Map(), relayOut: new Map(), directOnly: new Set(), // live relay, see routeViewer()
   windowVisible: true, focus: null, monitor: null,
-  djAudio: null, djGain: null, djAnalyser: null, djTrack: null,
 };
 let pttPressed = false, pttTimer;
 const heldMicBlocked = () => !!settings.keyPtt && !pttPressed;
@@ -124,7 +123,6 @@ function toast(msg, type = '', ms = 3500) {
 }
 function initials(name) { return (name || '?').trim().split(/\s+/).map((p) => p[0]).join('').slice(0, 2).toUpperCase() || '?'; }
 function avatarHTML(u, cls = '') {
-  if (u.bot || u.id === DJ_ID) return `<div class="avatar dj-av ${cls}">${icon('music', 18)}</div>`;
   const bg = u.avatar ? `background-image:url(${u.avatar})` : `background-color:${u.color || '#5865f2'};color:${window.avatarInk?.(u.color || '#5865f2', /\btile-av\b/.test(cls) ? 3 : 4.5) || '#fff'}`; // no avatar grande da call a letra é grande: 3:1 basta // inicial escura em fundo claro (amarelo, menta)
   return `<div class="avatar ${cls}" style="${esc(bg)}">${u.avatar ? '' : esc(initials(u.name))}</div>`;
 }
@@ -149,7 +147,6 @@ function copy(text) { navigator.clipboard.writeText(text).then(() => toast('Copi
 
 function openModal(html, { wide = false, onClose, cls = '', label = '', opener = document.activeElement } = {}) {
   if (!WEB_VIEWER && roomUI && cls === 'dm-panel') return roomUI.dmModal(html, {onClose});
-  if (!WEB_VIEWER && roomUI && cls === 'dj-modal') return roomUI.floatingModal(html, {onClose});
   const ov = document.createElement('div');
   ov.className = 'overlay';
   ov.innerHTML = `<div class="modal ${wide ? 'wide' : ''} ${cls}">${html}</div>`;
@@ -496,7 +493,7 @@ async function goHome(focus){
     S.away = true;
     if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
     if (!S.away) return;
-    closeRoomMenu();hideMenu();djPanel?.close();
+    closeRoomMenu();hideMenu();
     $('#main').classList.add('hidden');$('#home').classList.remove('hidden');$('#web-nav').classList.add('hidden');
     document.documentElement.classList.add('away');
     syncSkinSoon();renderAwayPill();
@@ -1016,20 +1013,18 @@ function traceCommand(type, status) { return commandController.traceCommand(type
 function sendCommand(type, payload = {}) { return commandController.sendCommand(type, payload); }
 function finishCommand(result) { return commandController.finishCommand(result); }
 function rejectPendingCommands(message) { return commandController.rejectPendingCommands(message); }
-function djCommand(type, payload = {}) { return sendCommand(type,payload).catch((e) => toast(e.message,'err',7000)); }
 
 // ---------------- Troca automática de anfitrião ----------------
 // Todo mundo guarda uma cópia da sala. Se o anfitrião cair, quem entrou primeiro (entre os que sobraram)
 // abre a sala com o MESMO código e a cópia; os outros procuram o código e reconectam.
 function successionOrder() {
   return [...S.users.values()]
-    .filter((u) => u.id !== DJ_ID && u.joinedAt && !u.isHost)
+    .filter((u) => u.joinedAt && !u.isHost)
     .sort((a, b) => a.joinedAt - b.joinedAt || (a.id < b.id ? -1 : 1));
 }
 function snapshot() {
   return {
     ...(S.latestRoomSnapshot || {}), channels: S.channels, history: S.history,
-    dj: S.dj && S.dj.active ? { active: true, channelId: S.dj.channelId, textChannel: S.dj.textChannel, queue: S.dj.queue } : null,
   };
 }
 // Versões diferentes entre anfitrião e convidado já impediram de entrar e deixaram live preta: avisa uma vez por anfitrião.
@@ -1221,10 +1216,10 @@ function handle(m) {
       S.epoch = m.epoch || 0;
       hideBanner();
       S.serverOffset = m.serverTime - Date.now();
-      S.users = new Map(m.users.map((u) => [u.id, u]));
+      S.users = new Map(m.users.filter((u) => !isLegacyDJ(u)).map((u) => [u.id, u]));
       S.channels = m.channels; S.history = m.history || {};
+      for (const cid of Object.keys(S.history)) S.history[cid] = S.history[cid].filter((x) => !isLegacyDJ(x));
       S.unread.retain(textChannels().map(c => c.id)); updateChatBadge();
-      S.dj = m.dj; S.djAvailable = m.djAvailable;
       S.serverVersion = m.version || 'não informada'; S.features = m.features || [];
       warnVersionMismatch(m.version);
       rejectPendingCommands('A sala reconectou. Tente enviar novamente.');
@@ -1239,7 +1234,6 @@ function handle(m) {
       refreshStoredRooms();
       rememberRoom();
       uploadBanner();
-      syncDJ();
       prewarmVoice();
       if (V.joined) { // reconectou (troca de anfitrião): a voz continuou, só avisa o novo servidor
         if (!chanById(V.channel)) V.channel = voiceChannels()[0]?.id;
@@ -1247,7 +1241,7 @@ function handle(m) {
         wsSend({ t: 'state', voiceChannel: V.channel, muted: micMuted(), deafened: V.deafened, sharing: !!V.screen, screenStreamId: V.screen ? V.screen.id : null });
         if (S.softResume && !kept) { // demorou demais (ou anfitrião antigo): os outros fecharam a voz comigo, então refaço
           for (const uid of [...V.peers.keys()]) resetPeer(uid, false);
-          for (const u of usersIn(V.channel)) if (u.id !== S.myId && u.id !== DJ_ID) getPeer(u.id);
+          for (const u of usersIn(V.channel)) if (u.id !== S.myId) getPeer(u.id);
         }
         S.softResume = false;
         setConnStatus('good', 'Voz conectada');
@@ -1264,22 +1258,22 @@ function handle(m) {
     case 'command-result': finishCommand(m); break;
     case 'dm': receiveDM(m.msg); break;
     case 'error': toast(m.msg, 'err', 5000); break;
-    case 'user-join': if (m.user.id !== DJ_ID && m.user.id !== S.myId) globalThis.ResenhaA11y?.announce(`${m.user.name} entrou na sala.`); S.users.set(m.user.id, m.user); refreshAuthor(m.user.id); if (m.user.id === DJ_ID && V.joined && m.user.voiceChannel === V.channel) sfx('join'); renderAll(); break;
+    case 'user-join': if (isLegacyDJ(m.user)) break; if (m.user.id !== S.myId) globalThis.ResenhaA11y?.announce(`${m.user.name} entrou na sala.`); S.users.set(m.user.id, m.user); refreshAuthor(m.user.id); renderAll(); break;
     case 'user-leave': {
-      music?.userLeft(m.id);
       const u = S.users.get(m.id);
       if (u && V.joined && u.voiceChannel === V.channel && Date.now() > (S.quietUntil || 0)) sfx('leave');
       S.users.delete(m.id); closePeer(m.id); S.typing.delete(m.id); renderAll(); renderTyping();
       break;
     }
     case 'user-update': {
+      if (isLegacyDJ(m.user)) break;
       const prev = S.users.get(m.user.id) || {};
       S.users.set(m.user.id, m.user);
       if (prev.nameFx !== m.user.nameFx || prev.nameColor !== m.user.nameColor || prev.avatar !== m.user.avatar) refreshAuthor(m.user.id);
       if (m.user.id !== S.myId && V.joined) {
         const wasHere = prev.voiceChannel === V.channel, isHere = m.user.voiceChannel === V.channel;
         const quiet = Date.now() < (S.quietUntil || 0);
-        if (!wasHere && isHere && !quiet) { sfx('join'); if (m.user.id !== DJ_ID) { toast(m.user.name + ' entrou na call', '', 2600); if (mayNotify() && (document.hidden || !document.hasFocus())) native?.notify?.({ title: m.user.name + ' entrou na call', body: (chanById(V.channel)?.name || 'Call') + ' · ' + (S.roomName || 'Resenha') }); } }
+        if (!wasHere && isHere && !quiet) { sfx('join'); toast(m.user.name + ' entrou na call', '', 2600); if (mayNotify() && (document.hidden || !document.hasFocus())) native?.notify?.({ title: m.user.name + ' entrou na call', body: (chanById(V.channel)?.name || 'Call') + ' · ' + (S.roomName || 'Resenha') }); }
         if (wasHere && !isHere) { if (!quiet) sfx('leave'); closePeer(m.user.id); }
         // Som quando um amigo da call começa (sobe) ou encerra (desce) uma live.
         if (wasHere && isHere && !quiet && !prev.sharing && m.user.sharing) { sfx('share'); globalThis.ResenhaA11y?.announce(`${m.user.name} começou a transmitir.`); }
@@ -1305,6 +1299,7 @@ function handle(m) {
       break;
     }
     case 'chat': {
+      if (isLegacyDJ(m.msg)) break;
       const HISTORY_LIMIT = 1000, TRIM_BATCH = 200;
       const msg = m.msg;
       const list = (S.history[msg.channelId] = S.history[msg.channelId] || []);
@@ -1345,8 +1340,6 @@ function handle(m) {
       if (m.serverTime) { const off = m.serverTime + rtt / 2 - Date.now(); S.serverOffset = S.offsetInit ? S.serverOffset * 0.8 + off * 0.2 : off; S.offsetInit = true; }
       updatePing(); break;
     }
-    case 'dj': S.dj = m.dj; syncDJ(); renderAll(); renderDJPanel(); break;
-    case 'dj-busy': S.djBusy = m.busy; renderDJPanel(); break;
   }
 }
 
@@ -1371,12 +1364,11 @@ async function leaveRoom(endForAll) {
   hideBanner();
   try { if (S.ws) S.ws.close(); } catch {}
   const wasHost = S.isHost;
-  S.ws = null; S.myId = null; S.users.clear(); S.history = {}; S.invitedOnce = false; S.rejoinVoice = null; S.dj = null;
+  S.ws = null; S.myId = null; S.users.clear(); S.history = {}; S.invitedOnce = false; S.rejoinVoice = null;
   // 4003: a sala continua com outro anfitrião. 4002: encerra pra todo mundo.
   if (wasHost && native) await native.stopHost(endForAll ? 4002 : 4003);
   if (S.viaCode && window.Tun) Tun.guestClose();
   S.isHost = false; S.viaCode = null; S.code = null;
-  syncDJ();
   roomUI?.reset();
   $('#main').classList.add('hidden');
   $('#home').classList.remove('hidden');
@@ -1422,7 +1414,6 @@ function statusIcons(u) {
   if (u.sharing) h += !WEB_VIEWER && u.id !== S.myId
     ? `<button type="button" class="live" data-live-watch="${esc(u.id)}" aria-label="AO VIVO: assistir à live de ${esc(u.name)}">${icon('play', 12)}<span>AO VIVO</span></button>`
     : '<span class="live">AO VIVO</span>';
-  if (u.id === DJ_ID && S.dj && S.dj.current) h += `<span class="st-note">${icon('music', 14)}</span>`;
   if (u.deafened) h += icon('headphonesOff', 16, 'red');
   else if (u.muted) h += icon('micOff', 16, 'red');
   if (u.id !== S.myId && settings.userMuted[u.name]) h += icon('volume', 16, 'red');
@@ -1447,7 +1438,7 @@ function renderChannels() {
     const us = usersIn(c.id), live = us.some((u) => u.sharing);
     const since = us.filter((u) => u.voiceSince).map((u) => u.voiceSince);
     return `<div class="channel voice nsb-ch ${V.joined && V.channel === c.id ? 'connected' : ''} ${live ? 'is-live' : ''}" draggable="true" data-vch="${esc(c.id)}">${icon('volume', 16)}<span class="cn">${esc(c.name)}</span><span class="timer" data-since="${since.length ? Math.min(...since) : ''}"></span><button class="ch-edit" data-edit="${esc(c.id)}" title="Editar canal">${icon('settings', 14)}</button></div>
-      ${us.length ? `<div class="voice-users nsb-who">${us.map((u) => `<div class="vu ${isSpeaking(u.id) ? 'speaking' : ''} ${u.id === DJ_ID ? 'is-dj' : ''}" data-uid="${esc(u.id)}">${avatarHTML(u)}<span class="nm">${listName(u)}${u.isHost ? `<span class="host-ic" title="Anfitrião">${icon('crown', 12)}</span>` : ''}${u.id === DJ_ID ? '<span class="tag bot">BOT</span>' : ''}</span><span class="st">${statusIcons(u)}</span>${voiceQualityHTML(u)}</div>`).join('')}</div>` : ''}`;
+      ${us.length ? `<div class="voice-users nsb-who">${us.map((u) => `<div class="vu ${isSpeaking(u.id) ? 'speaking' : ''}" data-uid="${esc(u.id)}">${avatarHTML(u)}<span class="nm">${listName(u)}${u.isHost ? `<span class="host-ic" title="Anfitrião">${icon('crown', 12)}</span>` : ''}</span><span class="st">${statusIcons(u)}</span>${voiceQualityHTML(u)}</div>`).join('')}</div>` : ''}`;
   }).join('');
   tickTimers();
 }
@@ -1496,8 +1487,8 @@ function installLiveOverlay(tile) {
   reveal();
 }
 // Halo "Apple Intelligence": ao passar o mouse, um anel fino sai da borda e some (uma vez por entrada do mouse).
-// Capa do álbum: em todos os temas, na cor de cada um. Botão de tocar e botões da call: só no Holofoil.
-const AI_HOVER = '.right-music .mu-art, .right-music .mu-play, #call-controls .cc-btn';
+// Botões da call: só no Holofoil.
+const AI_HOVER = '#call-controls .cc-btn';
 function aiHalo(el) {
   const h = document.documentElement;
   if (h.classList.contains('reduce-motion')) return;
@@ -1520,13 +1511,12 @@ function makeTile(key) {
   t.onclick = (e) => {
     // Botões dentro do quadro redesenham o quadro: o clique não pode virar "ampliar a pessoa".
     if (!t.contains(e.target) || e.target.closest('.tile-tools, button, a, input') || document.fullscreenElement === t) return;
-    if (key === 'user:' + DJ_ID) return openDJPanel();
     if (WEB_VIEWER && key.startsWith('user:')) return;
     if (key.startsWith('screen:') && (key === 'screen:' + S.myId ? !V.previewHidden && V.windowVisible : V.watching.has(key.slice(7)))) { V.focus = V.focus === key ? null : key; renderCall(); }
     // Clicar numa pessoa amplia o avatar dela; os outros vão para a fileira de baixo.
     else if (key.startsWith('user:') && (V.focus === key || $$('#call-stage .tile').length > 1)) { V.focus = V.focus === key ? null : key; renderCall(); }
   };
-  t.oncontextmenu = (e) => { const uid = key.split(':')[1]; if (uid !== DJ_ID) userMenu(e, uid); }; // clique direito no quadro abre o card (também o seu)
+  t.oncontextmenu = (e) => { const uid = key.split(':')[1]; userMenu(e, uid); }; // clique direito no quadro abre o card (também o seu)
   if (key.startsWith('screen:')) installLiveOverlay(t);
   tileCache.set(key, t);
   return t;
@@ -1584,14 +1574,6 @@ function updateTile(key, u, isScreen) {
     const via = !self && V.relayVia?.get(u.id); t.querySelector('.label').innerHTML = `<span>${nameHTML(u)}${self ? ' · sua tela' : ''}${via ? ' · via ' + esc(S.users.get(via)?.name || 'repasse') : ''}</span>`;
     t.title = watching ? (V.focus === key ? 'Clique para diminuir' : 'Clique para ampliar') : '';
     if (typeof roomUI !== 'undefined' && roomUI) roomUI.updateLive(t, u, self, watching, myVoiceUsers().filter((x) => x.id !== u.id).slice(0, 6).map((x) => ({ id: x.id, name: x.id === S.myId ? 'Você' : x.name, color: x.color, avatar: x.avatar, muted: x.muted || x.deafened })));
-  } else if (u.id === DJ_ID) {
-    const cur = S.dj && S.dj.current;
-    const sig = 'dj' + (cur ? cur.id : '') + (S.dj && S.dj.loading);
-    if (body.dataset.sig !== sig) {
-      body.dataset.sig = sig;
-      body.innerHTML = `<div class="dj-tile">${avatarHTML(u)}<div class="dj-now">${cur ? esc(cur.title) : S.dj && S.dj.loading ? 'Carregando música...' : 'Fila vazia: clique pra adicionar'}</div></div>`;
-    }
-    t.querySelector('.label').innerHTML = `<span>${DJ_NAME}</span>`;
   } else {
     const sig = (u.avatar || '') + u.color + u.name;
     if (body.dataset.sig !== sig) { body.dataset.sig = sig; body.innerHTML = avatarHTML(u, 'tile-av'); }
@@ -1678,18 +1660,13 @@ function renderCall() {
   const vc = chanById(vcId);
   const vu = V.joined ? myVoiceUsers() : [];
   const voices = voiceChannels(), nVoice = voices.length;
-  const nInCall = [...S.users.values()].filter((u) => u.voiceChannel && u.id !== DJ_ID).length;
+  const nInCall = [...S.users.values()].filter((u) => u.voiceChannel).length;
   $('#call-title').textContent = V.joined ? (vc ? vc.name : 'Call') : 'Canais de voz';
   $('#call-count').textContent = V.joined ? (vu.length ? `${vu.length} na call` : '')
     : `${nVoice} ${nVoice === 1 ? 'canal' : 'canais'} · ${nInCall ? `${nInCall} ${nInCall === 1 ? 'pessoa' : 'pessoas'} na call` : 'ninguém na call'}`;
   $('#call-controls').classList.toggle('hidden', !V.joined);
   mobileUI?.sync();
   renderPerfNotice();
-  const djHere = S.dj && S.dj.active && S.dj.channelId === V.channel;
-  $('#btn-dj').classList.toggle('hidden', !V.joined || !S.djAvailable);
-  $('#btn-dj').classList.toggle('on', !!djHere);
-  $('#btn-dj').innerHTML = `${icon('music', 20)}<span class="sr-only">${djHere ? 'DJ Resenha' : 'Chamar DJ'}</span>`;
-  $('#btn-dj').title = djHere ? 'Abrir o DJ Resenha' : 'Chamar o DJ Resenha';
   if (!V.joined) {
     roomUI?.setLive(false);
     for (const tile of tileCache.values()) detachTile(tile); tileCache.clear(); $('#pips').innerHTML = '';
@@ -1704,7 +1681,7 @@ function renderCall() {
     $$('[data-join]', stage).forEach((el) => el.onclick = () => joinVoice(el.dataset.join));
     return;
   }
-  // Pessoas (e o DJ) no grid; telas compartilhadas viram miniaturas no canto
+  // Pessoas no grid; telas compartilhadas viram miniaturas no canto
   const people = sortByTileOrder(vu).map((u) => ({ key: 'user:' + u.id, u, screen: false }));
   const screens = vu.filter((u) => u.id === S.myId ? V.screen && !V.previewHidden && V.windowVisible : u.sharing && V.watching.has(u.id)).map((u) => ({ key: 'screen:' + u.id, u, screen: true }));
   const keys = new Set([...people, ...screens].map((t) => t.key));
@@ -1792,7 +1769,7 @@ function renderAll() { markVisibleChatRead(); overlayClient?.sync(); renderSideb
 // O client entrega um retrato da sala (skinModel) e as ações (skinActions); o tema nunca mexe em S/V nem no DOM do app.
 // A live chega como MediaStream: o tema cria o próprio <video muted> e respeita a proporção real (videoWidth/videoHeight).
 function skinUser(u) {
-  return { id: u.id, name: u.name, color: u.color || '#5865f2', nameColor: u.nameColor || u.color, avatar: u.avatar || '', me: u.id === S.myId, host: !!u.isHost, bot: u.id === DJ_ID,
+  return { id: u.id, name: u.name, color: u.color || '#5865f2', nameColor: u.nameColor || u.color, avatar: u.avatar || '', me: u.id === S.myId, host: !!u.isHost,
     quality: voiceQuality(u), speaking: isSpeaking(u.id), muted: !!(u.muted || u.deafened), deafened: !!u.deafened, sharing: !!u.sharing, voice: u.voiceChannel || null };
 }
 function skinModel() {
@@ -1808,17 +1785,17 @@ function skinModel() {
     voice: voiceChannels().map((c) => ({ id: c.id, name: c.name, here: V.joined && V.channel === c.id, users: usersIn(c.id).map(skinUser) })),
     text: textChannels().map((c) => ({ id: c.id, name: c.name, active: c.id === S.textChannel, unread: S.unread.get(c.id).count, mentioned: !!S.unread.get(c.id).mentions })),
     lobby: [...S.users.values()].filter((u) => !u.voiceChannel).map(skinUser),
-    call: { joined: V.joined, channel: V.channel, muted: micMuted(), deafened: V.deafened, sharing: !!V.screen, dj: !!(S.dj && S.dj.active && S.dj.channelId === V.channel), djAvailable: !!S.djAvailable, canShare: !WEB_VIEWER },
+    call: { joined: V.joined, channel: V.channel, muted: micMuted(), deafened: V.deafened, sharing: !!V.screen, canShare: !WEB_VIEWER },
     live,
     chat: { channel: txt ? { id: txt.id, name: txt.name } : null,
-      messages: curMessages().slice(-60).map((m) => ({ id: m.id, uid: m.bot ? DJ_ID : m.userId, name: m.name, color: m.color, nameColor: S.users.get(m.userId)?.nameColor || m.color, text: m.text || '', ts: m.ts, me: m.userId === S.myId, bot: !!m.bot, system: !!m.system, files: (m.attachments || []).length })) },
+      messages: curMessages().slice(-60).map((m) => ({ id: m.id, uid: m.userId, name: m.name, color: m.color, nameColor: S.users.get(m.userId)?.nameColor || m.color, text: m.text || '', ts: m.ts, me: m.userId === S.myId, system: !!m.system, files: (m.attachments || []).length })) },
     reduceMotion: gameMode.active || document.documentElement.classList.contains('reduce-motion'),
   };
 }
 const skinActions = {
   joinVoice: (id) => joinVoice(id), leaveVoice: () => leaveVoice(),
   toggleMute: () => setMuted(!(V.muted || V.deafened)), toggleDeafen: () => setDeafened(!V.deafened),
-  toggleShare: () => toggleShare(), openDJ: () => openDJPanel(), voiceHelp: () => openVoiceHelp(),
+  toggleShare: () => toggleShare(), voiceHelp: () => openVoiceHelp(),
   watch: (uid, on = true) => { if (on && !V.joined && !WEB_VIEWER) return watchChannelLive(uid); setWatching(uid, on); renderAll(); },
   selectText: (id) => selectTextChannel(id),
   send: (text) => { text = String(text || '').trim(); if (!text) return false; input.value = text; sendMessage(); return true; },
@@ -1850,7 +1827,7 @@ addEventListener('resenha-theme', () => {
 });
 function pushTray() {
   if (native) native.voiceState({ inVoice: V.joined, muted: micMuted(), deafened: V.deafened,
-    roomWithPeople: !!S.myId && [...S.users.values()].some(u => u.id !== S.myId && u.id !== DJ_ID) });
+    roomWithPeople: !!S.myId && [...S.users.values()].some(u => u.id !== S.myId) });
 }
 
 function refreshSpeaking() {
@@ -2177,7 +2154,7 @@ async function openVoiceHelp() {
     } finally { try { source.disconnect(analyser); } catch {} }
   }
   if (!active()) return;
-  const peers = myVoiceUsers().filter(u => u.id !== S.myId && u.id !== DJ_ID).map(u => {
+  const peers = myVoiceUsers().filter(u => u.id !== S.myId).map(u => {
     const peer = V.peers.get(u.id);
     return { id: u.id, name: u.name, muted: u.muted, deafened: u.deafened, connection: peer?.pc.connectionState, stats: peer?.voiceStats };
   });
@@ -2218,9 +2195,8 @@ async function joinVoice(channelId) {
   wsSend({ t: 'state', voiceChannel: channelId, muted: micMuted(), deafened: V.deafened });
   sfx('join');
   globalThis.ResenhaA11y?.announce(`Você entrou em ${chanById(channelId)?.name || 'um canal de voz'}.`);
-  for (const u of usersIn(channelId)) if (u.id !== S.myId && u.id !== DJ_ID) getPeer(u.id);
+  for (const u of usersIn(channelId)) if (u.id !== S.myId) getPeer(u.id);
   setConnStatus('good', 'Voz conectada');
-  syncDJ();
   renderAll();
   perfStart();
 }
@@ -2229,14 +2205,12 @@ function leaveVoice(silentSwitch) {
   if (!silentSwitch) sfx('leave');
   teardownVoice();
   wsSend({ t: 'state', voiceChannel: null, sharing: false, screenStreamId: null });
-  syncDJ();
   renderAll();
 }
 function teardownVoice() {
   if (perf.startedAt) perfStop();
   clearTimeout(S.peerSweep); S.peerSweep = null;
   clearTimeout(pttTimer); pttPressed = false; updatePttTrack();
-  djPanel?.close();
   V.voiceAttempt = (V.voiceAttempt || 0) + 1; // cancels a joinVoice() still waiting for the microphone
   stopShare(true);
   for (const id of [...V.peers.keys()]) closePeer(id);
@@ -2246,7 +2220,6 @@ function teardownVoice() {
   applyNoiseMode();
   syncVoiceTimers();
   for (const tile of tileCache.values()) detachTile(tile); tileCache.clear();
-  stopDJAudio();
 }
 
 function setMuted(m, silent) {
@@ -2308,17 +2281,13 @@ function tickSpeaking() {
     const sp = now < (p.speakUntil || 0);
     if (sp !== V.speaking.has(id)) { if (sp) V.speaking.add(id); else V.speaking.delete(id); changed = true; }
   }
-  if (V.djAnalyser) {
-    const sp = level(V.djAnalyser) > -50 && !settings.userMuted[DJ_NAME];
-    if (sp !== V.speaking.has(DJ_ID)) { if (sp) V.speaking.add(DJ_ID); else V.speaking.delete(DJ_ID); changed = true; }
-  }
   if (changed) refreshSpeaking();
 }
 function voiceQuality(u) {
   return V.joined && u.voiceChannel === V.channel ? V.peers.get(u.id)?.voiceQuality : null;
 }
 function voiceQualityHTML(u) {
-  if (!V.joined || u.voiceChannel !== V.channel || u.id === S.myId || u.id === DJ_ID) return '';
+  if (!V.joined || u.voiceChannel !== V.channel || u.id === S.myId) return '';
   const badge = document.createElement('span');
   badge.className = 'voice-quality'; badge.dataset.voiceQuality = u.id;
   patchVoiceQuality(badge, voiceQuality(u));
@@ -2374,7 +2343,6 @@ setInterval(() => {
   wsSend({ t: 'ping', ts: Date.now() });
   let ch = false; for (const [id, t] of S.typing) if (Date.now() - t > 6000) { S.typing.delete(id); ch = true; }
   if (ch) renderTyping();
-  if (V.joined && V.windowVisible && !document.hidden) updateDJProgress();
 }, 1000);
 
 // Estado da voz na linha "você" da barra lateral: ícone de sinal (cor pelo ping) + onde você está.
@@ -2465,7 +2433,6 @@ function closePeer(uid) {
   }
 }
 function onSignal(from, data) {
-  if (data && data.listen) return music?.onListen(from, data.listen); // Ouvir junto (música), não é voz
   if (!V.joined) return;
   const u = S.users.get(from); if (!u || u.voiceChannel !== V.channel) return;
   if (data && data.reset) { if (V.peers.has(from)) resetPeer(from, false); return; } // o outro lado recomeçou a conexão
@@ -2542,7 +2509,6 @@ function setUserGain(param, gain) {
 }
 function volFor(name) { return settings.userMuted[name] ? 0 : volumeGain(settings.userVolumes[name] ?? 100); }
 function applyUserVolume(uid) {
-  if (uid === DJ_ID) { if (V.djGain) setUserGain(V.djGain.gain,volFor(DJ_NAME) * 0.6); return; }
   const p = V.peers.get(uid); const u = S.users.get(uid);
   if (!p || !u) return;
   if (p.audio) setUserGain(p.audio.gain.gain,volFor(u.name));
@@ -3111,7 +3077,7 @@ function toggleFriend(u) {
 // Aba DMs: contatos antigos, favoritos e quem está na sala, com a última mensagem, a hora e se há algo novo.
 function dmContacts() {
   const entries = new Map([...Object.values(LS.get(dmStorageKey() + '.contacts', {})), ...Object.values(friends)].map((u) => [u.id, u]));
-  for (const u of S.users.values()) if (u.id !== S.myId && u.id !== DJ_ID) entries.set(u.id, u);
+  for (const u of S.users.values()) if (u.id !== S.myId) entries.set(u.id, u);
   const hist = dmHistory();
   return [...entries.values()].map((u) => { const l = (hist[u.id] || []).slice(-1)[0]; return { id: u.id, name: u.name, color: u.color, avatar: u.avatar, online: S.users.has(u.id), fav: !!friends[u.id], unread: dmUnread.has(u.id), last: l ? { text: l.text, ts: l.ts, mine: l.from === S.myId } : null }; })
     .sort((a, b) => (b.unread - a.unread) || ((b.last?.ts || 0) - (a.last?.ts || 0)) || (b.online - a.online) || String(a.name).localeCompare(b.name));
@@ -3207,16 +3173,15 @@ function userMenu(e, uid) {
     bindProfileCard(menu);
     $('#cedit', menu).onclick = () => { hideMenu(); openSettings('perfil'); };
   });
-  const isDJ = uid === DJ_ID;
   const vol = settings.userVolumes[u.name] ?? 100, svol = settings.streamVolumes[u.name] ?? 100;
-  showMenu(e, `${isDJ ? `<div class="ctx-head">${avatarHTML(u)}<span>${esc(u.name)}</span></div>` : profileCardHTML(u)}
-    <div class="ctx-label"><span>${isDJ ? 'Volume do DJ' : 'Volume do usuário'}</span><span id="cv-v">${vol}%</span></div>
+  showMenu(e, `${profileCardHTML(u)}
+    <div class="ctx-label"><span>Volume do usuário</span><span id="cv-v">${vol}%</span></div>
     <div class="ctx-row"><input type="range" min="0" max="200" step="1" value="${vol}" id="cv" aria-label="Volume da pessoa"></div>
     ${u.sharing ? `<div class="ctx-label"><span>Volume da transmissão</span><span id="cs-v">${svol}%</span></div><div class="ctx-row"><input type="range" min="0" max="200" value="${svol}" id="cs" aria-label="Volume da transmissão"></div>` : ''}
     <label class="ctx-item check"><span>Silenciar pra mim</span><input type="checkbox" id="cm" ${settings.userMuted[u.name] ? 'checked' : ''}></label>
     <div class="ctx-item" id="cr"><span>Voltar volume pra 100%</span></div>
-    ${!isDJ ? `${S.isHost && S.code && u.canHost && uid !== S.myId ? `<div class="ctx-item" id="chost"><span>Tornar anfitrião</span>${icon('crown', 16)}</div>` : ''}<div class="ctx-item" id="cdm"><span>Mensagem privada</span>${icon('chat', 16)}</div><div class="ctx-item" id="cfriend"><span>${friends[uid] ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}</span></div><div class="ctx-item" id="cmention"><span>Mencionar</span>${icon('at', 16)}</div>` : `<div class="ctx-item" id="cdj"><span>Abrir painel do DJ</span>${icon('music', 16)}</div>`}`, (menu) => {
-    if (!isDJ) bindProfileCard(menu);
+    ${S.isHost && S.code && u.canHost && uid !== S.myId ? `<div class="ctx-item" id="chost"><span>Tornar anfitrião</span>${icon('crown', 16)}</div>` : ''}<div class="ctx-item" id="cdm"><span>Mensagem privada</span>${icon('chat', 16)}</div><div class="ctx-item" id="cfriend"><span>${friends[uid] ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}</span></div><div class="ctx-item" id="cmention"><span>Mencionar</span>${icon('at', 16)}</div>`, (menu) => {
+    bindProfileCard(menu);
     $('#cv', menu).oninput = (ev) => { settings.userVolumes[u.name] = +ev.target.value; $('#cv-v', menu).textContent = ev.target.value + '%'; applyUserVolume(uid); saveSettings(); };
     if ($('#cs', menu)) $('#cs', menu).oninput = (ev) => { settings.streamVolumes[u.name] = +ev.target.value; $('#cs-v', menu).textContent = ev.target.value + '%'; applyUserVolume(uid); saveSettings(); };
     $('#cm', menu).onchange = (ev) => { if (ev.target.checked) settings.userMuted[u.name] = true; else delete settings.userMuted[u.name]; applyUserVolume(uid); saveSettings(); renderAll(); };
@@ -3224,14 +3189,13 @@ function userMenu(e, uid) {
     if ($('#cdm', menu)) $('#cdm', menu).onclick = () => { hideMenu(); openDM(uid); };
     if ($('#cfriend', menu)) $('#cfriend', menu).onclick = () => { toggleFriend(u); hideMenu(); };
     if ($('#cmention', menu)) $('#cmention', menu).onclick = () => { hideMenu(); insertMention(u.name); };
-    if ($('#cdj', menu)) $('#cdj', menu).onclick = () => { hideMenu(); openDJPanel(); };
     if ($('#chost', menu)) $('#chost', menu).onclick = () => { hideMenu(); transferHost(uid); };
   });
 }
 // Transferir anfitrião (clique direito > "Tornar anfitrião"): a pessoa passa a hospedar e você continua na sala como convidado.
 async function transferHost(uid) {
   const u = S.users.get(uid); if (!u || !S.isHost || !native) return;
-  const ok = await confirmModal('Tornar ' + u.name + ' anfitrião?', 'A sala passa a rodar no PC de ' + esc(u.name) + ' e todo mundo reconecta sozinho em alguns segundos. Você continua na sala como convidado. Canais, conversa e DJ vão junto; os arquivos já enviados ficam no seu PC.', 'Transferir', false);
+  const ok = await confirmModal('Tornar ' + u.name + ' anfitrião?', 'A sala passa a rodar no PC de ' + esc(u.name) + ' e todo mundo reconecta sozinho em alguns segundos. Você continua na sala como convidado. Canais e conversa vão junto; os arquivos já enviados ficam no seu PC.', 'Transferir', false);
   if (ok && S.isHost) { wsSend({ t: 'transfer-host', to: uid }); toast('Passando a sala para ' + u.name + '…', '', 4000); }
 }
 
@@ -3316,7 +3280,7 @@ function selectTextChannel(id, focusInput = true) {
 // Topo do chat (2.1.5): pilha de avatares de quem está na sala, como no design de referência.
 function renderChatOnline() {
   const box = $('#chat-online'); if (!box) return;
-  const people = [...S.users.values()].filter((u) => u.id !== DJ_ID), shown = people.slice(0, 4), more = people.length - shown.length;
+  const people = [...S.users.values()], shown = people.slice(0, 4), more = people.length - shown.length;
   box.innerHTML = people.length ? `<span class="co-stack">${shown.map((u) => avatarHTML(u)).join('')}${more > 0 ? `<i class="co-more">+${more}</i>` : ''}</span><span class="co-label">${people.length} na sala</span>` : '';
   box.title = people.map((u) => u.name).join(', ');
 }
@@ -3407,15 +3371,15 @@ function msgHTML(m, prev) {
   const canDel = mine || S.isHost;
   const tools = WEB_VIEWER ? `<button class="msg-web-menu" data-mt="more" aria-label="Opções da mensagem" aria-haspopup="menu">${icon('more', 18)}</button>` : `<div class="msg-tools">
     <button data-mt="reply" title="Responder">${icon('reply', 18)}</button>
-    ${!m.bot && !mine ? `<button data-mt="mention" title="Mencionar">${icon('at', 18)}</button>` : ''}
+    ${!mine ? `<button data-mt="mention" title="Mencionar">${icon('at', 18)}</button>` : ''}
     ${mine ? `<button data-mt="edit" title="Editar">${icon('edit', 18)}</button>` : ''}
     ${canDel ? `<button data-mt="delete" class="danger" title="Excluir">${icon('trash', 18)}</button>` : ''}</div>`;
   const edited = m.editedAt ? '<span class="edited" title="' + esc(fmtTime(m.editedAt)) + '">(editado)</span>' : '';
   const body = `${m.text ? `<div class="text">${linkify(m.text, m.mentions)}${edited}</div>` : ''}${m.attachments && m.attachments.length ? `<div class="atts">${m.attachments.map(attHTML).join('')}</div>` : ''}`;
-  const cls = `msg ${mine ? 'mine' : ''} ${mentionsMe(m) ? 'mentioned' : ''} ${m.bot ? 'bot' : ''}`;
+  const cls = `msg ${mine ? 'mine' : ''} ${mentionsMe(m) ? 'mentioned' : ''}`;
   const reply = m.replyTo ? `<div class="reply-ref" data-jump="${esc(m.replyTo.id)}">${icon('reply', 14)}<b ${personInk(m.replyTo.color)}>@${esc(m.replyTo.name)}</b><span>${esc(m.replyTo.text)}</span></div>` : '';
   if (grouped) return `<div class="${cls}" data-id="${esc(m.id)}"><span class="hover-time">${new Date(m.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>${body}${tools}</div>`;
-  return `<div class="${cls} head" data-id="${esc(m.id)}">${reply}${avatarHTML({ id: m.bot ? DJ_ID : m.userId, bot: m.bot, name: m.name, color: m.color, avatar: u.avatar })}<div class="meta"><span class="author" ${personInk(u.nameColor || m.color)}>${esc(m.name)}</span>${m.bot ? '<span class="tag bot">BOT</span>' : ''}<span class="time">${fmtTime(m.ts)}</span></div>${body}${tools}</div>`;
+  return `<div class="${cls} head" data-id="${esc(m.id)}">${reply}${avatarHTML({ id: m.userId, name: m.name, color: m.color, avatar: u.avatar })}<div class="meta"><span class="author" ${personInk(u.nameColor || m.color)}>${esc(m.name)}</span><span class="time">${fmtTime(m.ts)}</span></div>${body}${tools}</div>`;
 }
 function renderMessages(keepScroll) {
   renderChatHeader();
@@ -3434,7 +3398,7 @@ function renderMessages(keepScroll) {
 // Redesenha só as mensagens desse autor (efeito/cor/avatar mudou), sem mexer na rolagem.
 function refreshAuthor(uid) {
   const list = curMessages(); if (!list.some((m) => m.userId === uid)) return;
-  list.forEach((m, i) => { if (m.userId === uid && !m.bot) { const el = $(`#msg-list .msg.head[data-id="${CSS.escape(m.id)}"]`); if (el) el.outerHTML = msgHTML(m, list[i - 1]); } });
+  list.forEach((m, i) => { if (m.userId === uid) { const el = $(`#msg-list .msg.head[data-id="${CSS.escape(m.id)}"]`); if (el) el.outerHTML = msgHTML(m, list[i - 1]); } });
 }
 function rerenderMsg(id) {
   const list = curMessages();
@@ -3503,7 +3467,7 @@ function msgMenu(e, id) {
   const m = findMsg(id); if (!m) return;
   const mine = m.userId === S.myId;
   showMenu(e, `<div class="ctx-item" data-a="reply"><span>Responder</span>${icon('reply', 16)}</div>
-    ${!m.bot && !mine ? `<div class="ctx-item" data-a="mention"><span>Mencionar ${esc(m.name)}</span>${icon('at', 16)}</div>` : ''}
+    ${!mine ? `<div class="ctx-item" data-a="mention"><span>Mencionar ${esc(m.name)}</span>${icon('at', 16)}</div>` : ''}
     ${mine ? `<div class="ctx-item" data-a="edit"><span>Editar mensagem</span>${icon('edit', 16)}</div>` : ''}
     ${m.text ? `<div class="ctx-item" data-a="copy"><span>Copiar texto</span>${icon('copy', 16)}</div>` : ''}
     ${mine || S.isHost ? `<div class="ctx-sep"></div><div class="ctx-item danger" data-a="delete"><span>Excluir mensagem</span>${icon('trash', 16)}</div>` : ''}`, (menu) => {
@@ -3550,7 +3514,7 @@ $('#msg-list').addEventListener('click', (e) => {
     return;
   }
   const au = e.target.closest('.msg .avatar, .msg .author');
-  if (au) { const m = findMsg(au.closest('.msg').dataset.id); if (m && m.bot) return openDJPanel(); if (m && S.users.has(m.userId)) userMenu(e, m.userId); }
+  if (au) { const m = findMsg(au.closest('.msg').dataset.id); if (m && S.users.has(m.userId)) userMenu(e, m.userId); }
 });
 $('#msg-list').addEventListener('error', (e) => {
   // anexo que falhou durante a troca de anfitrião: tenta de novo com o endereço atual
@@ -3575,7 +3539,7 @@ const input = $('#input');
 let mentionState = null; // { start, items, sel }
 function mentionCandidates() {
   const users = new Map();
-  for (const u of S.users.values()) if (u.id !== DJ_ID && u.name) users.set(u.name, u);
+  for (const u of S.users.values()) if (u.name) users.set(u.name, u);
   users.set('todos', null);
   return users;
 }
@@ -3706,115 +3670,6 @@ chatEl.addEventListener('dragover', (e) => e.preventDefault());
 chatEl.addEventListener('drop', (e) => { e.preventDefault(); dragDepth = 0; $('#drop-overlay').classList.add('hidden'); [...e.dataTransfer.files].forEach(addPending); input.focus(); });
 document.addEventListener('dragover', (e) => e.preventDefault());
 document.addEventListener('drop', (e) => e.preventDefault());
-
-// ---------------- DJ Resenha ----------------
-function djHere() { return !!(S.dj && S.dj.active && V.joined && S.dj.channelId === V.channel); }
-function ensureDJNodes() {
-  if (V.djAudio || !V.ctx) return;
-  const a = new Audio(); a.crossOrigin = 'anonymous'; a.preload = 'auto';
-  V.djAudio = a;
-  const src = V.ctx.createMediaElementSource(a);
-  V.djGain = V.ctx.createGain();
-  V.djAnalyser = V.ctx.createAnalyser(); V.djAnalyser.fftSize = 512;
-  src.connect(V.djGain); V.djGain.connect(V.master); V.djGain.connect(V.djAnalyser);
-  applyUserVolume(DJ_ID);
-  a.onended = () => { if (S.dj && S.dj.current && !S.dj.current.duration) wsSend({ t: 'dj-ended', id: S.dj.current.id }); };
-}
-function stopDJAudio() {
-  if (V.djAudio) { V.djAudio.pause(); V.djAudio.removeAttribute('src'); V.djAudio.load(); }
-  V.djTrack = null; V.speaking.delete(DJ_ID);
-}
-function syncDJ() {
-  const cur = S.dj && S.dj.current;
-  if (!djHere() || !cur) { stopDJAudio(); return; }
-  ensureDJNodes();
-  const a = V.djAudio;
-  const url = `${S.base}${cur.url}?t=${S.token}`;
-  const pos = () => ((cur.pausedAt || serverNow()) - cur.startedAt) / 1000;
-  if (V.djTrack !== cur.id) {
-    V.djTrack = cur.id;
-    a.src = url;
-    const start = () => {
-      const p = pos();
-      if (p < 0) { a.currentTime = 0; setTimeout(() => { if (V.djTrack === cur.id && !cur.pausedAt) a.play().catch(() => {}); }, -p * 1000); return; }
-      a.currentTime = p;
-      if (!cur.pausedAt) a.play().catch(() => {});
-    };
-    if (a.readyState >= 1) start(); else a.addEventListener('loadedmetadata', start, { once: true });
-    return;
-  }
-  if (cur.pausedAt) { a.pause(); return; }
-  const p = pos();
-  if (a.readyState >= 1 && p >= 0 && Math.abs(a.currentTime - p) > 1.5) a.currentTime = p;
-  if (a.paused && p >= 0) a.play().catch(() => {});
-}
-function summonDJ() {
-  if (!V.joined) return toast('Entre numa call primeiro.');
-  wsSend({ t: 'dj-summon', textChannel: S.textChannel });
-  setTimeout(openDJPanel, 300);
-}
-let djPanel = null;
-function openDJPanel() {
-  if (!V.joined || S.away) return;
-  if (!S.dj || !S.dj.active) return summonDJ();
-  if (djPanel) return;
-  djPanel = openModal(`<header><div><h2>${icon('music', 20)} DJ Resenha</h2><p>Cole um link do YouTube ou Spotify (música, playlist ou álbum), ou o nome da música.</p></div><button class="icon-btn" data-close>${icon('x')}</button></header>
-    <div class="body"><div class="dj-add"><input id="dj-in" placeholder="https://youtube.com/... ou https://open.spotify.com/... ou nome da música" autocomplete="off"><button class="btn primary" id="dj-go">Adicionar</button></div><div id="dj-body"></div></div>`, { wide: true, cls: 'dj-modal', onClose: () => { djPanel = null; } });
-  const go = () => { const v = $('#dj-in', djPanel.el).value.trim(); if (!v) return; wsSend({ t: 'dj-add', input: v }); $('#dj-in', djPanel.el).value = ''; };
-  $('#dj-go', djPanel.el).onclick = go;
-  $('#dj-in', djPanel.el).onkeydown = (e) => { if (e.key === 'Enter') go(); };
-  if (!WEB_VIEWER) $('#dj-in', djPanel.el).focus();
-  renderDJPanel();
-}
-function renderDJPanel() {
-  if (!djPanel) return;
-  const d = S.dj;
-  if (!d || !d.active) { djPanel.close(); return; }
-  const here = djHere();
-  const cur = d.current;
-  const inCh = V.joined && V.channel === d.channelId;
-
-  const q = d.queue;
-  $('#dj-body', djPanel.el).innerHTML = `
-    ${!here ? `<div class="dj-warn">O DJ está em <b>${esc(chanById(d.channelId)?.name || '')}</b>. ${V.joined ? `<a data-dj="move">Trazer pra minha call</a>` : 'Entre na call pra ouvir.'}</div>` : ''}
-    <div class="dj-now-card">
-      <div class="dj-disc ${cur && !cur.pausedAt ? 'spin' : ''}">${icon('music', 26)}</div>
-      <div class="dj-info">
-        <div class="dj-t">${cur ? esc(cur.title) : d.loading ? 'Carregando música...' : 'Nada tocando'}</div>
-        <div class="muted small">${cur ? `Adicionada por ${esc(cur.addedBy || '?')}` : q.length ? '' : 'Adicione uma música aí em cima'}</div>
-        <div class="dj-prog"><div class="dj-bar"><div id="dj-fill"></div></div><span id="dj-time" class="small muted"></span></div>
-      </div>
-    </div>
-    <div class="dj-actions">
-      <button class="btn" data-dj="pause" ${!cur || !inCh ? 'disabled' : ''}>${icon(cur && cur.pausedAt ? 'play' : 'pause', 16)} ${cur && cur.pausedAt ? 'Continuar' : 'Pausar'}</button>
-      <button class="btn" data-dj="skip" ${(!cur && !d.loading) || !inCh ? 'disabled' : ''}>${icon('skip', 16)} Pular música</button>
-      <button class="btn" data-dj="kick" ${!inCh ? 'disabled' : ''}>${icon('logout', 16)} Remover DJ</button>
-    </div>
-    <div class="dj-vol"><span class="small muted">Volume do DJ pra você</span><input type="range" min="0" max="200" value="${settings.userVolumes[DJ_NAME] ?? 100}" id="dj-vol"><span class="small" id="dj-vol-v">${settings.userVolumes[DJ_NAME] ?? 100}%</span></div>
-    <div class="section-title">Fila (${q.length})</div>
-    <div class="dj-queue">${q.length ? q.map((it, i) => `<div class="dj-item"><span class="n">${i + 1}</span><div class="dj-it"><div>${esc(it.title)}</div><div class="muted small">${it.duration ? fmtDur(it.duration * 1000) + ' · ' : ''}${esc(it.addedBy || '')}${it.source === 'spotify' ? ' · Spotify' : ''}</div></div>${inCh ? `<button class="icon-btn small" data-rm="${esc(it.id)}" title="Tirar da fila">${icon('x', 14)}</button>` : ''}</div>`).join('') : '<div class="muted small">Fila vazia</div>'}</div>
-    ${(d.failed || []).length ? `<div class="section-title">Não encontradas (${d.failed.length})</div><div class="dj-queue">${d.failed.map((it) => `<div class="dj-item"><div class="dj-it"><div>${esc(it.title)}</div><div class="muted small">${esc(it.error)}</div></div><button class="btn" data-retry="${esc(it.id)}" ${!inCh ? 'disabled' : ''}>Tentar novamente</button></div>`).join('')}</div>` : ''}
-    ${S.djBusy ? '<div class="muted small dj-busy">Buscando música...</div>' : ''}`;
-  $$('[data-dj]', djPanel.el).forEach((b) => b.onclick = () => {
-    const a = b.dataset.dj;
-    if (a === 'pause') djCommand('dj-pause');
-    if (a === 'skip') djCommand('dj-skip');
-    if (a === 'kick') djCommand('dj-kick');
-    if (a === 'move') wsSend({ t: 'dj-summon', textChannel: S.textChannel });
-  });
-  $$('[data-retry]', djPanel.el).forEach((b) => b.onclick = () => djCommand('dj-retry', { id: b.dataset.retry }));
-  $$('[data-rm]', djPanel.el).forEach((b) => b.onclick = () => djCommand('dj-remove', { id: b.dataset.rm }));
-  $('#dj-vol', djPanel.el).oninput = (e) => { settings.userVolumes[DJ_NAME] = +e.target.value; $('#dj-vol-v', djPanel.el).textContent = e.target.value + '%'; applyUserVolume(DJ_ID); saveSettings(); };
-  updateDJProgress();
-}
-function updateDJProgress() {
-  if (!djPanel || !S.dj || !S.dj.current) return;
-  const c = S.dj.current;
-  const el = serverNow() - c.startedAt, t = Math.max(0, ((c.pausedAt || serverNow()) - c.startedAt) / 1000);
-  const f = $('#dj-fill', djPanel.el), tm = $('#dj-time', djPanel.el);
-  if (f) f.style.width = c.duration ? clamp(t / c.duration * 100, 0, 100) + '%' : '0';
-  if (tm) tm.textContent = el < 0 ? 'começando...' : fmtDur(t * 1000) + (c.duration ? ' / ' + fmtDur(c.duration * 1000) : '');
-}
 
 // ---------------- Desempenho anônimo (ligado por padrão; Configurações > Voz) ----------------
 // Uma leitura a cada 30 s durante a call e um resumo de ~2 KB no fim, em segundo plano. Se falhar, descarta.
@@ -4069,7 +3924,6 @@ async function openSettings(tab = 'voz') {
           <div class="field"><label>Tamanho da interface <span id="st-fs-v">${settings.fontScale}%</span></label><input type="range" id="st-fs" min="85" max="125" step="5" value="${settings.fontScale}"></div>
           <div class="field"><label>Densidade</label><label class="check"><input type="checkbox" id="st-compact" ${settings.compact ? 'checked' : ''}> Modo compacto (mais coisa na tela)</label></div>
           ${native?.setWindowMaterial ? `<div class="field"><label>Janela</label><label class="check"><input type="checkbox" id="st-glass" ${settings.translucent !== false ? 'checked' : ''}> Janela translúcida (vidro do Windows 11 sobre o papel de parede)</label></div>` : ''}
-          <div class="field"><label>Música</label><label class="check"><input type="checkbox" id="st-music" ${settings.music ? 'checked' : ''}> Player de música do Spotify (desligado, ele nem aparece)</label></div>
           <div class="field"><label for="st-motion">Reduzir animações</label><select id="st-motion">${[['auto','Seguir o Windows'], ['true','Ligado'], ['false','Desligado']].map(([v, name]) => `<option value="${v}" ${String(settings.reduceMotion) === v ? 'selected' : ''}>${name}</option>`).join('')}</select></div>
           <div class="field"><label class="check"><input type="checkbox" id="st-bg-motion" ${settings.keepAnimatingInBackground ? 'checked' : ''}> Continuar animando com o Resenha em segundo plano</label></div>
         </div>
@@ -4142,7 +3996,7 @@ async function openSettings(tab = 'voz') {
       </div>
       ${overlayClient?.supported ? `<div class="tp hidden" data-p="desempenho"><div class="settings-grid">
         <div class="field"><label class="check"><input type="checkbox" id="st-game-mode" aria-describedby="st-game-note" ${settings.gameModeEnabled !== false ? 'checked' : ''}> Modo jogo automático</label>
-          <p class="muted small" id="st-game-note">Ligado por padrão. Quando um jogo está em primeiro plano, o Resenha pausa os efeitos visuais e dá prioridade ao jogo; voz, live e DJ continuam. No nosso teste com Path of Exile 2, o jogo rodou com o mesmo FPS de quando estava sozinho.</p>
+          <p class="muted small" id="st-game-note">Ligado por padrão. Quando um jogo está em primeiro plano, o Resenha pausa os efeitos visuais e dá prioridade ao jogo; voz e live continuam. No nosso teste com Path of Exile 2, o jogo rodou com o mesmo FPS de quando estava sozinho.</p>
           <p class="muted small" id="st-game-status" role="status" ${gameMode.active ? '' : 'hidden'}>Modo jogo ativo</p></div>
       </div></div>` : ''}
       ${overlayClient ? overlayClient.panelHTML() : ''}
@@ -4222,7 +4076,6 @@ async function openSettings(tab = 'voz') {
     $$('[data-app-icon]', el).forEach((x) => x.classList.toggle('sel', x === b));
     if (native?.setAppIcon) { const r = await native.setAppIcon(settings.appIcon, await PIPOCA.rasterize(settings.appIcon)); toast(r?.ok ? 'Ícone trocado. A barra de tarefas pode levar alguns segundos para atualizar.' : 'Não consegui trocar o ícone da janela.', r?.ok ? 'ok' : '', 3500); }
   });
-  if ($('#st-music', el)) $('#st-music', el).onchange = (e) => music?.setEnabled(e.target.checked);
   const quitOption = $('#st-quit-on-close', el);
   if (quitOption && native?.quitOnClose) {
     native.quitOnClose().then(value => { quitOption.checked = value; quitOption.disabled = false; }).catch(() => {});
@@ -4388,7 +4241,7 @@ if (native) native.onShortcut((a) => {
 const roomKey = () => normCode(S.code) || S.addr?.text || '';
 const roomMuted = () => !!settings.mutedRooms?.[roomKey()];
 function toggleRoomMute() { const k = roomKey(); if (!k) return; settings.mutedRooms = { ...(settings.mutedRooms || {}) }; if (settings.mutedRooms[k]) delete settings.mutedRooms[k]; else settings.mutedRooms[k] = true; saveSettings(); toast(roomMuted() ? 'Sala silenciada: sem sons e avisos de mensagens.' : 'Sons e avisos da sala de volta.', 'ok', 2600); }
-const roomPeople = () => [...S.users.values()].filter((u) => u.id !== DJ_ID);
+const roomPeople = () => [...S.users.values()];
 // Pessoas na sala: todos podem ver; o anfitrião também passa o posto daqui.
 function openMembers(transfer = false) {
   const people = roomPeople().sort((a, b) => (!!b.isHost - !!a.isHost) || (!!b.voiceChannel - !!a.voiceChannel) || String(a.name).localeCompare(String(b.name)));
@@ -4688,7 +4541,7 @@ function bind() {
   $$('.ico-vol').forEach((e) => (e.outerHTML = icon('volume', 20)));
   $('#btn-invite').onclick = (e) => { e.stopPropagation(); openInvite(); };
   $('#room-header').onclick = roomMenu;
-  // Cada ação mora num lugar só (HIG): microfone, áudio, tela, DJ e sair ficam no dock da call.
+  // Cada ação mora num lugar só (HIG): microfone, áudio, tela e sair ficam no dock da call.
   $('#cc-mute').onclick = () => setMuted(!(V.muted || V.deafened));
   $('#cc-deafen').onclick = () => setDeafened(!V.deafened);
   $('#cc-mute').oncontextmenu = (e) => deviceMenu(e, 'audioinput');
@@ -4700,7 +4553,6 @@ function bind() {
   $('#cc-share').onclick = toggleShare;
   $('#cc-voice-help').innerHTML = icon('info', 22);
   $('#cc-voice-help').onclick = openVoiceHelp;
-  $('#btn-dj').onclick = openDJPanel;
   $('#side-home').onclick = () => goHome();
   // Canais
   $('#text-channels').onclick = (e) => {
@@ -4710,7 +4562,7 @@ function bind() {
   $('#voice-channels').onclick = (e) => {
     const watch = e.target.closest('[data-live-watch]'); if (watch) return watchChannelLive(watch.dataset.liveWatch);
     const ed = e.target.closest('[data-edit]'); if (ed) { e.stopPropagation(); return channelMenu(e, ed.dataset.edit); }
-    const u = e.target.closest('[data-uid]'); if (u) { if (u.dataset.uid === DJ_ID) return openDJPanel(); return userMenu(e, u.dataset.uid); }
+    const u = e.target.closest('[data-uid]'); if (u) { return userMenu(e, u.dataset.uid); }
     const ch = e.target.closest('[data-vch]'); if (ch) joinVoice(ch.dataset.vch);
   };
   const chCtx = (e) => {
@@ -4731,7 +4583,7 @@ function watchDevices() {
   navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (V.joined && settings.inputDevice === 'default') openMic().catch(() => {}); });
 }
 
-window.__resenha = { icon, openModal, toggleLiveFullscreen, showUpdateState, openSettings, WEB_VOICE, ensureAudio, openMic, volumeGain, saveSettings, userMenu, toast, connect, parseAddr, setWatching, openDM, toggleFriend, getPeer, onSignal, renderCall, failover, successionOrder, applyLayout, resetLayout, joinByCode, S, V, settings, joinVoice, leaveVoice, setMuted, setDeafened, sendMessage, hostRoom, joinRoom, toggleShare, startShareWithStream, applyUserVolume, applyVoiceFx, applyNoiseMode, selectTextChannel, openDJPanel, summonDJ, startEdit, msgAction, deviceMenu, wsSend, openSettings, openLiveAudioTest, runLiveAudioTest };
+window.__resenha = { icon, openModal, toggleLiveFullscreen, showUpdateState, openSettings, WEB_VOICE, ensureAudio, openMic, volumeGain, saveSettings, userMenu, toast, connect, parseAddr, setWatching, openDM, toggleFriend, getPeer, onSignal, renderCall, failover, successionOrder, applyLayout, resetLayout, joinByCode, S, V, settings, joinVoice, leaveVoice, setMuted, setDeafened, sendMessage, hostRoom, joinRoom, toggleShare, startShareWithStream, applyUserVolume, applyVoiceFx, applyNoiseMode, selectTextChannel, startEdit, msgAction, deviceMenu, wsSend, openSettings, openLiveAudioTest, runLiveAudioTest };
 // 2.6: seis temas. Quem usava um tema antigo vai para o mais parecido; no Resenha, a paleta também vem dele.
 { const now = window.savedTheme(settings.theme, settings.themeColor);
   if (now.theme !== settings.theme || now.color !== settings.themeColor) { settings.theme = now.theme; settings.themeColor = now.color; saveSettings(); } }
@@ -4800,7 +4652,7 @@ native?.captureInfo?.().then((info) => { if (info?.compatibility) document.docum
 bind();
 roomUI = createRoomUI({icon,openDM,contacts:dmContacts,avatar:avatarHTML,time:fmtTime,responsive:!WEB_VIEWER,onPanel:(view)=>{if(view==='chat')markVisibleChatRead();},onClose:()=>$('#main').removeAttribute('data-shared-chat'),onDMVisible:()=>{if(dmPeer){dmUnread.delete(dmPeer);renderFriends();}},onResize:layoutGrid,liveVolume:u=>settings.streamVolumes[u.name]??100,setLiveVolume:(u,value)=>{settings.streamVolumes[u.name]=value;applyUserVolume(u.id);saveSettings();}});
 // Volumes em pílula (item 8): mantém --p (preenchimento) em dia e deixa a rodinha do mouse ajustar.
-const PILL = '#call .live-volume input[type=range], #ctx-menu .ctx-row input[type=range], .dj-vol input[type=range]';
+const PILL = '#call .live-volume input[type=range], #ctx-menu .ctx-row input[type=range]';
 const pillFill = (el) => el.style.setProperty('--p', ((el.value - el.min) / ((el.max - el.min) || 1) * 100) + '%');
 document.addEventListener('input', (e) => { if (e.target.matches?.(PILL)) pillFill(e.target); }, true);
 // Só olha onde esses controles nascem (menu do usuário e janelas soltas), não a tela inteira: o vigia anterior travava a animação.
@@ -4808,13 +4660,11 @@ const pillInit = () => document.querySelectorAll(PILL).forEach((el) => { if (!el
 const pillWatch = new MutationObserver(pillInit); pillWatch.observe(document.body, { childList: true }); if ($('#ctx-menu')) pillWatch.observe($('#ctx-menu'), { childList: true, subtree: true });
 document.addEventListener('pointerover', (e) => { if (e.target.matches?.(PILL) && !e.target.dataset.pill) pillInit(); }, true);
 document.addEventListener('wheel', (e) => {
-  const el = e.target.closest?.('.live-volume, #ctx-menu .ctx-row, .dj-vol')?.querySelector('input[type=range]'); if (!el) return;
+  const el = e.target.closest?.('.live-volume, #ctx-menu .ctx-row')?.querySelector('input[type=range]'); if (!el) return;
   e.preventDefault(); const step = (el.max - el.min) / 20; el.value = Math.max(+el.min, Math.min(+el.max, +el.value - Math.sign(e.deltaY) * step));
   el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
 }, { passive: false });
-const music = createMusic({ settings, saveSettings, icon, toast, roomUI, native, esc,
-  room: { users: () => [...S.users.values()].filter((u) => u.id !== DJ_ID), me: () => S.myId, now: serverNow, send: (to, data) => sig(to, { listen: data }) } }); window.__resenha.music = music;
-overlayClient = createOverlayClient({ native, settings, saveSettings, S, V, DJ_ID, isSpeaking, setMuted, setDeafened, applyUserVolume, renderAll, music, initials, openModal, openSettings, icon, esc, $, $$, toast, applyGameMode }); // ilha por cima do jogo (opcional)
+overlayClient = createOverlayClient({ native, settings, saveSettings, S, V, isSpeaking, setMuted, setDeafened, applyUserVolume, renderAll, initials, openModal, openSettings, icon, esc, $, $$, toast, applyGameMode }); // ilha por cima do jogo (opcional)
 // Wide windows show the conversation next to the call; narrower ones open it on demand.
 if (innerWidth >= 1180) roomUI.open('chat');
 initHome();

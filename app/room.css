@@ -161,7 +161,6 @@ html.light #call #call-controls .cc-btn.off { color: #b91c1c; }
 #chat .msg .text { margin-top: 2px; padding: 0; border: 0; border-radius: 0; background: none; font-size: 14px; line-height: 1.5; color: var(--text); }
 #chat .msg:not(.head) .text { margin-top: 0; }
 #chat .msg:hover { background: var(--msg-hover); }
-#chat .msg.bot .text { padding: 10px 12px; border-radius: 12px; background: var(--bg-panel); }
 #chat #composer { margin: 8px 16px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg-panel); }
 #chat #composer:focus-within { border-color: var(--link); box-shadow: 0 0 0 3px var(--accent-soft); }
 #chat .composer-row { padding: 6px 6px 6px 8px; align-items: flex-end; gap: 6px; }

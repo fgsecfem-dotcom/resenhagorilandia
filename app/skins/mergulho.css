@@ -110,29 +110,13 @@ html:not(.bg-paused) .mg:not(.is-reduced) .mg-water { animation: mg-water-drift 
 .mg-telemetry small { font: 700 11px/1.1 Barlow, sans-serif; color: var(--mg-dim); letter-spacing: .13em; }
 .mg-bar.is-speaking .mg-telemetry small { color: var(--mg-muted); }
 .mg-ping b { min-height: 15px; font: italic 800 16px/1 var(--mg-display); }
-.mg-meter, .mg-eq { display: flex; align-items: end; gap: 2px; height: 15px; }
-.mg-meter i, .mg-eq i { display: block; width: 4px; height: 100%; background: currentColor; opacity: .28; transform-origin: bottom; transform: skewX(-12deg) scaleY(.25); transition: transform 140ms var(--mg-ease), opacity 140ms var(--mg-ease); }
+.mg-meter { display: flex; align-items: end; gap: 2px; height: 15px; }
+.mg-meter i { display: block; width: 4px; height: 100%; background: currentColor; opacity: .28; transform-origin: bottom; transform: skewX(-12deg) scaleY(.25); transition: transform 140ms var(--mg-ease), opacity 140ms var(--mg-ease); }
 .mg-meter i:nth-child(2) { height: 77%; } .mg-meter i:nth-child(3) { height: 100%; } .mg-meter i:nth-child(4) { height: 61%; }
 .mg-bar.is-speaking .mg-meter i { transform: skewX(-12deg) scaleY(1); opacity: 1; }
 .mg-bar.is-muted .mg-meter { opacity: .45; }
 .mg-empty { padding: 12px 14px; background: var(--mg-ink); color: var(--mg-paper); }
 .mg-empty-people { width: fit-content; max-width: 100%; margin-left: var(--mg-gutter) !important; }
-.mg button.mg-dj {
-  display: grid; grid-template-columns: clamp(74px, 11vw, 150px) minmax(0, 1fr) auto auto; align-items: center; gap: 12px;
-  width: 94%; height: clamp(47px, 7.5vh, 72px); padding: 0 24px 0 0; text-align: left; color: var(--mg-paper); background: var(--mg-ink); clip-path: var(--mg-cut);
-}
-.mg button.mg-dj:hover { background: #202127; }
-.mg-dj-cover { display: flex; justify-content: center; align-items: center; gap: 8px; align-self: stretch; clip-path: var(--mg-cut); color: var(--mg-ink); background: #ffe45e; }
-.mg-dj-cover b { padding: 0 .16em .08em .09em; color: #ffe45e; background: var(--mg-ink); font: italic 900 30px/.87 var(--mg-display); }
-.mg-dj-title { display: grid; min-width: 0; }
-.mg-dj-title small { color: #ffe45e; font: 700 11px/1.2 Barlow, sans-serif; letter-spacing: .13em; }
-.mg-dj-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: italic 800 clamp(19px, 2.2vw, 28px)/1 var(--mg-display); }
-.mg-eq { color: #ffe45e; }
-.mg-dj.is-playing .mg-eq i { opacity: 1; animation: mg-equalize 880ms var(--mg-ease) infinite alternate; }
-.mg-dj.is-playing .mg-eq i:nth-child(2) { animation-delay: -400ms; }
-.mg-dj.is-playing .mg-eq i:nth-child(3) { animation-delay: -240ms; }
-.mg-dj.is-playing .mg-eq i:nth-child(4) { animation-delay: -690ms; }
-@keyframes mg-equalize { from { transform: skewX(-12deg) scaleY(.25); } to { transform: skewX(-12deg) scaleY(.96); } }
 
 /* A área da live mede o espaço livre. A moldura nunca define outra proporção para o vídeo. */
 .mg-stage { min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
@@ -334,10 +318,6 @@ html:not(.bg-paused) .mg:not(.is-reduced) .mg-water { animation: mg-water-drift 
   .mg-live-invite { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .mg button.mg-watch { grid-column: auto; }
   .mg-live-emblem { display: none; }
-  .mg-dj-title small { letter-spacing: .04em; }
-  .mg-eq { display: none; }
-  .mg button.mg-dj { grid-template-columns: 53px minmax(0, 1fr) auto; gap: 5px; padding-right: 12px; }
-  .mg-dj-cover svg { display: none; }
   .mg-menu-grid { margin-left: 34px; }
   .mg-menu-wing > span { font-size: 56px; }
   .mg-casc a { --mg-indent: 0px !important; padding-inline: 7px 10px; }

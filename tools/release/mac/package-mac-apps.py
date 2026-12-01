@@ -34,7 +34,6 @@ O Resenha se atualiza sozinho no Mac quando está na pasta Aplicativos: ele baix
 
 ## O que vem nesta versão
 Veja as novidades na página da release no GitHub.
-O Spotify dentro do Resenha, por enquanto, só funciona no Windows.
 
 Preparado no Windows com assinatura ad hoc gratuita, sem notarização da Apple. Não foi aberto num Mac antes da publicação: a primeira abertura, a captura de tela e o som precisam ser confirmados por quem usar.
 '''

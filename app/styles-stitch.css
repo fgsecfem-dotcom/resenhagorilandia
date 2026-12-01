@@ -49,7 +49,6 @@ button { transition: background-color 140ms var(--ease-out), border-color 140ms 
 .pane-heading small { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .pane-heading > span { font-size: 20px; font-weight: 650; letter-spacing: -.035em; color: var(--text-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #call-count { font-size: 11px; padding: 5px 8px; border-radius: 20px; background: var(--bg-input); white-space: nowrap; }
-.dj-btn { border-radius: 20px; background: var(--active); color: var(--link); padding: 8px 10px; font-size: 11px; border: 1px solid var(--line); }
 #call-stage { padding: 16px; gap: 12px; }
 .tile { border-radius: 18px; background: var(--bg-panel); border: 1px solid var(--line); box-shadow: none; }
 .tile .avatar { width: 72px; height: 72px; font-size: 26px; box-shadow: 0 0 0 1px var(--line); }
@@ -130,8 +129,6 @@ button { transition: background-color 140ms var(--ease-out), border-color 140ms 
 .capture-help { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; padding: 14px; background: var(--bg-panel); border-radius: 16px; }
 .capture-help > span { font-size: 12px; color: var(--muted); flex-basis: 100%; }
 .perf-summary { padding: 18px; background: var(--bg-panel); border-radius: 16px; margin: 14px 0; line-height: 1.6; }
-.dj-disc { animation: none; background: var(--active); color: var(--link); }
-.dj-bar div { background: var(--blurple); }
 .tile-tools .live-call-control, .tile-tools .live-exit-label { display: none; }
 .tile.is-screen:fullscreen { width: 100vw !important; height: 100vh !important; max-width: none; max-height: none; border-radius: 0; background: #000; border: 0; }
 .tile.is-screen:fullscreen .tile-body { position: absolute; inset: 0; padding-bottom: 0; }

@@ -209,7 +209,7 @@
         pot(S, 7.1, 0.35, 0.5, 0.4, '#e9e3d5', 1.0); plant(S, 7.18, 0.43, 1.52, 0.2, 3);
         S.box(2.15, 0.15, 0, 0.75, 0.7, 2.5, '#22203f', { fx: (b) => onY(b.y + b.d, b.x, 2.5, `<circle cx="0.37" cy="0.6" r="0.24" fill="#14122b"/><circle cx="0.37" cy="0.6" r="0.09" fill="#3a3766"/><circle cx="0.37" cy="1.55" r="0.3" fill="#14122b"/><circle cx="0.37" cy="1.55" r="0.12" fill="#3a3766"/>`) });
         tv(S, 3.0, 8.3, 2.55);
-        // discos na parede (o do DJ tocando agora em destaque)
+        // discos na parede
         S.box(1.0, 0, 4.25, 1.95, 0.45, 0.1, '#7a4b3a');
         [['#f2c14e', 1.05], ['#8f7ae5', 1.7], ['#e85d75', 2.35]].forEach(([c, xx], i) => S.box(xx - 0.05, 0.05 + i * 0.001, 4.35, 0.6, 0.08, 0.6, c, { fx: (b) => onY(b.y + b.d, b.x, 4.95, `<circle cx="0.3" cy="0.3" r="0.18" fill="#111" opacity=".55"/><circle cx="0.3" cy="0.3" r="0.04" fill="${c}"/>`) }));
         // canto gamer de quem transmite
@@ -704,7 +704,7 @@
     }
     function listen() {
       const ids = tokens();
-      const talking = ids.find((token) => token.classList.contains('ap-is-speaking') && !token.classList.contains('ap-is-bot'));
+      const talking = ids.find((token) => token.classList.contains('ap-is-speaking'));
       if (!talking) { speaker = ''; return; }
       if (speaker === talking.dataset.uid || dog.time - heardAt < 5100) return;
       const seat = Number(talking.dataset.seat);
@@ -821,7 +821,7 @@
   }
   function patchToken(t, p, compact) {
     const c = color(p.color, '#7266bd'), a = image(p.avatar), name = p.name || 'Sem nome';
-    const attrs = [name, c, a, !!p.me, !!p.muted, !!p.deafened, !!p.sharing, !!p.bot, !!p.host, compact, p.quality?.label];
+    const attrs = [name, c, a, !!p.me, !!p.muted, !!p.deafened, !!p.sharing, !!p.host, compact, p.quality?.label];
     if (!sameFields(t.attrs, attrs)) {
       t.attrs = attrs;
       setAttr(t.background, 'fill', c); setAttr(t.initial, 'fill', ink(c)); setText(t.initial, initial(name));
@@ -830,7 +830,7 @@
       setText(t.label, label);
       const w = Math.max(30, 16 + Array.from(label).reduce((total, l) => total + (/[MW@#]/.test(l) ? 9 : /[il.! ]/.test(l) ? 3.4 : 6.7), 0));
       setAttr(t.pill, 'width', w); setAttr(t.pill, 'x', -w / 2);
-      const status = [p.me && 'você', p.bot && 'DJ', p.host && 'anfitrião', p.deafened ? 'sem áudio' : p.muted && 'microfone desligado', p.sharing && 'ao vivo'].filter(Boolean);
+      const status = [p.me && 'você', p.host && 'anfitrião', p.deafened ? 'sem áudio' : p.muted && 'microfone desligado', p.sharing && 'ao vivo'].filter(Boolean);
       const full = status.length ? `${name} · ${status.join(' · ')}` : name;
       const info = p.quality ? `${full} · ${p.quality.label}` : full;
       setText(t.title, info); setAttr(t.g, 'aria-label', `Opções de ${info}`);
@@ -838,7 +838,6 @@
       t.g.classList.toggle('ap-is-muted', !!p.muted || !!p.deafened);
       t.g.classList.toggle('ap-is-deaf', !!p.deafened);
       t.g.classList.toggle('ap-is-streaming', !!p.sharing);
-      t.g.classList.toggle('ap-is-bot', !!p.bot);
     }
     if (t.speaking !== !!p.speaking) { t.speaking = !!p.speaking; t.g.classList.toggle('ap-is-speaking', t.speaking); }
   }
@@ -892,7 +891,7 @@
           <div class="ap-tray">
             <button type="button" class="ap-join ap-button" data-ap-join>${I('volume', 19)}<span></span></button>
             <div class="ap-dock" aria-label="Controles da call" hidden>
-              ${button('mute', 'Desligar microfone', 'mic', 'ap-hex-button')}${button('deafen', 'Desligar áudio', 'headphones', 'ap-hex-button')}${button('share', 'Transmitir tela', 'screen', 'ap-hex-button ap-share')}${button('dj', 'Abrir DJ', 'music', 'ap-hex-button')}${button('voice-help', 'Não estão me ouvindo?', 'info', 'ap-hex-button')}${button('leave', 'Sair da call', 'phoneOff', 'ap-hex-button ap-leave')}
+              ${button('mute', 'Desligar microfone', 'mic', 'ap-hex-button')}${button('deafen', 'Desligar áudio', 'headphones', 'ap-hex-button')}${button('share', 'Transmitir tela', 'screen', 'ap-hex-button ap-share')}${button('voice-help', 'Não estão me ouvindo?', 'info', 'ap-hex-button')}${button('leave', 'Sair da call', 'phoneOff', 'ap-hex-button ap-leave')}
             </div>
           </div>
         </section>
@@ -909,7 +908,7 @@
       'room-button', 'room-mark', 'room-label', 'rooms', 'walls', 'lobby', 'lobby-people', 'profile-face', 'profile-copy', 'heading', 'heading-copy',
       'roomstage', 'scene-holder', 'livestage', 'screen', 'picture', 'connect', 'tv-cat', 'watch', 'audience', 'live-info', 'tray', 'join', 'dock', 'chat', 'messages', 'composer',
     ].map(k => [k, $(`.ap-${k}`)]));
-    const btn = Object.fromEntries(['chat', 'mute', 'deafen', 'share', 'dj', 'full', 'close-live'].map(k => [k, $(`[data-ap-${k}]`)]));
+    const btn = Object.fromEntries(['chat', 'mute', 'deafen', 'share', 'full', 'close-live'].map(k => [k, $(`[data-ap-${k}]`)]));
     const video = $('video'), input = $('.ap-composer input');
     video.muted = true;
     let model, currentRoom, currentLive, selectedLive = '', chatOpen = false, art, scene, pets, tokenLayer, audienceSVG, tvTarget;
@@ -949,7 +948,6 @@
         case 'mute': actions.toggleMute(); break;
         case 'deafen': actions.toggleDeafen(); break;
         case 'share': actions.toggleShare(); break;
-        case 'dj': actions.openDJ(); break;
         case 'chat': changeChat(!chatOpen, true); break;
         case 'close-chat': changeChat(false, true); break;
         case 'text': changeChat(true); actions.selectText(el.dataset.apText); break;
@@ -976,7 +974,7 @@
         case 'full': if (video.videoWidth) actions.fullscreen(video); break;
       }
     }
-    const controls = '[data-room-menu],[data-uid],[data-ap-home],[data-ap-profile],[data-ap-settings],[data-ap-invite],[data-ap-voice],[data-ap-join],[data-ap-leave],[data-ap-voice-help],[data-ap-mute],[data-ap-deafen],[data-ap-share],[data-ap-dj],[data-ap-chat],[data-ap-close-chat],[data-ap-text],[data-ap-watch],[data-ap-close-live],[data-ap-full]';
+    const controls = '[data-room-menu],[data-uid],[data-ap-home],[data-ap-profile],[data-ap-settings],[data-ap-invite],[data-ap-voice],[data-ap-join],[data-ap-leave],[data-ap-voice-help],[data-ap-mute],[data-ap-deafen],[data-ap-share],[data-ap-chat],[data-ap-close-chat],[data-ap-text],[data-ap-watch],[data-ap-close-live],[data-ap-full]';
     function click(ev) {
       const el = ev.target.closest(controls);
       if (!el || el.disabled) return;
@@ -1294,7 +1292,7 @@
       if (!model || !chatOpen) return;
       const { channel, messages } = model.chat;
       const recent = messages.slice(-9);
-      const next = JSON.stringify([channel?.id, recent.map(m => [m.id, m.name, m.text, m.me, m.bot, m.system, m.files])]);
+      const next = JSON.stringify([channel?.id, recent.map(m => [m.id, m.name, m.text, m.me, m.system, m.files])]);
       setText(ui.chat.querySelector('h2'), channel ? `#${channel.name}` : 'Sem canal de texto');
       input.disabled = !channel; ui.composer.lastElementChild.disabled = !channel;
       if (next !== chatKey) {
@@ -1305,7 +1303,7 @@
         const nodes = recent.map(m => {
           const el = document.createElement('article'); el.className = `ap-message${m.system ? ' ap-system' : m.me ? ' ap-mine' : ''}`;
           el.innerHTML = '<strong></strong><div class="ap-message-text"></div>';
-          setText(el.firstElementChild, m.system ? 'Sala' : m.me ? 'Você' : m.name || (m.bot ? 'DJ' : 'Alguém'));
+          setText(el.firstElementChild, m.system ? 'Sala' : m.me ? 'Você' : m.name || 'Alguém');
            if (!m.system) el.firstElementChild.style.color = window.readableColor?.(m.nameColor || m.color, ['#282053', '#352867']) || '';
           setText(el.lastElementChild, [m.text, m.files ? `📎 ${m.files} ${m.files === 1 ? 'anexo' : 'anexos'}` : ''].filter(Boolean).join('\n'));
           return el;
@@ -1354,7 +1352,6 @@
         toggleButton(btn.deafen, !!call.deafened, call.deafened ? 'Ligar áudio' : 'Desligar áudio', call.deafened ? 'headphonesOff' : 'headphones');
         toggleButton(btn.share, !!call.sharing, call.sharing ? 'Parar transmissão' : 'Transmitir tela', call.sharing ? 'screenOff' : 'screen');
         if (btn.share.disabled !== !call.canShare) btn.share.disabled = !call.canShare;
-        setAttr(btn.dj, 'aria-pressed', !!call.dj); if (btn.dj.disabled !== !call.djAvailable) btn.dj.disabled = !call.djAvailable;
         updateScene(kind, people);
         updateRail(); updateLive();
         const liveRoom = !call.joined && currentLive && voice.find(ch => ch.users.some(u => u.id === currentLive.uid));

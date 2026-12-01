@@ -11,13 +11,7 @@ async function until(fn, label) {
 }
 (async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'resenha-features-'));
-  let pendingResolve;
-  const dj = {
-    ensure: async () => {}, forget: () => {},
-    resolve: async (input) => [{ id: input, title: input, duration: 600, source: 'teste' }],
-    fetchAudio: async (item) => { if (item.id === 'missing') throw new Error('indisponível'); if (item.id === 'slow') await new Promise(r => { pendingResolve = r; }); },
-  };
-  const server = createServer({ port: 17892, dataDir, dj, log: () => {} });
+  const server = createServer({ port: 17892, dataDir, log: () => {} });
   const peers = [];
   try {
     await server.listen();
@@ -42,36 +36,22 @@ async function until(fn, label) {
     const signal = await until(() => b.messages.find(m => m.t === 'signal'), 'subscription signal');
     assert.equal(signal.data.watch, true);
     for (const ws of [a, b]) ws.sendJSON({ t: 'state', voiceChannel: 'lobby' });
-    a.sendJSON({ t: 'dj-summon', textChannel: 'geral' });
-    await until(() => a.messages.find(m => m.t === 'dj' && m.dj.active), 'summon');
-    const latestDJ = () => a.messages.filter(m => m.t === 'dj').at(-1)?.dj;
-    a.sendJSON({ t: 'dj-add', input: 'first' });
-    await until(() => latestDJ()?.current?.id === 'first', 'first song');
-    a.sendJSON({ t: 'dj-add', input: 'second' });
-    await until(() => latestDJ()?.queue.some(it => it.id === 'second'), 'queue');
-    b.sendJSON({ t: 'dj-skip', requestId: 'skip-1' });
-    await until(() => latestDJ()?.current?.id === 'second', 'skip without vote');
-    assert.equal((await until(()=>b.messages.find(m=>m.requestId==='skip-1'),'skip acknowledgement')).ok,true);
-    c.sendJSON({t:'dj-kick',requestId:'wrong-channel'});
-    assert.equal((await until(()=>c.messages.find(m=>m.requestId==='wrong-channel'),'wrong channel error')).ok,false);
-    a.sendJSON({ t: 'dj-add', input: 'remove-me' });
-    await until(() => latestDJ()?.queue.some(it => it.id === 'remove-me'), 'queue remove');
-    b.sendJSON({ t: 'dj-remove', id: 'remove-me' });
-    await until(() => !latestDJ()?.queue.some(it => it.id === 'remove-me'), 'remove by friend');
-    a.sendJSON({ t: 'dj-add', input: 'missing' });
-    await until(() => latestDJ()?.queue.some(it => it.id === 'missing'), 'missing queued');
-    b.sendJSON({ t: 'dj-skip' });
-    await until(() => latestDJ()?.failed.some(it => it.id === 'missing'), 'failed retained');
-    b.sendJSON({ t: 'dj-retry', id: 'missing' });
-    await until(() => latestDJ()?.failed.some(it => it.id === 'missing') && !latestDJ().loading, 'retry result');
-    a.sendJSON({ t: 'dj-add', input: 'slow' });
-    await until(() => pendingResolve, 'slow download');
-    b.sendJSON({ t: 'dj-kick' });
-    await until(() => latestDJ()?.active === false, 'kick without vote');
-    a.sendJSON({ t: 'dj-summon', textChannel: 'geral' });
-    await until(() => latestDJ()?.active === true, 'summon again');
-    pendingResolve(); await sleep(60);
-    assert.equal(latestDJ().current, null, 'old download must not restart playback');
+    // Resenha 2.5 ainda manda comandos do DJ: o servidor responde sem mudar nada e sem cair.
+    assert.ok(!a.welcome.features.includes('dj-ack'), 'a 3.0 não anuncia mais o DJ');
+    assert.ok(!('dj' in a.welcome) && !('djAvailable' in a.welcome), 'o welcome não carrega estado de DJ');
+    assert.ok(!a.welcome.users.some(u => u.bot || u.id === 'dj-resenha'));
+    const before = a.messages.length;
+    a.sendJSON({ t: 'dj-summon', textChannel: 'geral', requestId: 'legacy-summon' });
+    const refused = await until(() => a.messages.find(m => m.requestId === 'legacy-summon'), 'legacy DJ command answered');
+    assert.equal(refused.t, 'command-result'); assert.equal(refused.ok, false);
+    for (const t of ['dj-add', 'dj-skip', 'dj-kick', 'dj-remove', 'dj-retry', 'dj-pause', 'dj-vote-skip', 'dj-vote-kick', 'dj-ended']) a.sendJSON({ t, input: 'x', id: 'x' });
+    a.sendJSON({ t: 'dj-add', input: 'sem-requestid' });
+    await until(() => a.messages.slice(before).find(m => m.t === 'error' && /DJ/.test(m.msg)), 'legacy DJ without requestId answered');
+    await sleep(100);
+    assert.ok(!a.messages.some(m => m.t === 'dj' || m.t === 'dj-busy'), 'nenhuma mensagem de DJ sai do servidor');
+    assert.ok(![a, b, c].some(ws => ws.messages.some(m => m.t === 'user-join' && m.user.id === 'dj-resenha')), 'o bot DJ nunca aparece');
+    a.sendJSON({ t: 'chat', text: 'ainda funciona', channelId: 'geral' });
+    await until(() => b.messages.find(m => m.t === 'chat' && m.msg.text === 'ainda funciona'), 'chat continua depois dos comandos de DJ');
     const html = await (await fetch('http://127.0.0.1:17892/')).text();
     assert.match(html, /<base href="\/app\/">/);
     assert.match(html, /styles-stitch.css/);
@@ -79,7 +59,7 @@ async function until(fn, label) {
     assert.equal(clientAsset.status, 200);
     assert.equal(clientAsset.headers.get('cache-control'), 'no-cache', 'refresh web client after a host update');
     assert.equal((await fetch('http://127.0.0.1:17892/app/vendor/ns/rnnoise.wasm')).headers.get('content-type'), 'application/wasm');
-    console.log('PASS: private routing, subscriptions, direct DJ controls, failed/retry, DJ race, web assets');
+    console.log('PASS: private routing, subscriptions, comandos de DJ da 2.5 ignorados com segurança, web assets');
   } finally {
     try { for (const ws of peers) ws.terminate(); await server.close(); }
     finally { fs.rmSync(dataDir, {recursive:true,force:true,maxRetries:10}); }
