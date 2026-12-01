@@ -381,10 +381,16 @@ function startPresenceWatch() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - lastPresenceCheck > PRESENCE_TTL) refreshPresenceNow(); });
 }
 // Cartão de quem digitou um código válido: nome, capa e quem está lá, antes de clicar em Entrar.
-let joinPreviewToken = 0;
+let joinPreviewToken = 0, previewDebounce;
+function clearJoinPreview() {
+  joinPreviewToken++;
+  clearTimeout(previewDebounce);
+  const box = $('#join-preview');
+  if (box) { box.hidden = true; box.replaceChildren(); }
+}
 async function refreshJoinPreview() {
   const box = $('#join-preview'), field = $('#join-addr');
-  if (!box || !field || !native?.rooms || !previewVisible() || !validPreviewCode(field.value)) return;
+  if (!box || !field || !native?.rooms || pendingCodeJoin || pendingRoomOpen || !previewVisible() || !validPreviewCode(field.value)) return;
   const code = normCode(field.value), token = ++joinPreviewToken;
   const entry = await inspectRoom(code);
   if (token !== joinPreviewToken || normCode(field.value) !== code || !previewVisible()) return;
@@ -401,9 +407,10 @@ async function refreshJoinPreview() {
     + (p && p.total ? presenceStack(p) : '') + (p && p.live > 0 ? '<span class="jp-live">Ao vivo</span>' : '');
 }
 let pendingRoomOpen = null;
-async function openStoredRoom(room) {
+async function openStoredRoom(room, { password: enteredPassword, fromCode = false } = {}) {
   if(!room||!native||!checkName()||pendingRoomOpen?.committing)return;
   if(S.away&&!await awayGuard(room.code))return;
+  pendingCodeJoin?.();
   pendingRoomOpen?.cancel();
   const code=fmtCode(room.code), controller=new AbortController(), signal=controller.signal;
   let timer, resolveStop;
@@ -415,11 +422,11 @@ async function openStoredRoom(room) {
   const wait=promise=>Promise.race([promise,stop]);
   endBoot(); // os botões de status precisam ficar visíveis também na volta automática
   try {
-    let password=$('#join-pass').value || $('#host-pass').value;
+    let password=enteredPassword ?? ($('#join-pass').value || $('#host-pass').value);
     setHomeStatus('Procurando a sala…',{busy:true,actions:[actions[1]]});
     timer=setTimeout(()=>{cancel();setHomeStatus('A sala está demorando para responder.',{note:true,actions});},8000);
     const hit=presenceCache.get(normCode(room.code));
-    const result=hit?.state==='online'&&Date.now()-hit.at<PRESENCE_TTL?{state:'online'}:await wait(native.rooms.claim({code:room.code,id:CID}));
+    const result=!fromCode&&hit?.state==='online'&&Date.now()-hit.at<PRESENCE_TTL?{state:'online'}:await wait(native.rooms.claim({code:room.code,id:CID}));
     if(signal.aborted)return;
     if(result.state==='online'||result.state==='lost'){
       if(result.state==='lost')await wait(new Promise(r=>setTimeout(r,1200)));
@@ -716,11 +723,9 @@ function initHome() {
   // Popover do perfil (quando já existe nome): Esc e clique fora fecham.
   document.addEventListener('keydown', (e) => { const d = $('#home-profile-d'); if (e.key === 'Escape' && d?.open && !d.classList.contains('first-run') && !$('#home').classList.contains('hidden')) { d.open = false; d.querySelector('summary')?.focus(); } });
   document.addEventListener('pointerdown', (e) => { const d = $('#home-profile-d'); if (d?.open && !d.classList.contains('first-run') && !d.contains(e.target)) d.open = false; });
-  let previewDebounce;
   $('#join-addr').addEventListener('input', () => {
-    joinPreviewToken++;
-    const box = $('#join-preview'); box.hidden = true; box.replaceChildren();
-    clearTimeout(previewDebounce);
+    pendingCodeJoin?.();
+    clearJoinPreview();
     if (validPreviewCode($('#join-addr').value)) previewDebounce = setTimeout(refreshJoinPreview, 350);
   });
   startPresenceWatch();
@@ -731,9 +736,7 @@ function initHome() {
   renderRecent();
   if(native?.rooms){
     native.rooms.import(LS.get('roomCodes',{})).then(()=>{renderMyRooms(true);openStartServer();}).catch(e=>{endBoot();throw e;}).catch(e=>toast('Não consegui ler as cópias de salas: '+e.message,'err'));
-    native.hostBackground().then(p=>{$('#host-background').checked=p.keepHostOnline;});
-    $('#host-background').onchange=e=>native.hostBackground(e.target.checked);
-  } else {$('#my-rooms').classList.add('hidden');$('#host-background').closest('label').classList.add('hidden');}
+  } else $('#my-rooms').classList.add('hidden');
 }
 function renderRecent() {
   const list = LS.get('recent', []);
@@ -780,6 +783,7 @@ function checkName() {
 
 async function hostRoom() {
   if (!checkName()||pendingRoomOpen?.committing) return;
+  pendingCodeJoin?.();
   pendingRoomOpen?.cancel();
   const roomName = $('#host-name').value.trim() || `Sala do ${me.name}`;
   const port = Number($('#host-port').value) || 7777;
@@ -802,6 +806,7 @@ async function hostRoom() {
 async function joinRoom(addrText, password) {
   if (!checkName()) return;
   if(pendingRoomOpen?.committing)return;
+  pendingCodeJoin?.();
   pendingRoomOpen?.cancel();
   pendingLaunchJoin = null;
   if (addrText && !looksLikeAddr(addrText)) return joinByCode(addrText, password);
@@ -824,71 +829,110 @@ async function joinRoom(addrText, password) {
   } finally { $('#btn-join').disabled = false; }
 }
 
-async function joinByCode(codeText, password, { signal, onStatus = (text) => setHomeStatus(text, { busy: true }) } = {}) {
-  const code = fmtCode(codeText);
-  if (code.replace('-', '').length !== 8) { $('#home-error').textContent = 'O código tem 8 letras/números, tipo K7P4-QX9M.'; return; }
-  if (!await awayGuard(code)) return;
-  if (globalThis.RESENHA_PWA) return pwaJoin(code, password);
-  if (!window.Tun) { $('#home-error').textContent = 'Entrar por código só funciona no app.'; return; }
-  const button = $('#btn-join');
-  if (button.disabled) return;
-  const cancel = () => { Tun.guestClose(); button.disabled = false; };
-  if (signal?.aborted) return;
-  signal?.addEventListener('abort', cancel, { once: true });
-  button.disabled = true; onStatus('Procurando a sala…');
+async function joinByCode(codeText, password, { signal, onStatus } = {}) {
+  const code = fmtCode(codeText), P = globalThis.RESENHA_PWA, button = $('#btn-join');
+  if (code.replace('-', '').length !== 8) return setHomeStatus('O código tem 8 letras/números, tipo K7P4-QX9M.');
+  if (button.disabled || pendingRoomOpen?.committing || !checkName() || !await awayGuard(code) || button.disabled || signal?.aborted) return;
+  if (!P && !window.Tun) return setHomeStatus('Entrar por código só funciona no app.');
+  if (P && !navigator.onLine) return setHomeStatus('Sem internet. Volte à rede para entrar na sala.');
+
+  const manual = !signal;
+  const controller = manual ? new AbortController() : null;
+  signal ||= controller.signal;
+  const close = () => P ? P.close() : Tun.guestClose();
+  const cancel = () => { controller.abort(); setHomeStatus(''); $('#join-addr')?.focus?.(); };
+  const actions = [{ label: 'Cancelar', fn: cancel }];
+  const abort = () => { close(); button.disabled = false; };
+  if (manual) { pendingCodeJoin = cancel; clearJoinPreview(); }
+  signal.addEventListener('abort', abort, { once: true });
+  button.disabled = true;
+  const status = onStatus || (text => setHomeStatus(text, { busy: true, actions }));
+  status('Procurando a sala…');
+  let waiting = false, waitingVisible = false, backoff = 2000;
   try {
-    const t = await Tun.guestConnect(code, onStatus, { signal });
-    if (signal?.aborted) return;
-    const a = parseAddr(t.addr);
-    const info = await fetch(`http://${a.text}/api/info`, { signal: signal || AbortSignal.timeout(7000) }).then((r) => r.json());
-    if (signal?.aborted) return;
-    if (info.needsPassword && !password) { Tun.guestClose(); $('#home-error').textContent = 'Essa sala tem senha.'; showJoinPass(); $('#btn-join').disabled = false; return; }
-    S.isHost = false; S.hostKey = null; S.viaCode = code; S.code = code; S.joinedAt = Date.now(); S.forceGuest = false;
-    addRecent(code, info.name);
-    connect(a, password, true);
-  } catch (e) {
-    if (signal?.aborted) return;
-    Tun.guestClose();
-    if(e.message==='notfound' && native?.rooms && !signal){
-      const cached=(await native.rooms.list()).find(r=>fmtCode(r.code)===code);
-      if(cached && await confirmModal('A sala não está aberta','Este PC tem uma cópia desta sala. Abrir aqui com o mesmo código?','Abrir sala',false)) {$('#btn-join').disabled=false;return openStoredRoom(cached);}
+    while (!signal.aborted) {
+      let addr, info;
+      try {
+        const options = { signal, quick: manual };
+        const update = text => {
+          if (signal.aborted || (waiting && !text.startsWith('Sala encontrada'))) return;
+          waitingVisible = false;
+          status(text);
+        };
+        if (P) {
+          await P.connect(code, update, options);
+          const response = await P.http({ path: '/api/info', signal });
+          info = JSON.parse(new TextDecoder().decode(response.body));
+          addr = PWA_ADDR;
+        } else {
+          const t = await Tun.guestConnect(code, update, options);
+          addr = parseAddr(t.addr);
+          const timeout = AbortSignal.any([signal, AbortSignal.timeout(7000)]);
+          info = await fetch(`http://${addr.text}/api/info`, { signal: timeout }).then(r => r.json());
+        }
+        signal.throwIfAborted();
+        if (info.app !== 'resenha') throw new Error('Resposta inesperada da sala.');
+      } catch (err) {
+        if (signal.aborted) return;
+        close();
+        if (!manual || (err.message !== 'notfound' && !(waiting && err.message === 'nobroker'))) throw err;
+        if (!waiting && native?.rooms && !P) {
+          const cached = (await native.rooms.list()).find(r => fmtCode(r.code) === code);
+          if (signal.aborted) return;
+          if (cached) {
+            // A mesma eleição do card consulta o anfitrião de novo e valida revisão e senha.
+            release();
+            return openStoredRoom(cached, { password, fromCode: true });
+          }
+        }
+        waiting = true;
+        const note = P ? ' O celular não pode abrir a sala.' : '';
+        if (!waitingVisible) {
+          waitingVisible = true;
+          setHomeStatus(`A sala ${code} está fechada agora. Você entra sozinho assim que alguém do grupo abrir.${note}`, { note: true, actions });
+        }
+        await waitForRoom(backoff, signal);
+        backoff = Math.min(backoff * 2, 20000);
+        continue;
+      }
+      if (info.needsPassword && !password) { close(); setHomeStatus('Essa sala tem senha.'); showJoinPass(); return; }
+      S.isHost = false; S.hostKey = null; S.viaCode = code; S.code = code; S.joinedAt = Date.now(); S.forceGuest = false;
+      if (P) LS.set('pwaLastCode', code); else addRecent(code, info.name);
+      connect(addr, password, true);
+      return;
     }
+  } catch (e) {
+    if (signal.aborted) return;
     const msg = {
       notfound: `Não achei a sala ${code}. Confere o código ou pede pra galera abrir a sala.`,
-      nobroker: 'Sem internet, ou algo está bloqueando o app (antivírus/firewall).',
-      p2p: 'Achei a sala, mas não consegui ligar os dois PCs.\nA rede de um de vocês bloqueia conexão direta (comum em rede de faculdade/empresa ou 4G). Tente trocar quem abre a sala.',
+      nobroker: P ? 'Sem internet, ou a rede está bloqueando a busca da sala.' : 'Sem internet, ou algo está bloqueando o app (antivírus/firewall).',
+      p2p: P ? 'Achei a sala, mas não consegui ligar o celular ao PC de quem hospeda. Tente outra rede.' : 'Achei a sala, mas não consegui ligar os dois PCs. Tente outra rede ou troque quem abre a sala.',
     }[e.message] || 'Erro: ' + e.message;
-    if (signal) throw new Error(msg);
+    if (!manual) throw new Error(msg);
     setHomeStatus(msg);
-  } finally {
-    signal?.removeEventListener('abort', cancel);
-    if (!signal?.aborted) button.disabled = false;
+  } finally { release(); }
+
+  function release() {
+    signal.removeEventListener('abort', abort);
+    if (manual && pendingCodeJoin !== cancel) return;
+    if (manual) pendingCodeJoin = null;
+    if (!signal.aborted) button.disabled = false;
   }
 }
-// PWA (celular/tablet pelo navegador): acha a sala pelo código e conecta por dentro do túnel (pwa/pwa.js).
+let pendingCodeJoin = null;
 const PWA_ADDR = { text: 'túnel', host: 'tunel', port: 0 };
-async function pwaJoin(code, password) {
-  const P = globalThis.RESENHA_PWA;
-  if ($('#btn-join').disabled || !checkName()) return;
-  if (!navigator.onLine) { $('#home-error').textContent = 'Sem internet. Volte à rede para entrar na sala.'; return; }
-  $('#btn-join').disabled = true; $('#home-error').textContent = 'Procurando a sala...';
-  try {
-    await P.connect(code, (s) => ($('#home-error').textContent = s));
-    const info = await P.http({ path: '/api/info' }).then((r) => JSON.parse(new TextDecoder().decode(r.body))); // direto pelo túnel: não depende do service worker
-    if (info.app !== 'resenha') throw new Error('notfound');
-    if (info.needsPassword && !password) { P.close(); $('#home-error').textContent = 'Essa sala tem senha.'; showJoinPass(); $('#btn-join').disabled = false; return; }
-    S.isHost = false; S.hostKey = null; S.viaCode = code; S.code = code; S.joinedAt = Date.now(); S.forceGuest = false;
-    LS.set('pwaLastCode', code);
-    connect(PWA_ADDR, password, true);
-  } catch (e) {
-    P.close();
-    $('#home-error').textContent = {
-      notfound: `Não achei a sala ${code}. O código só funciona enquanto alguém está com a sala aberta no app do PC.`,
-      nobroker: 'Sem internet, ou a rede está bloqueando a busca da sala.',
-      p2p: 'Achei a sala, mas não consegui ligar o celular ao PC de quem hospeda. Tente outra rede (Wi-Fi em vez de 4G, por exemplo).',
-    }[e.message] || 'Erro: ' + e.message;
-  }
-  $('#btn-join').disabled = false;
+
+function waitForRoom(ms, signal) {
+  return new Promise(resolve => {
+    if (signal.aborted) return resolve();
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    }
+  });
 }
 // Conexão caiu no PWA: reconecta pelo túnel; se o anfitrião mudou (4003/4004), procura o código de novo.
 function pwaReconnect(code, password, closeCode, wasIn) {
@@ -1776,7 +1820,10 @@ addEventListener('resenha-reduce-motion', () => syncSkinSoon());
 addEventListener('resenha-theme', () => {
   for (const el of $$('[data-person-color]')) el.style.color = window.readableColor(el.dataset.personColor, el.dataset.personSurface);
 });
-function pushTray() { if (native) native.voiceState({ inVoice: V.joined, muted: micMuted(), deafened: V.deafened }); }
+function pushTray() {
+  if (native) native.voiceState({ inVoice: V.joined, muted: micMuted(), deafened: V.deafened,
+    roomWithPeople: !!S.myId && [...S.users.values()].some(u => u.id !== S.myId && u.id !== DJ_ID) });
+}
 
 function refreshSpeaking() {
   overlayClient?.syncSpeaking();
@@ -3675,7 +3722,7 @@ async function openSettings(tab = 'voz') {
   const fxBtns = Object.entries(FX).map(([k, f]) => `<button class="fx-btn ${settings.voiceFx === k ? 'sel' : ''}" data-fx="${k}">${esc(f.name)}${f.semis ? `<span>${f.semis > 0 ? '+' : ''}${f.semis}</span>` : ''}</button>`).join('');
   if ($('.overlay:not([inert]) > .settings-dialog')) return;
   const tabButton = ([id, name]) => `<button type="button" class="tab" data-t="${id}" id="st-tab-${id}" role="tab" aria-controls="st-panel-${id}" tabindex="-1">${name}</button>`;
-  const tabs = [['voz', 'Voz'], ['filtros', 'Filtros de voz'], ['aparencia', 'Aparência'], ['perfil', 'Perfil'], ...(native ? [['atalhos', 'Atalhos']] : [])];
+  const tabs = [['voz', 'Voz'], ['filtros', 'Filtros de voz'], ['aparencia', 'Aparência'], ['perfil', 'Perfil'], ...(native ? [['atalhos', 'Atalhos'], ['janela', 'Janela']] : [])];
   let cancelAppearance, cancelShortcutRecording;
   const closeSettingsMic = () => { if (!V.joined && V.src) { V.raw.getTracks().forEach((t) => t.stop()); V.src.disconnect(); V.src = null; V.raw = null; } };
   const m = openModal(`<header><h2 id="st-title">Configurações</h2><button class="icon-btn" data-close aria-label="Fechar configurações">${icon('x')}</button></header>
@@ -3751,6 +3798,10 @@ async function openSettings(tab = 'voz') {
         <div class="field" id="st-semis-box"><label>Tom personalizado <span id="st-semis-v">${settings.pitchSemis > 0 ? '+' : ''}${settings.pitchSemis}</span> semitons</label><input type="range" id="st-semis" min="-12" max="12" step="1" value="${settings.pitchSemis}"></div>
         <button class="btn" id="st-monitor">${icon('headphones', 16)} Testar: ouvir minha voz</button>
       </div>
+      ${native ? `<div class="tp" data-p="janela">
+        <label class="check"><input type="checkbox" id="st-quit-on-close" aria-describedby="st-quit-on-close-note" disabled> Sair de verdade ao fechar</label>
+        <p class="muted small" id="st-quit-on-close-note">Por padrão, em uma sala em uso, fechar a janela mantém o Resenha aberto na bandeja. Para sair sem mudar essa opção, use o menu da bandeja.</p>
+      </div>` : ''}
       <div class="tp" data-p="atalhos">
         <p class="muted small">Escolha uma combinação para usar mesmo com o jogo aberto. Esc limpa a tecla.</p>
         <div class="settings-shortcuts">${Object.entries(SHORTCUTS).map(([a, [k, title]]) => `<div class="settings-key-row"><label for="st-key-${a}">${title}</label><button type="button" class="kbd" id="st-key-${a}" data-key="${a}">${esc(settings[k] || 'Nenhum')}</button></div>`).join('')}</div>
@@ -3834,6 +3885,16 @@ async function openSettings(tab = 'voz') {
     if (native?.setAppIcon) { const r = await native.setAppIcon(settings.appIcon, await PIPOCA.rasterize(settings.appIcon)); toast(r?.ok ? 'Ícone trocado. A barra de tarefas pode levar alguns segundos para atualizar.' : 'Não consegui trocar o ícone da janela.', r?.ok ? 'ok' : '', 3500); }
   });
   if ($('#st-music', el)) $('#st-music', el).onchange = (e) => music?.setEnabled(e.target.checked);
+  const quitOption = $('#st-quit-on-close', el);
+  if (quitOption && native?.quitOnClose) {
+    native.quitOnClose().then(value => { quitOption.checked = value; quitOption.disabled = false; }).catch(() => {});
+    quitOption.onchange = async () => {
+      quitOption.disabled = true;
+      try { quitOption.checked = await native.quitOnClose(quitOption.checked); }
+      catch { quitOption.checked = !quitOption.checked; toast('Não consegui salvar a opção de fechar a janela.', 'err'); }
+      finally { quitOption.disabled = false; }
+    };
+  }
   if ($('#st-glass', el)) $('#st-glass', el).onchange = (e) => { settings.translucent = e.target.checked; saveSettings(); applyWindowMaterial(); };
   if ($('#st-perf', el)) $('#st-perf', el).onchange = (e) => { settings.perfTelemetry = e.target.checked; saveSettings(); if (!e.target.checked) perfStop(false); else if (V.joined) perfStart(); };
   $('#st-motion', el).onchange = (e) => { const v = e.target.value; settings.reduceMotion = v === 'auto' ? v : v === 'true'; saveSettings(); applyReduceMotion(); syncSkinSoon(); };

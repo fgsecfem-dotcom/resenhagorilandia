@@ -11,7 +11,7 @@ function fixture({ state, online = false, hold = false, savedRoom = room, expect
     awayGuard: async () => true, native: { rooms: { claim: () => { count.claim++; return hold ? new Promise(r => { resolveClaim = r; }) : Promise.resolve({ state, snapshot: savedRoom }); } },
       startHost: async o => { count.host++; assert.equal(o.code, room.code); assert.equal(o.restore.revision, 7); assert(o.resume); assert.equal(o.password, expectedPassword); return { ok: true, port: 7777, hostKey: 'key' }; } },
     S: {}, CID: 'B', checkName: () => true, $: s => fields[s], fmtCode: c => c, normCode: c => c,
-    pendingRoomOpen: null, AbortController, endBoot() {}, promptModal: async () => { count.prompts++; return { value: 'senha do teste' }; },
+    pendingRoomOpen: null, pendingCodeJoin: null, AbortController, endBoot() {}, promptModal: async () => { count.prompts++; return { value: 'senha do teste' }; },
     presenceCache: new Map(online ? [[room.code, { at: Date.now(), state: 'online' }]] : []), PRESENCE_TTL: 20000,
     setHomeStatus: (text, opts = {}) => { status = { text, ...opts }; },
     joinByCode: async c => { count.join++; assert.equal(c, room.code); }, connect: () => count.connect++, parseAddr: s => s, toast() {},

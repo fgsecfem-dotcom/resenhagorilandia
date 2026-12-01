@@ -14,7 +14,7 @@ contextBridge.exposeInMainWorld('resenhaNative', {
   setAppIcon: (key, pngs) => ipcRenderer.invoke('app:icon', { key, pngs }),
   onWindowMaximized: (fn) => ipcRenderer.on('window:maximized', (e, maximized) => fn(maximized)),
   rooms: {locations:()=>ipcRenderer.invoke('rooms:locations'),list:()=>ipcRenderer.invoke('rooms:list'),save:s=>ipcRenderer.invoke('rooms:save',s),import:codes=>ipcRenderer.invoke('rooms:import',codes),inspect:(code,opts)=>ipcRenderer.invoke('rooms:inspect',code,opts),claim:o=>ipcRenderer.invoke('rooms:claim',o)},
-  hostBackground: value=>ipcRenderer.invoke('window:host-background',value),
+  quitOnClose: value => ipcRenderer.invoke('window:quit-on-close', value),
   startHost: (opts) => ipcRenderer.invoke('host:start', opts),
   stopHost: (code) => ipcRenderer.invoke('host:stop', code),
   cacheFile: (f) => ipcRenderer.invoke('cache:file', f),
@@ -55,7 +55,7 @@ contextBridge.exposeInMainWorld('resenhaNative', {
   launchIntent: () => ipcRenderer.invoke('launch:intent'),
   tun: {
     guestStart: (code) => ipcRenderer.invoke('tun:guest-start', code),
-    guestOffer: (sdp, ms) => ipcRenderer.invoke('tun:guest-offer', sdp, ms),
+    guestOffer: (sdp, ms, quick) => ipcRenderer.invoke('tun:guest-offer', sdp, ms, quick),
     hostAnswer: (a) => ipcRenderer.invoke('tun:host-answer', a),
     stop: () => ipcRenderer.invoke('tun:stop'),
     ready: (v) => ipcRenderer.send('tun:ready', v),
