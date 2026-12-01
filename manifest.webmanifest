@@ -2,6 +2,7 @@
   "name": "Resenha",
   "short_name": "Resenha",
   "description": "Call, live e chat com a galera. Entre pelo código da sala.",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -13,25 +13,62 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Resenha">
 <link rel="apple-touch-icon" href="pwa-icon-180.png">
+<link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="styles-v11.css">
 <link rel="stylesheet" href="styles-v12.css">
 <link rel="stylesheet" href="styles-stitch.css">
-<link rel="stylesheet" href="mobile.css">
 <link rel="stylesheet" href="room-ui.css">
 <link rel="stylesheet" href="home.css">
 <link rel="stylesheet" href="room.css">
 <link rel="stylesheet" href="ui.css">
 <link rel="stylesheet" href="glass.css">
 <link rel="stylesheet" href="themes-pro.css">
-<link rel="stylesheet" href="music.css">
+<link rel="stylesheet" href="nav.css">
+<link rel="stylesheet" href="skins/skins.css">
+<link rel="stylesheet" href="skins/sintonia.css">
+<link rel="stylesheet" href="skins/ape.css">
+<link rel="stylesheet" href="skins/caderno.css">
+<link rel="stylesheet" href="skins/mergulho.css">
+<link rel="stylesheet" href="entrada.css">
 <link rel="stylesheet" href="overlay-ui.css">
+<link rel="stylesheet" href="acesso.css">
+<link rel="stylesheet" href="sala.css">
+<link rel="stylesheet" href="mobile.css">
+<link rel="stylesheet" href="chat-reactions.css">
 <script src="boot.js"></script>
+<meta name="resenha-version" content="3.0.0">
+<link rel="apple-touch-startup-image" href="pwa-splash-375x667-2-portrait.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="pwa-splash-375x667-2-landscape.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="pwa-splash-375x812-3-portrait.png" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="pwa-splash-375x812-3-landscape.png" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="pwa-splash-390x844-3-portrait.png" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="pwa-splash-390x844-3-landscape.png" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="pwa-splash-393x852-3-portrait.png" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="pwa-splash-393x852-3-landscape.png" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="pwa-splash-414x896-2-portrait.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="pwa-splash-414x896-2-landscape.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="pwa-splash-414x896-3-portrait.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="pwa-splash-414x896-3-landscape.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="pwa-splash-428x926-3-portrait.png" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="pwa-splash-428x926-3-landscape.png" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="pwa-splash-430x932-3-portrait.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="pwa-splash-430x932-3-landscape.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="pwa-splash-768x1024-2-portrait.png" media="(device-width: 768px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="pwa-splash-768x1024-2-landscape.png" media="(device-width: 768px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="pwa-splash-810x1080-2-portrait.png" media="(device-width: 810px) and (device-height: 1080px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="pwa-splash-810x1080-2-landscape.png" media="(device-width: 810px) and (device-height: 1080px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="pwa-splash-820x1180-2-portrait.png" media="(device-width: 820px) and (device-height: 1180px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="pwa-splash-820x1180-2-landscape.png" media="(device-width: 820px) and (device-height: 1180px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="pwa-splash-834x1194-2-portrait.png" media="(device-width: 834px) and (device-height: 1194px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="pwa-splash-834x1194-2-landscape.png" media="(device-width: 834px) and (device-height: 1194px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="pwa-splash-1024x1366-2-portrait.png" media="(device-width: 1024px) and (device-height: 1366px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="pwa-splash-1024x1366-2-landscape.png" media="(device-width: 1024px) and (device-height: 1366px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
 </head>
 <body>
-<div id="titlebar"><div id="tb-title">Resenha</div><div id="win-controls"><button data-win="minimize" title="Minimizar" aria-label="Minimizar"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button><button data-win="maximize" title="Maximizar" aria-label="Maximizar"><svg class="wc-max" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" rx="2"/></svg><svg class="wc-restore" viewBox="0 0 12 12"><rect x="2" y="4" width="6" height="6" rx="1.6"/><path d="M4.5 2.2h3.8a1.6 1.6 0 0 1 1.6 1.6v3.8"/></svg></button><button data-win="close" title="Fechar" aria-label="Fechar"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></button></div></div>
+<div id="titlebar"><div id="tb-title">Resenha</div><div id="win-controls"><button tabindex="-1" data-win="minimize" title="Minimizar" aria-label="Minimizar"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button><button tabindex="-1" data-win="maximize" title="Maximizar" aria-label="Maximizar"><svg class="wc-max" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" rx="2"/></svg><svg class="wc-restore" viewBox="0 0 12 12"><rect x="2" y="4" width="6" height="6" rx="1.6"/><path d="M4.5 2.2h3.8a1.6 1.6 0 0 1 1.6 1.6v3.8"/></svg></button><button tabindex="-1" data-win="close" title="Fechar" aria-label="Fechar"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></button></div></div>
 <div id="update-bar" class="hidden"></div>
-<div id="boot" role="status" aria-live="polite"><img src="icon.png" alt=""><h2 id="boot-name">Entrando no seu servidor…</h2><p id="boot-status"></p><span class="boot-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+<div id="boot" role="status" aria-live="polite"><img src="icon.png" alt=""><h2 id="boot-name">Entrando na sua sala…</h2><p id="boot-status"></p><span class="boot-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
 <script src="boot-card.js"></script>
 
 <!-- Tela inicial (mesmo layout do Hub do launcher: uma coluna) -->
@@ -49,19 +86,30 @@
         <details class="home-profile-d" id="home-profile-d">
           <summary>Seu perfil</summary>
           <div class="card home-profile" aria-label="Seu perfil">
+            <p class="welcome-ask" id="welcome-ask" hidden>Como a galera te chama?</p>
             <div class="avatar-edit" id="home-avatar" title="Trocar foto" role="button" tabindex="0" aria-label="Trocar foto"></div>
-            <div class="field grow"><label for="home-name">Seu nome</label><input id="home-name" maxlength="32" placeholder="Como te chamam"></div>
+            <div class="field grow"><label for="home-name">Seu nome</label><input id="home-name" maxlength="32" placeholder="Seu nome" autocomplete="off"></div>
             <div class="field home-color"><label for="home-color">Cor</label><input id="home-color" type="color"></div>
+            <section id="welcome-visual" class="welcome-visual" aria-labelledby="welcome-visual-title" hidden>
+              <div class="welcome-visual-head">
+                <div><h2 id="welcome-visual-title">Escolha o visual</h2><p>Se preferir, continue com o visual atual.</p></div>
+                <button type="button" id="welcome-more">Mais temas</button>
+              </div>
+              <div class="welcome-theme-grid" role="group" aria-labelledby="welcome-visual-title"></div>
+              <span class="sr-only web-appearance-status" role="status"></span>
+            </section>
+            <button class="btn primary welcome-go" id="welcome-go" type="button" hidden>Continuar</button>
           </div>
         </details>
       </div>
 
       <div class="home-join">
         <div class="home-row">
-          <div class="field grow"><label for="join-addr">Código da sala</label><input id="join-addr" placeholder="K7P4-QX9M" autocomplete="off" spellcheck="false"></div>
+          <div class="field grow"><label for="join-addr">Cole o link do convite ou o código</label><input id="join-addr" placeholder="K7P4-QX9M" autocomplete="off" spellcheck="false"></div>
           <button class="btn primary big" id="btn-join">Entrar</button>
           <button class="btn big" id="btn-create-toggle" aria-expanded="false" aria-controls="home-create">Criar sala</button>
         </div>
+        <div id="join-preview" class="join-preview" aria-live="polite" hidden></div>
         <details class="home-more" id="join-more">
           <summary>Sala com senha</summary>
           <div class="field home-pass"><label for="join-pass">Senha <span class="muted">(só se a sala tiver)</span></label><input id="join-pass" type="password" placeholder="sem senha"></div>
@@ -82,13 +130,14 @@
             <div class="field"><label for="host-port">Porta</label><input id="host-port" type="number" min="1024" max="65000" value="7777"></div>
             <div class="field grow"><label for="host-pass">Senha (opcional)</label><input id="host-pass" type="password" placeholder="sem senha"></div>
           </div>
-          <label class="check"><input type="checkbox" id="host-background"> Manter a sala online em segundo plano ao fechar a janela</label>
         </details>
       </div>
 
       <section id="my-rooms" class="home-rooms" aria-label="Minhas salas"></section>
 
-      <p class="home-tip muted small">O código de cada sala nunca muda. Se o anfitrião sair, outro amigo assume sozinho.</p>
+      <section id="release-news" aria-labelledby="release-title" hidden></section>
+
+      <p class="home-tip muted small">O código de cada sala nunca muda. Se quem abriu sair, outra pessoa com o app no computador assume.</p>
       <div id="home-version" class="muted small"></div>
     </section>
   </div>
@@ -96,47 +145,24 @@
 
 <!-- App principal -->
 <div id="main" class="screen hidden">
-  <nav id="rail">
-    <div class="rail-item home" title="Início" id="rail-home"><img src="icon.png" alt=""></div>
-    <div class="rail-sep"></div>
-    <div class="rail-item active" id="rail-room" title=""></div>
-  </nav>
-
-  <aside id="sidebar">
-    <nav id="server-row" class="server-row hidden" aria-label="Seus servidores"></nav>
-    <div class="side-brand"><img src="icon.png" alt=""><div class="side-room"><header id="room-header" title="Opções da sala" role="button" tabindex="0" aria-haspopup="menu"><span id="room-name">Sala</span><span class="chev" aria-hidden="true">▾</span></header><small id="room-sub"></small></div></div>
-    <div class="side-actions">
-      <button class="code-chip hidden" id="btn-code" title="Copiar código da sala"></button>
-      <button class="btn primary" id="btn-invite" title="Convidar amigos"></button>
+  <aside id="sidebar" aria-label="Sala">
+    <div class="nsb-top">
+      <button id="room-header" class="nsb-room" title="Opções da sala" aria-haspopup="menu" aria-expanded="false"><span id="room-icon" aria-hidden="true"></span><b id="room-name">Sala</b><span class="nsb-chev" aria-hidden="true"></span></button>
+      <button class="nsb-ib" id="side-home" title="Início" aria-label="Início"></button>
     </div>
-    <div id="room-menu" class="dropdown hidden"></div>
+    <button class="nsb-row" id="btn-invite" title="Convidar amigos (Ctrl+I)"><span class="nsb-ic" aria-hidden="true"></span><span>Convidar</span><span class="n-code" id="btn-code" title="Copiar código da sala"></span></button>
+    <div id="room-menu" class="nmenu hidden" role="menu" aria-label="Opções da sala"></div>
     <div id="channels">
-      <div class="cat"><span>Voz</span><button class="cat-add" data-add="voice" title="Criar canal de voz" aria-label="Criar canal de voz"></button></div>
+      <div class="nsb-sec"><span>Voz</span><button class="cat-add" data-add="voice" title="Criar canal de voz" aria-label="Criar canal de voz"></button></div>
       <div id="voice-channels"></div>
-      <div class="cat"><span>Texto</span><button class="cat-add" data-add="text" title="Criar canal de texto" aria-label="Criar canal de texto"></button></div>
+      <div class="nsb-sec"><span>Texto</span><button class="cat-add" data-add="text" title="Criar canal de texto" aria-label="Criar canal de texto"></button></div>
       <div id="text-channels"></div>
-      <div class="cat" id="online-cat">Na sala</div>
+      <div class="nsb-sec" id="online-cat">Na sala</div>
       <div id="online-users"></div>
-      <div class="cat">Amigos e conversas</div><div id="friends-list" class="friends-list"></div>
     </div>
-
-    <div id="voice-panel" class="hidden">
-      <div class="vp-top">
-        <div class="vp-status"><span id="vp-signal"></span><div><div id="vp-title" class="good">Voz conectada</div><div id="vp-sub">Lobby</div></div></div>
-        <button class="icon-btn" id="vp-leave" title="Desconectar"></button>
-      </div>
-      <div class="vp-buttons">
-        <button class="vp-btn" id="vp-share" title="Compartilhar tela"></button>
-        <button class="vp-btn" id="vp-dj" title="DJ Resenha"></button>
-        <button class="vp-btn" id="vp-invite" title="Convidar"></button>
-      </div>
-    </div>
-
-    <div id="user-panel">
-      <div class="up-user" id="up-user"><div class="avatar" id="up-avatar"></div><div class="up-names"><div id="up-name"></div><div id="up-sub">Online</div></div></div>
-      <button class="icon-btn" id="btn-mute" title="Mutar microfone (clique direito: escolher microfone)"></button>
-      <button class="icon-btn" id="btn-deafen" title="Mutar som e microfone (clique direito: escolher saída)"></button>
-      <button class="icon-btn" id="btn-settings" title="Configurações"></button>
+    <div id="user-panel" class="nsb-me">
+      <div class="up-user" id="up-user" role="button" tabindex="0" title="Seu perfil"><div class="avatar" id="up-avatar"></div><div class="up-names"><div id="up-name"></div><div id="up-sub"><span id="vp-signal" aria-hidden="true"></span><span id="vp-title">Online</span></div></div></div>
+      <button class="nsb-ib" id="btn-settings" title="Configurações (Ctrl+,)" aria-label="Configurações"></button>
     </div>
   </aside>
 
@@ -147,10 +173,10 @@
     <div id="call-stage"></div>
     <div id="pips"></div>
     <div id="call-controls" role="toolbar" aria-label="Controles da call">
-      <button class="cc-btn" id="cc-mute" title="Mutar microfone (clique direito: escolher microfone)" aria-label="Mutar microfone"></button>
-      <button class="cc-btn" id="cc-deafen" title="Mutar som e microfone (clique direito: escolher saída)" aria-label="Desativar áudio"></button>
+      <button class="cc-btn" id="cc-mute" title="Mutar microfone (clique direito: escolher microfone)" aria-label="Silenciar microfone" aria-pressed="false"></button>
+      <button class="cc-btn" id="cc-deafen" title="Mutar som e microfone (clique direito: escolher saída)" aria-label="Silenciar áudio" aria-pressed="false"></button>
       <button class="cc-btn" id="cc-share" title="Compartilhar tela" aria-label="Compartilhar tela"></button>
-      <button class="cc-btn dj-btn" id="btn-dj" title="Chamar o DJ Resenha" aria-label="DJ Resenha"></button>
+      <button type="button" class="cc-btn" id="cc-voice-help" title="Não estão me ouvindo?" aria-label="Não estão me ouvindo?"></button>
       <span class="cc-sep" aria-hidden="true"></span>
       <button class="cc-btn danger" id="cc-leave" title="Sair da call"></button>
     </div>
@@ -158,16 +184,16 @@
 
 
   <section id="chat">
-    <header class="pane-header"><div class="pane-heading"><span id="chat-title">geral</span></div><div id="chat-online" aria-label="Quem está na sala"></div></header>
-    <div id="messages"><div id="msg-list"></div></div>
+    <header class="pane-header"><div class="pane-heading"><span id="chat-title">geral</span></div><div class="chat-header-tools"><div id="chat-online" aria-label="Quem está na sala"></div><button type="button" class="icon-btn" id="btn-chat-search" aria-label="Buscar na sala" aria-keyshortcuts="Control+F Meta+F" title="Buscar na sala (Ctrl+F)"></button></div></header>
+    <div id="messages"><div id="msg-list" role="log" aria-live="polite" aria-relevant="additions" aria-label="Mensagens do canal"></div></div>
     <div id="typing"></div>
     <div id="composer">
-      <div id="mention-pop" class="hidden"></div>
+      <div id="mention-pop" class="hidden" role="listbox" aria-label="Sugestões de menção"></div>
       <div id="reply-bar" class="hidden"></div>
       <div id="pending-files"></div>
       <div class="composer-row">
         <button class="icon-btn" id="btn-attach" title="Enviar arquivo"></button>
-        <textarea id="input" rows="1" placeholder="Conversar em #geral" aria-label="Mensagem"></textarea>
+        <textarea id="input" aria-autocomplete="list" aria-controls="mention-pop" rows="1" placeholder="Conversar em #geral" aria-label="Mensagem"></textarea>
         <button class="icon-btn send-btn" id="btn-send" title="Enviar" aria-label="Enviar"></button>
       </div>
     </div>
@@ -182,17 +208,27 @@
 <div id="modal-root"></div>
 <div id="ctx-menu" class="hidden"></div>
 <div id="toasts"></div>
+<div id="sr-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 <input type="file" id="avatar-input" accept="image/*" hidden>
 
+<script src="acesso.js"></script>
 <script src="themes.js"></script>
+<script src="skins/skins.js"></script>
+<script src="skins/sintonia.js"></script>
+<script src="skins/ape.js"></script>
+<script src="skins/caderno.js"></script>
+<script src="skins/mergulho.js"></script>
 <script src="motion.js"></script>
+<script src="ambient.js"></script>
 <script src="pipoca.js"></script>
 <script src="performance.js"></script>
 <script src="icons.js"></script>
+<script src="turn.js"></script>
 <script src="tunnel.js"></script>
 <script src="mqtt.min.js"></script>
 <script src="pwa.js"></script>
 <script src="pwa-boot.js"></script>
+<script src="first-tips.js"></script>
 <script type="module" src="client.js"></script>
 </body>
 </html>
