@@ -1,7 +1,7 @@
 {
   "name": "resenha",
   "productName": "Resenha",
-  "version": "2.5.0",
+  "version": "3.0.0",
   "description": "Call de voz, compartilhamento de tela e chat entre amigos, sem servidor central.",
   "main": "main.js",
   "author": "Lucas",
@@ -29,7 +29,10 @@
     "electron-builder": "^26.0.0"
   },
   "build": {
-    "electronLanguages": ["pt-BR", "en-US"],
+    "electronLanguages": [
+      "pt-BR",
+      "en-US"
+    ],
     "asarUnpack": [
       "app/icon.ico",
       "app/icon.png"
