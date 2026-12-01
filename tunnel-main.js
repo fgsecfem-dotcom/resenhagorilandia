@@ -205,9 +205,10 @@ class Tunnel {
     this.role = 'guest';
     this.peerId = crypto.randomBytes(6).toString('hex');
     this.signal = this.makeSignal(code, (m) => {
-      if (m.t === 'answer' && m.to === this.peerId && this.pendingAnswer && m.nonce === this.pendingAnswer.nonce) {
-        const p = this.pendingAnswer; this.pendingAnswer = null; p.resolve(m.sdp);
-      }
+      const p = this.pendingAnswer;
+      if (!p) return;
+      if (m.t === 'host' && m.hostId) p.heardHost = true;
+      if (m.t === 'answer' && m.to === this.peerId && m.nonce === p.nonce) p.finish({ ok: true, sdp: m.sdp });
     }, this.log);
     this.server = net.createServer((sock) => {
       if (!this.ready) return sock.destroy();
@@ -221,21 +222,33 @@ class Tunnel {
     return this.localPort;
   }
   // publica o pedido de entrada até o anfitrião responder
-  guestOffer(sdp, timeoutMs = 20000) {
+  guestOffer(sdp, timeoutMs = 20000, quick = false) {
+    if (this.role !== 'guest') return Promise.resolve({ ok: false, error: 'cancelado' });
     const nonce = crypto.randomBytes(6).toString('hex');
+    this.pendingAnswer?.finish({ ok: false, error: 'cancelado' });
     return new Promise((resolve) => {
       const t0 = Date.now();
-      let timer;
-      this.pendingAnswer = { nonce, resolve: (s) => { clearTimeout(timer); resolve({ ok: true, sdp: s }); } };
+      let timer, quietSince = null;
+      const offer = { nonce, heardHost: false, finish: (result) => {
+        clearTimeout(timer);
+        if (this.pendingAnswer === offer) this.pendingAnswer = null;
+        resolve(result);
+      } };
+      this.pendingAnswer = offer;
       const tick = () => {
-        if (!this.pendingAnswer || this.pendingAnswer.nonce !== nonce) return;
-        if (Date.now() - t0 > timeoutMs) { this.pendingAnswer = null; return resolve({ ok: false, error: this.signal && this.signal.connected() ? 'notfound' : 'nobroker' }); }
-        if (this.signal) this.signal.send({ t: 'join', from: this.peerId, nonce, sdp });
-        timer = setTimeout(tick, 500);
+        if (this.pendingAnswer !== offer) return;
+        const now = Date.now(), connected = this.signal?.connected();
+        if (now - t0 >= timeoutMs) return offer.finish({ ok: false, error: !connected ? 'nobroker' : offer.heardHost ? 'p2p' : 'notfound' });
+        // Ausência é provisória: só encurta a entrada manual, nunca a eleição ou a reconexão.
+        if (connected) {
+          quietSince ??= now;
+          if (quick && !offer.heardHost && now - quietSince >= 3000) return offer.finish({ ok: false, error: 'notfound' });
+          if (quick && !offer.heardHost) this.signal.send({ t: 'probe' });
+          this.signal.send({ t: 'join', from: this.peerId, nonce, sdp });
+        } else quietSince = null;
+        timer = setTimeout(tick, connected ? 500 : 200);
       };
-      // espera algum broker conectar antes de publicar
-      const wait = () => { if (this.signal && this.signal.connected()) tick(); else if (Date.now() - t0 > timeoutMs) resolve({ ok: false, error: 'nobroker' }); else setTimeout(wait, 200); };
-      wait();
+      tick();
     });
   }
   setReady(v) {
@@ -259,7 +272,7 @@ class Tunnel {
 
   stop() {
     clearInterval(this.announceTimer);
-    if (this.pendingAnswer) { this.pendingAnswer.resolve && this.pendingAnswer.resolve(null); this.pendingAnswer = null; }
+    this.pendingAnswer?.finish({ ok: false, error: 'cancelado' });
     if (this.signal) { this.signal.close(); this.signal = null; }
     for (const s of this.sockets.values()) s.destroy();
     this.sockets.clear();

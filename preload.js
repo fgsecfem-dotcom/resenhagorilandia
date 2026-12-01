@@ -55,7 +55,7 @@ contextBridge.exposeInMainWorld('resenhaNative', {
   launchIntent: () => ipcRenderer.invoke('launch:intent'),
   tun: {
     guestStart: (code) => ipcRenderer.invoke('tun:guest-start', code),
-    guestOffer: (sdp, ms) => ipcRenderer.invoke('tun:guest-offer', sdp, ms),
+    guestOffer: (sdp, ms, quick) => ipcRenderer.invoke('tun:guest-offer', sdp, ms, quick),
     hostAnswer: (a) => ipcRenderer.invoke('tun:host-answer', a),
     stop: () => ipcRenderer.invoke('tun:stop'),
     ready: (v) => ipcRenderer.send('tun:ready', v),

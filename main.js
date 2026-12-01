@@ -436,7 +436,7 @@ ipcMain.handle('window:host-background',(e,value)=>{if(typeof value==='boolean')
 
 // ---------- Túnel (código da sala) ----------
 ipcMain.handle('tun:guest-start', (e, code) => tunnel.guestStart(code));
-ipcMain.handle('tun:guest-offer', (e, sdp, ms) => tunnel.guestOffer(sdp, Math.max(3000, Math.min(60000, Number(ms) || 20000))));
+ipcMain.handle('tun:guest-offer', (e, sdp, ms, quick) => tunnel.guestOffer(sdp, Math.max(3000, Math.min(60000, Number(ms) || 20000)), quick === true));
 ipcMain.handle('tun:host-answer', (e, a) => tunnel.hostAnswer(a.peerId, a.nonce, a.sdp));
 ipcMain.handle('tun:stop', () => { if (tunnel.role === 'guest') tunnel.stop(); });
 ipcMain.on('tun:ready', (e, v) => tunnel.setReady(!!v));
