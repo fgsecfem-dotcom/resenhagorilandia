@@ -301,7 +301,7 @@ app.whenReady().then(async () => {
   if (!TEST_MODE) registerInvite(app, process.platform, process.execPath, process.env.PORTABLE_EXECUTABLE_FILE);
   overlay = createOverlay({ app, BrowserWindow, globalShortcut, screen: require('electron').screen, ipcMain, getMain: () => win, isTest: TEST_MODE && !process.env.RESENHA_TEST_OVERLAY }); // ilha por cima do jogo (opcional)
   setTimeout(refreshShortcutIcons, 5000);
-  if (process.platform === 'win32' && app.isPackaged && !TEST_MODE) migrateLegacyIdentity();
+  if (process.platform === 'win32' && app.isPackaged && (!TEST_MODE || process.env.RESENHA_TEST_IDENTITY === '1')) migrateLegacyIdentity(); // perfil de teste só com o aviso explícito (mexe no Registro do usuário)
   const ses = session.defaultSession;
   ses.setPermissionRequestHandler((wc, perm, cb) => cb(['media', 'display-capture', 'notifications', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'speaker-selection'].includes(perm)));
   ses.setPermissionCheckHandler(() => true);
