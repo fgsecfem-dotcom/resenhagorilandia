@@ -169,9 +169,7 @@
 .ap-composer input::placeholder { color: var(--ap-note); }
 .ap-submit { width: 34px; min-width: 34px; padding: 0; border: 0; }
 
-/* Só os pequenos sinais luminosos e os bichos têm movimento. */
-.ap-scene .ap-bulb { opacity: .78; transition: opacity 200ms var(--ap-ease); }
-.ap-scene .ap-bulb-lit { opacity: 1; }
+/* Reações curtas dos bichos e de quem está falando. */
 .ap-ring { transform-box: fill-box; transform-origin: center; opacity: 0; }
 .ap-is-speaking .ap-ring { animation: ap-ring 700ms var(--ap-ease) both; }
 .ap-zz { fill: #e6daff; paint-order: stroke; stroke: #31234a; stroke-width: 2px; font-size: 12px; font-weight: 750; }

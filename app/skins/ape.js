@@ -17,7 +17,8 @@
     const k = zoomLimit(zoom), width = w / k, height = h / k;
     return [x + (w - width) / 2, y + (h - height) / 2, width, height];
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { orbit, projection, cameraBox, defaultCamera }; return; }
+  const roomLight = hour => hour >= 6 && hour < 18 ? 'dia' : 'noite';
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { orbit, projection, cameraBox, defaultCamera, roomLight }; return; }
 
   let uid = 0;
   // Motor isométrico do tema Apê: caixas em coordenadas de mundo (x,y,z), ordenadas por separação real
@@ -106,7 +107,7 @@
       if (wall === 'R') S.box(a0, 0, z0, a1 - a0, 0.1, z1 - z0, frame, { fx: (b) => onY(0.1, a0, z1, `<g transform="translate(0.1 0.1)">${inner(a1 - a0 - 0.2, z1 - z0 - 0.2)}</g>`) });
       else S.box(0, a0, z0, 0.1, a1 - a0, z1 - z0, frame, { fx: (b) => onX(0.1, a1, z1, `<g transform="translate(0.1 0.1)">${inner(a1 - a0 - 0.2, z1 - z0 - 0.2)}</g>`) });
     }
-    function lights(S, from, to, n, sag) { // varal de luzinhas
+    function lights(S, from, to, n, sag, day) { // varal de luzinhas
       let o = '';
       const cols = ['#ffd479', '#7fe7ff', '#ff8ad8', '#b4ff8a'];
       let path = '';
@@ -115,20 +116,22 @@
         const [X, Y] = P(...q); path += (i ? 'L' : 'M') + X.toFixed(1) + ' ' + Y.toFixed(1);
         if (i > 0 && i < n) {
           const colorIndex = i % cols.length;
-          o += `<circle cx="${X}" cy="${Y}" r="16" fill="url(#glow-${colorIndex})"/><circle cx="${X}" cy="${Y + 3}" r="3.2" fill="${cols[colorIndex]}" class="ap-bulb"/>`;
+          if (!day) o += `<circle cx="${X}" cy="${Y}" r="16" fill="url(#glow-${colorIndex})"/>`;
+          o += `<circle cx="${X}" cy="${Y + 3}" r="3.2" fill="${day ? sh(cols[colorIndex], .58) : cols[colorIndex]}"/>`;
         }
       }
       S.post.push(`<path d="${path}" fill="none" stroke="#151238" stroke-width="1.4"/>` + o);
     }
-    const glowDefs = () => ['#ffd479', '#7fe7ff', '#ff8ad8', '#b4ff8a'].map((c, i) => `<radialGradient id="glow-${i}"><stop offset="0" stop-color="${c}" stop-opacity=".55"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`).join('')
+    const glowDefs = (day) => ['#ffd479', '#7fe7ff', '#ff8ad8', '#b4ff8a'].map((c, i) => `<radialGradient id="glow-${i}"><stop offset="0" stop-color="${c}" stop-opacity=".55"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`).join('')
       + `<radialGradient id="warm"><stop offset="0" stop-color="#ffc77a" stop-opacity=".42"/><stop offset=".6" stop-color="#ff9a52" stop-opacity=".12"/><stop offset="1" stop-color="#ff9a52" stop-opacity="0"/></radialGradient>`
       + `<linearGradient id="aoV" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#05031a" stop-opacity=".45"/><stop offset="1" stop-color="#05031a" stop-opacity="0"/></linearGradient>`
-      + `<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16104f"/><stop offset="1" stop-color="#4b2a7a"/></linearGradient>`
+      + `<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${day ? '#76b4db' : '#16104f'}"/><stop offset="1" stop-color="${day ? '#fff0c1' : '#4b2a7a'}"/></linearGradient>`
       + `<linearGradient id="rgb" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff4fd8"/><stop offset=".5" stop-color="#5ad1ff"/><stop offset="1" stop-color="#7dff9a"/></linearGradient>`;
 
     // ---------- cômodos ----------
     const N = 12, H = 8.6, T = 0.4, SL = 0.7;
     const PAL = { wallL: '#2a2867', wallR: '#353384', cap: '#6d6bbd', floor: '#463d82', plank: '#3d3474', slabL: '#1c1a4b', slabR: '#25235e' };
+    const DAY = { wallL: '#626c88', wallR: '#a28e91', cap: '#bcaeb4', floor: '#9a7460', plank: '#845f50', slabL: '#665663', slabR: '#7d645f' };
     function shell(S, pal) {
       const face = (paint, points) => { S.shellFaces.push([paint, points]); return `<polygon points="${pp(points)}" fill="${paint}"/>`; };
       let o = '';
@@ -155,10 +158,11 @@
       const rc = o.color || '#c2185b', seats = [];
       let streamSeat = null;
       if (kind === 'lounge') {
-        // parede esquerda: janela com noite, flâmula da sala, estante cheia
-        S.box(0, 1.6, 3.6, 0.22, 3.6, 3.0, '#e9dcc4', { fx: (b) => onX(0.22, 5.2, 6.6, `<rect x="0.18" y="0.18" width="3.24" height="2.64" fill="url(#sky)"/><circle cx="2.55" cy="0.85" r="0.38" fill="#fff3d6"/><circle cx="2.42" cy="0.78" r="0.34" fill="#2a1d63"/>`
-          + [[0.5, 0.5], [1.1, 1.3], [0.7, 2.1], [1.8, 0.6], [2.9, 1.9], [2.2, 2.4]].map(([u, v]) => `<rect x="${u}" y="${v}" width="0.07" height="0.07" fill="#fff" opacity=".8"/>`).join('')
-          + `<path d="M0.2 2.82 L0.9 2.3 L1.4 2.6 L2.1 2.0 L2.8 2.5 L3.42 2.2 L3.42 2.82Z" fill="#120c3d"/><rect x="1.76" y="0.18" width="0.08" height="2.64" fill="#e9dcc4"/><rect x="0.18" y="1.46" width="3.24" height="0.08" fill="#e9dcc4"/>`) });
+        // A paisagem e os caixilhos são decalques no plano real da janela.
+        const sky = o.day
+          ? '<circle cx="2.55" cy="0.84" r="0.34" fill="#fff5ca"/><path d="M.42 1.10h.92m-.68 .15h.38m1.52 .3h.56m-.32 .15h.52" stroke="#fcfaff" stroke-width=".07" stroke-linecap="round" opacity=".78"/>'
+          : `<path d="M2.45 .48a.38 .38 0 1 1-.28 .62a.38 .38 0 0 0 .28-.62Z" fill="#fff3d6"/>${[[0.5, 0.5], [1.1, 1.3], [0.7, 2.1], [1.8, 0.6], [2.9, 1.9], [2.2, 2.4]].map(([u, v]) => `<rect x="${u}" y="${v}" width="0.07" height="0.07" fill="#fff" opacity=".8"/>`).join('')}`;
+        S.box(0, 1.6, 3.6, 0.22, 3.6, 3.0, '#e9dcc4', { fx: () => onX(0.22, 5.2, 6.6, `<rect x="0.18" y="0.18" width="3.24" height="2.64" fill="url(#sky)"/>${sky}<path d="M0.2 2.82 L0.9 2.3 L1.4 2.6 L2.1 2.0 L2.8 2.5 L3.42 2.2 L3.42 2.82Z" fill="${o.day ? '#718c8c' : '#120c3d'}"/><rect x="1.76" y="0.18" width="0.08" height="2.64" fill="#e9dcc4"/><rect x="0.18" y="1.46" width="3.24" height="0.08" fill="#e9dcc4"/>`) });
         S.box(0.22, 1.45, 3.45, 1.1, 3.9, 0.15, '#e9dcc4'); // peitoril (fundo: a Amora senta aqui)
         // flâmula
         S.box(0, 7.5, 5.6, 0.06, 3.2, 1.6, rc, { noT: true, noR: true, fx: () => onX(0.06, 10.7, 7.2, `<path d="M0 0 H3.2 L0 1.6Z" fill="${rc}"/><path d="M0 0 H3.2 L2.6 0.3 H0Z" fill="${sh(rc, 1.25)}"/><text x="0.35" y="0.78" font-family="Rubik" font-weight="800" font-size="0.62" fill="${o.ink}">${o.ini}</text>`) });
@@ -181,8 +185,8 @@
         })()) });
         // abajur de chão no canto
         S.box(0.5, 0.45, 0, 0.6, 0.6, 0.1, '#1a1230'); S.box(0.73, 0.68, 0.1, 0.14, 0.14, 3.9, '#8d89d6');
-        S.box(0.35, 0.3, 4.0, 0.9, 0.9, 0.85, '#ffcf8a', { t: '#fff0cf' });
-        S.post.unshift(`<circle cx="${P(0.8, 0.75, 4.4)[0]}" cy="${P(0.8, 0.75, 4.4)[1]}" r="165" fill="url(#warm)" pointer-events="none"/>`);
+        S.box(0.35, 0.3, 4.0, 0.9, 0.9, 0.85, o.day ? '#ddc6a3' : '#ffcf8a', { t: o.day ? '#ebdbc0' : '#fff0cf' });
+        if (!o.day) S.post.unshift(`<circle cx="${P(0.8, 0.75, 4.4)[0]}" cy="${P(0.8, 0.75, 4.4)[1]}" r="165" fill="url(#warm)" pointer-events="none"/>`);
         // sofá sob a janela, com almofada da cor da sala
         seats.push(...sofa(S, 0.35, 1.7, 5.2, '#d4a03c', rc));
         // mesinha de centro com pipoca, controle e canecas
@@ -217,7 +221,7 @@
         S.flats.push(onZ(0.004, 2.5, 1.6, `<rect width="6.0" height="7.4" fill="${sh(rc, 0.5)}"/><rect x="0.25" y="0.25" width="5.5" height="6.9" fill="none" stroke="#f2e6d0" stroke-width="0.08"/><rect x="0.45" y="0.45" width="5.1" height="6.5" fill="none" stroke="${sh(rc, 0.8)}" stroke-width="0.25"/>`
           + `<rect x="1.4" y="1.4" width="3.2" height="4.6" fill="none" stroke="#f2c14e" stroke-width="0.07"/><path d="M3 2.3 L4.1 3.7 L3 5.1 L1.9 3.7Z" fill="${sh(rc, 0.75)}" stroke="#f2c14e" stroke-width="0.07"/><path d="M3 3.2 L3.4 3.7 L3 4.2 L2.6 3.7Z" fill="#f2c14e"/>` + Array.from({ length: 12 }, (_, i) => `<line x1="${0.3 + i * 0.49}" y1="7.4" x2="${0.3 + i * 0.49}" y2="7.7" stroke="#f2e6d0" stroke-width="0.06"/>`).join('')));
         // luz da janela no chão
-        S.flats.push(onZ(0.006, 0.3, 1.8, `<path d="M0 0 L0 3.3 L3.2 5.0 L3.2 1.7Z" fill="#b9c4ff" opacity=".07"/>`));
+        S.flats.push(onZ(0.006, 0.3, 1.8, `<path d="M0 0 L0 3.3 L3.2 5.0 L3.2 1.7Z" fill="${o.day ? '#ffdda1' : '#b9c4ff'}" opacity="${o.day ? '.22' : '.07'}"/>`));
         // pufe e saco de feijão
         S.box(4.5, 7.6, 0, 0.95, 0.95, 0.75, '#e6c36a', { t: '#f0d488', fx: (b) => onZ(0.751, 4.5, 7.6, `<circle cx="0.47" cy="0.47" r="0.06" fill="#b8913c"/>`) });
         seats.push([4.97, 8.07, 0.75]);
@@ -247,8 +251,8 @@
           + `<g transform="translate(0.92 0.22)"><path d="M0.02 0.2 L0.08 -0.04 L0.24 0.12Z M0.58 0.2 L0.52 -0.04 L0.36 0.12Z" fill="#1d1b24"/><rect x="0" y="0.06" width="0.6" height="0.58" rx="0.24" fill="#1d1b24"/><ellipse cx="0.18" cy="0.32" rx="0.07" ry="0.06" fill="#e8b93a"/><ellipse cx="0.42" cy="0.32" rx="0.07" ry="0.06" fill="#e8b93a"/><rect x="0.165" y="0.27" width="0.03" height="0.1" fill="#1d1b24"/><rect x="0.405" y="0.27" width="0.03" height="0.1" fill="#1d1b24"/></g>`
           + `<text x="${w / 2}" y="${h - 0.1}" text-anchor="middle" font-family="Rubik" font-weight="600" font-size="0.12" fill="#7a4b3a">pipoca &amp; amora</text>`, '#f4efe6');
         S.flats.push(onZ(0.003, 5.0, 3.25, [[0.1, 0.1], [0.32, 0.22], [0.15, 0.4], [0.5, 0.05]].map(([u, v]) => `<circle cx="${u}" cy="${v}" r="0.06" fill="#ffe08a"/><circle cx="${u + 0.03}" cy="${v - 0.02}" r="0.035" fill="#fff6d6"/>`).join('')));
-        lights(S, [0.05, 0.3, H - 0.4], [0.05, N - 0.3, H - 0.4], 16, 0.55);
-        lights(S, [0.3, 0.05, H - 0.4], [N - 0.3, 0.05, H - 0.4], 16, 0.55);
+        lights(S, [0.05, 0.3, H - 0.4], [0.05, N - 0.3, H - 0.4], 16, 0.55, o.day);
+        lights(S, [0.3, 0.05, H - 0.4], [N - 0.3, 0.05, H - 0.4], 16, 0.55, o.day);
       } else if (kind === 'gamer') {
         for (let i = 0; i < 3; i++) {
           const x = 0.8 + i * 3.7; S.box(x, 0.12, 1.85, 3.0, 1.4, 0.15, '#2a2140'); S.box(x + 0.1, 0.2, 0, 0.15, 0.15, 1.85, '#1a1230'); S.box(x + 2.75, 0.2, 0, 0.15, 0.15, 1.85, '#1a1230');
@@ -264,7 +268,7 @@
         S.flats.push(onZ(0.004, 1, 4.5, `<rect width="10" height="6" fill="${sh(rc, 0.55)}"/>`));
         framePic(S, 'L', 2, 6, 4.2, 6.6, (w, h) => `<rect width="${w}" height="${h}" fill="#5ad1ff"/><text x="${w / 2}" y="${h * 0.65}" text-anchor="middle" font-family="Rubik" font-weight="800" font-size="1.1" fill="#0b0638">GG</text>`);
         S.box(0.12, 7.5, 0, 1.0, 3, 3.2, '#3a2f60'); pot(S, 10.6, 10.6, 0.9, 1.0); plant(S, 10.7, 10.7, 1.12, 1, 4);
-        lights(S, [0.05, 0.3, H - 0.4], [0.05, N - 0.3, H - 0.4], 12, 0.5);
+        lights(S, [0.05, 0.3, H - 0.4], [0.05, N - 0.3, H - 0.4], 12, 0.5, o.day);
       } else if (kind === 'cinema') {
         tv(S, 1.0, 11.2, 2.3);
         for (let r = 0; r < 2; r++) { const y = 5 + r * 3; S.box(1.5, y, 0, 8.5, 1.8, 0.8, '#8e2b2b'); S.box(1.5, y + 1.3, 0.8, 8.5, 0.5, 1.2, '#7a2222'); for (let i = 0; i < 4; i++) seats.push([2.5 + i * 2.1, y + 0.6, 0.8]); }
@@ -277,7 +281,7 @@
         S.box(3.5, 3.5, 1.4, 4.5, 3.0, 0.18, '#a0673f'); for (const [a, b2] of [[3.6, 3.6], [7.8, 3.6], [3.6, 6.3], [7.8, 6.3]]) S.box(a, b2, 0, 0.15, 0.15, 1.4, '#7a4b2e');
         for (let i = 0; i < 3; i++) { S.box(4 + i * 1.4, 2.2, 0, 0.9, 0.9, 0.9, '#e6c36a'); S.box(4 + i * 1.4, 6.9, 0, 0.9, 0.9, 0.9, '#e6c36a'); seats.push([4.45 + i * 1.4, 2.65, 0.9], [4.45 + i * 1.4, 7.35, 0.9]); }
         popcorn(S, 5.2, 4.6, 1.58); S.box(0.12, 2, 0, 1.0, 5, 2.4, '#6b4a6e'); pot(S, 10.6, 10.6, 0.9, 1.0); plant(S, 10.7, 10.7, 1.12, 1, 6);
-        lights(S, [0.3, 0.05, H - 0.4], [N - 0.3, 0.05, H - 0.4], 12, 0.5);
+        lights(S, [0.3, 0.05, H - 0.4], [N - 0.3, 0.05, H - 0.4], 12, 0.5, o.day);
       }
       if (kind === 'lounge') { const [a, b, c] = seats.splice(0, 3); seats.unshift(a, c); seats.push(b); }
       return { seats, streamSeat };
@@ -285,12 +289,12 @@
 
 
     function room(kind, o, detailed = true) {
-      const S = Scene(), base = shell(S, PAL);
+      const S = Scene(), base = shell(S, o.day ? DAY : PAL);
       const { seats, streamSeat } = furnish(S, kind, o);
       const vb = framing(view);
       // IDs únicos: a miniatura e a maquete podem ter luzes e decalques diferentes.
       const prefix = 'ap-' + uid++ + '-';
-      const svg = (`<defs>${glowDefs()}${S.defs.join('')}</defs>${base}${S.flats.join('')}${S.render(detailed && kind === 'lounge')}<g class="ap-post">${S.post.join('')}</g>`)
+      const svg = (`<defs>${glowDefs(o.day)}${S.defs.join('')}</defs>${base}${S.flats.join('')}${S.render(detailed && kind === 'lounge')}<g class="ap-post">${S.post.join('')}</g>`)
         .replace(/id="([\w-]+)"|url\(#([\w-]+)\)/g, (_, id, ref) => id ? `id="${prefix}${id}"` : `url(#${prefix}${ref})`);
       return { svg, vb, items: S.ordered, seats, streamSeat, engine: this,
         mesh: () => [...S.shellFaces, ...S.floorFaces, ...S.ordered.flatMap(faces)],
@@ -868,14 +872,9 @@
     let artKey, watchKey, lobbyKey, profileKey, roomBadgeKey, chatKey, chatChannel, motionKey, streamState, audienceCount;
     const holder = ui['scene-holder'], preview = $('.ap-orbit-preview');
     let angle = defaultCamera(), zoom = angle.zoom, engine = iso, gesture, orbitFrame = 0, roomId, architecture;
-    let bulbs = [], lit = -1, lightTimer = 0;
-    const clearLight = () => { clearTimeout(lightTimer); lightTimer = 0; bulbs[lit]?.classList.remove('ap-bulb-lit'); };
-    function twinkle() {
-      bulbs[lit]?.classList.remove('ap-bulb-lit');
-      lit = (lit + 7) % bulbs.length;
-      bulbs[lit].classList.add('ap-bulb-lit');
-      lightTimer = setTimeout(twinkle, 950);
-    }
+    let light = roomLight(new Date().getHours()), daylightTimer = 0;
+    view.dataset.apLight = light;
+
     const roomNodes = new Map(), textNodes = new Map(), roomTokens = new Map(), liveTokens = new Map(), poll = new AbortController();
     const { signal } = poll;
     const on = (el, event, fn) => el.addEventListener(event, fn, { signal });
@@ -1033,7 +1032,7 @@
       finishOrbit(); setAngle(orbit(angle.yaw + deltas[0], angle.pitch + deltas[1]));
     });
     on(window, 'blur', syncMotion);
-    on(window, 'focus', syncMotion);
+    on(window, 'focus', () => { syncMotion(); refreshDaylight(); });
     on(window, 'resize', () => finishOrbit());
     on(view, 'click', click);
     on(view, 'contextmenu', (ev) => { if (ev.target.closest('[data-uid]')) { ev.preventDefault(); click(ev); } });
@@ -1135,11 +1134,22 @@
         setAttr(t.g, 'transform', `translate(${x.toFixed(2)} ${y.toFixed(2)})${t.compact ? ' scale(.87)' : ''}`);
       }
     }
+    function refreshDaylight() {
+      clearTimeout(daylightTimer); daylightTimer = 0;
+      if (!model || document.hidden || !document.hasFocus() || document.documentElement.classList.contains('bg-paused')) return;
+      const now = new Date(), hour = now.getHours(), next = new Date(now);
+      next.setHours(hour < 6 ? 6 : hour < 18 ? 18 : 30, 0, 0, 0);
+      daylightTimer = setTimeout(refreshDaylight, Math.max(1000, next - now));
+      const nextLight = roomLight(hour);
+      if (nextLight === light) return;
+      finishOrbit(); light = nextLight; view.dataset.apLight = light;
+      updateScene(roomKind(currentRoom?.name), currentRoom?.users || []); updateLive();
+    }
     function updateScene(kind, people) {
-      const c = color(model.room.color, KIND[kind].color), ini = initials(model.room.name), key = `${kind}|${c}|${ini}|${angle.yaw}|${angle.pitch}`;
+      const c = color(model.room.color, KIND[kind].color), ini = initials(model.room.name), key = `${kind}|${c}|${ini}|${angle.yaw}|${angle.pitch}|${light}`;
       if (key !== artKey) {
         artKey = key;
-        art = engine.room(kind, { color: c, ini: e(ini), ink: ink(c) });
+        art = engine.room(kind, { color: c, ini: e(ini), ink: ink(c), day: light === 'dia' });
         if (!scene) {
           scene = svgEl('svg', { class: 'ap-scene' });
           architecture = svgEl('g', { class: 'ap-architecture' });
@@ -1157,8 +1167,6 @@
           tvTarget.innerHTML = '<rect x="-39" y="-12" width="78" height="24" rx="8"/><path d="M-29 -4l7 4-7 4z"/><text x="-17" y="4">Assistir</text>';
           scene.append(tvTarget);
         }
-        clearLight();
-        bulbs = Array.from(architecture.querySelectorAll('.ap-bulb')); lit = -1;
         if (kind === 'lounge') {
           if (pets) pets.rebind(architecture, art);
           else pets = animatePets(architecture, art, () => [...roomTokens.values()].map(t => t.g));
@@ -1270,18 +1278,17 @@
       view.classList.toggle('ap-no-motion', reduced || paused);
       if (halt || reduced) finishOrbit();
       if (paused) catClear();
-      // Um ponto por vez, em vez de dezenas de animações repintando o SVG em paralelo.
-      if (reduced || halt) clearLight();
-      else if (bulbs.length && !lightTimer) lightTimer = setTimeout(twinkle, 650);
+      if (paused) { clearTimeout(daylightTimer); daylightTimer = 0; }
       pets?.motion(reduced, halt);
     }
     const observer = new MutationObserver(syncMotion);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    on(document, 'visibilitychange', syncMotion);
+    on(document, 'visibilitychange', () => { syncMotion(); refreshDaylight(); });
     on(reducedSystem, 'change', syncMotion);
 
     return {
       update(next) {
+        const firstUpdate = !model;
         model = next;
         const { call, voice } = model;
         currentRoom = voice.find(ch => ch.here || (call.joined && ch.id === call.channel)) || voice[0];
@@ -1306,13 +1313,14 @@
         const liveRoom = !call.joined && currentLive && voice.find(ch => ch.users.some(u => u.id === currentLive.uid));
         updateAudience(liveRoom ? liveRoom.users : people);
         updateChat();
+        if (firstUpdate) refreshDaylight();
       },
       shortcut(a) { if (a === 'chat') changeChat(!chatOpen, true); if (a === 'liveFull' && video.videoWidth) actions.fullscreen(video)?.catch?.(() => {}); },
       speaking(ids) {
         for (const pool of [roomTokens, liveTokens]) for (const [id, token] of pool) token.g.classList.toggle('ap-is-speaking', ids.has(id));
       },
       stop() {
-        poll.abort(); observer.disconnect(); finishOrbit(); pets?.stop(); clearLight(); catClear(); video.srcObject = null;
+        poll.abort(); observer.disconnect(); finishOrbit(); pets?.stop(); clearTimeout(daylightTimer); catClear(); video.srcObject = null;
         roomTokens.clear(); liveTokens.clear(); view.remove();
       },
     };

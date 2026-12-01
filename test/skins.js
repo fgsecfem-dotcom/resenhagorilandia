@@ -46,3 +46,7 @@ console.log('PASS: zoom do Apê mantém centro e respeita os limites');
 const { defaultCamera } = require('../app/skins/ape.js');
 const returned = defaultCamera(); returned.yaw = 30; returned.zoom = 1.4;
 assert.deepEqual(defaultCamera(), { yaw: 0, pitch: 0, zoom: 1 }, 'restauração volta às três coordenadas originais');
+
+const { roomLight } = require('../app/skins/ape.js');
+assert.deepEqual([0, 5, 6, 12, 17, 18, 23].map(roomLight), ['noite', 'noite', 'dia', 'dia', 'dia', 'noite', 'noite']);
+console.log('PASS: luz do Apê vira às 06h e às 18h locais');
