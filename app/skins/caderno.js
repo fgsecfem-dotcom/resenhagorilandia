@@ -231,7 +231,7 @@
     txt(r.name,u.name); txt(r.say,u.name); txt(r.letter,first(u.name).toLocaleUpperCase('pt-BR')); txt(r.role,role); image(r.img,u.avatar);
     const state = u.deafened ? 'headphonesOff' : u.muted ? 'micOff' : u.sharing ? 'screen' : u.host ? 'crown' : '';
     hide(r.state,!state); if (state) glyph(r.state,state,14);
-    label(r.el,`${u.name} · ${role} · abrir perfil e opções`); r.el.classList.toggle('cd-speaking',!!u.speaking);
+    label(r.el,`${u.name} · ${role}${u.quality ? ` · ${u.quality.label}` : ''} · abrir perfil e opções`); window.ResenhaSkins.voiceBadge(r.el, u.quality); r.el.classList.toggle('cd-speaking',!!u.speaking);
     if (fresh && s.hadPeople) motion(r.el.querySelector('.cd-roundel'),[{ opacity:.45,transform:'scale(.96)' },{ opacity:1,transform:'none' }],250);
   }
   function speaking(ids) { if (s) for (const [id,r] of s.seatsById) r.el.classList.toggle('cd-speaking',ids.has(id)); }

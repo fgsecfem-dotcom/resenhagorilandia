@@ -815,13 +815,13 @@
       <clipPath id="${id}"><circle r="${r - 1.4}"/></clipPath><image class="ap-face-image" x="-${r}" y="-${r}" width="${2 * r}" height="${2 * r}" clip-path="url(#${id})" preserveAspectRatio="xMidYMid slice"/>
       <g class="ap-face-silence" transform="translate(${r * .73} ${r * .62})"><circle r="9" fill="#fff3e3" stroke="#171035" stroke-width="1.6"/><g transform="translate(-6 -6) scale(.5)" fill="none" stroke="#8a2834" stroke-width="2.8" stroke-linecap="round"><g class="ap-face-muted">${I('micOff', 24).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g><g class="ap-face-deaf">${I('headphonesOff', 24).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g></g></g></g>
       <g class="ap-nameplate" transform="translate(0 -${live ? 8 : 17})"><rect height="19" y="0" rx="9.5"/><text x="0" y="13.4" text-anchor="middle"></text></g>
-      <g class="ap-face-live" transform="translate(${r * .82} -${live ? 50 : 65})"><circle r="7" fill="#ff8278" stroke="#260b24" stroke-width="2"/><path d="M-1.5 -3L3 0l-4.5 3z" fill="#360c23"/></g><title></title>`;
+      <g class="ap-face-live" transform="translate(${r * .82} -${live ? 50 : 65})"><circle r="7" fill="#ff8278" stroke="#260b24" stroke-width="2"/><path d="M-1.5 -3L3 0l-4.5 3z" fill="#360c23"/></g><text class="ap-voice-quality" y="-71" text-anchor="middle" font-size="10" fill="#fff4d6" stroke="#171035" stroke-width="3" paint-order="stroke fill" aria-hidden="true"></text><title></title>`;
     const q = (s) => g.querySelector(s);
-    return { g, background: q('.ap-face-bg'), initial: q('.ap-face-initial'), photo: q('image'), label: q('.ap-nameplate text'), pill: q('.ap-nameplate rect'), title: q('title'), short: live ? 9 : 16 };
+    return { g, background: q('.ap-face-bg'), initial: q('.ap-face-initial'), photo: q('image'), label: q('.ap-nameplate text'), pill: q('.ap-nameplate rect'), quality: q('.ap-voice-quality'), title: q('title'), short: live ? 9 : 16 };
   }
   function patchToken(t, p, compact) {
     const c = color(p.color, '#7266bd'), a = image(p.avatar), name = p.name || 'Sem nome';
-    const attrs = [name, c, a, !!p.me, !!p.muted, !!p.deafened, !!p.sharing, !!p.bot, !!p.host, compact];
+    const attrs = [name, c, a, !!p.me, !!p.muted, !!p.deafened, !!p.sharing, !!p.bot, !!p.host, compact, p.quality?.label];
     if (!sameFields(t.attrs, attrs)) {
       t.attrs = attrs;
       setAttr(t.background, 'fill', c); setAttr(t.initial, 'fill', ink(c)); setText(t.initial, initial(name));
@@ -832,7 +832,9 @@
       setAttr(t.pill, 'width', w); setAttr(t.pill, 'x', -w / 2);
       const status = [p.me && 'você', p.bot && 'DJ', p.host && 'anfitrião', p.deafened ? 'sem áudio' : p.muted && 'microfone desligado', p.sharing && 'ao vivo'].filter(Boolean);
       const full = status.length ? `${name} · ${status.join(' · ')}` : name;
-      setText(t.title, full); setAttr(t.g, 'aria-label', `Opções de ${full}`);
+      const info = p.quality ? `${full} · ${p.quality.label}` : full;
+      setText(t.title, info); setAttr(t.g, 'aria-label', `Opções de ${info}`);
+      setText(t.quality, p.quality ? `${{direct: '↔', relay: '↪', bad: '!'}[p.quality.state]} ${p.quality.ms == null ? '' : `${p.quality.ms} ms`}` : '');
       t.g.classList.toggle('ap-is-muted', !!p.muted || !!p.deafened);
       t.g.classList.toggle('ap-is-deaf', !!p.deafened);
       t.g.classList.toggle('ap-is-streaming', !!p.sharing);

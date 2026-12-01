@@ -179,8 +179,9 @@
       return el;
     }, (el, u) => {
       paintAvatar(el.firstElementChild, u.name, u.color, u.avatar);
-      prop(el, 'title', u.name);
-      if (interactive) { attr(el, 'aria-label', `Opções de ${u.name}`); el.snUid = u.id; }
+      prop(el, 'title', u.quality ? `${u.name} · ${u.quality.label}` : u.name);
+      if (interactive) { attr(el, 'aria-label', `Opções de ${el.title}`); el.snUid = u.id; }
+      if (interactive) window.ResenhaSkins.voiceBadge(el, u.quality);
     });
   }
 
@@ -290,7 +291,9 @@
       hide(el.querySelector('.sn-live-chip'), !sharing);
       text(el.querySelector('.sn-seat-status > span:last-child'), sharing ? '' : u.me ? 'Você' : u.deafened ? 'Áudio desligado' : u.muted ? 'Microfone mudo' : u.bot ? 'DJ' : '');
       attr(el, 'aria-label', `Opções de ${u.name}${sharing ? ', ao vivo' : ''}${u.deafened ? ', áudio desligado' : u.muted ? ', microfone mudo' : ''}`);
-      prop(el, 'title', u.name);
+      if (u.quality) attr(el, 'aria-label', `${el.getAttribute('aria-label')} · ${u.quality.label}`);
+      prop(el, 'title', u.quality?.label || u.name);
+      window.ResenhaSkins.voiceBadge(el, u.quality);
     });
     const lower = q('.sn-lower');
     const active = model.live.length;

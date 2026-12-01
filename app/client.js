@@ -6,6 +6,7 @@ import { createRoomUI } from './room-ui.js';
 import { createMusic } from './music.js';
 import { createOverlayClient } from './overlay-client.js';
 import { clientIdentitySecret } from './client-identity.js';
+import { readVoiceStats, classifyVoice, patchVoiceQuality } from './voice-check.js';
 // Resenha: cliente (UI + voz WebRTC + chat + DJ). Módulo ES.
 let RnnoiseWorkletNode;
 let roomUI = null;
@@ -1375,7 +1376,7 @@ function renderChannels() {
     const us = usersIn(c.id), live = us.some((u) => u.sharing);
     const since = us.filter((u) => u.voiceSince).map((u) => u.voiceSince);
     return `<div class="channel voice nsb-ch ${V.joined && V.channel === c.id ? 'connected' : ''} ${live ? 'is-live' : ''}" draggable="true" data-vch="${esc(c.id)}">${icon('volume', 16)}<span class="cn">${esc(c.name)}</span><span class="timer" data-since="${since.length ? Math.min(...since) : ''}"></span><button class="ch-edit" data-edit="${esc(c.id)}" title="Editar canal">${icon('settings', 14)}</button></div>
-      ${us.length ? `<div class="voice-users nsb-who">${us.map((u) => `<div class="vu ${isSpeaking(u.id) ? 'speaking' : ''} ${u.id === DJ_ID ? 'is-dj' : ''}" data-uid="${esc(u.id)}">${avatarHTML(u)}<span class="nm">${listName(u)}${u.isHost ? `<span class="host-ic" title="Anfitrião">${icon('crown', 12)}</span>` : ''}${u.id === DJ_ID ? '<span class="tag bot">BOT</span>' : ''}</span><span class="st">${statusIcons(u)}</span></div>`).join('')}</div>` : ''}`;
+      ${us.length ? `<div class="voice-users nsb-who">${us.map((u) => `<div class="vu ${isSpeaking(u.id) ? 'speaking' : ''} ${u.id === DJ_ID ? 'is-dj' : ''}" data-uid="${esc(u.id)}">${avatarHTML(u)}<span class="nm">${listName(u)}${u.isHost ? `<span class="host-ic" title="Anfitrião">${icon('crown', 12)}</span>` : ''}${u.id === DJ_ID ? '<span class="tag bot">BOT</span>' : ''}</span><span class="st">${statusIcons(u)}</span>${voiceQualityHTML(u)}</div>`).join('')}</div>` : ''}`;
   }).join('');
   tickTimers();
 }
@@ -1525,7 +1526,7 @@ function updateTile(key, u, isScreen) {
     if (body.dataset.sig !== sig) { body.dataset.sig = sig; body.innerHTML = avatarHTML(u, 'tile-av'); }
     const self = u.id === S.myId, live = self ? !!V.screen : u.sharing;
     const muted = self ? V.muted || V.deafened : u.muted || u.deafened;
-    t.querySelector('.label').innerHTML = (self && muted ? '<span class="mute-tag">mudo</span>' : u.deafened ? icon('headphonesOff', 14) : u.muted ? icon('micOff', 14) : '') + `<span>${nameHTML(u)}</span>`;
+    t.querySelector('.label').innerHTML = (self && muted ? '<span class="mute-tag">mudo</span>' : u.deafened ? icon('headphonesOff', 14) : u.muted ? icon('micOff', 14) : '') + `<span>${nameHTML(u)}</span>${voiceQualityHTML(u)}`;
     const watching = self ? !V.previewHidden : V.watching.has(u.id);
     const tools = t.querySelector('.tile-tools');
     // O selo não é uma ação; sair continua na barra da live.
@@ -1721,7 +1722,7 @@ function renderAll() { overlayClient?.sync(); renderSidebar(); renderCall(); ren
 // A live chega como MediaStream: o tema cria o próprio <video muted> e respeita a proporção real (videoWidth/videoHeight).
 function skinUser(u) {
   return { id: u.id, name: u.name, color: u.color || '#5865f2', nameColor: u.nameColor || u.color, avatar: u.avatar || '', me: u.id === S.myId, host: !!u.isHost, bot: u.id === DJ_ID,
-    speaking: isSpeaking(u.id), muted: !!(u.muted || u.deafened), deafened: !!u.deafened, sharing: !!u.sharing, voice: u.voiceChannel || null };
+    quality: voiceQuality(u), speaking: isSpeaking(u.id), muted: !!(u.muted || u.deafened), deafened: !!u.deafened, sharing: !!u.sharing, voice: u.voiceChannel || null };
 }
 function skinModel() {
   if ($('#main').classList.contains('hidden')) return null;
@@ -2098,7 +2099,50 @@ function tickSpeaking() {
   }
   if (changed) refreshSpeaking();
 }
+function voiceQuality(u) {
+  return V.joined && u.voiceChannel === V.channel ? V.peers.get(u.id)?.voiceQuality : null;
+}
+function voiceQualityHTML(u) {
+  if (!V.joined || u.voiceChannel !== V.channel || u.id === S.myId || u.id === DJ_ID) return '';
+  const badge = document.createElement('span');
+  badge.className = 'voice-quality'; badge.dataset.voiceQuality = u.id;
+  patchVoiceQuality(badge, voiceQuality(u));
+  return badge.outerHTML;
+}
+let qualityTimer, qualityRunning = false;
+function qualityActive() { return V.joined && V.windowVisible && !document.hidden && document.hasFocus(); }
+function syncVoiceQuality() {
+  if (!qualityActive()) {
+    clearTimeout(qualityTimer); qualityTimer = null;
+    // Não misturar os contadores de pacotes com o intervalo que não foi observado.
+    for (const peer of V.peers.values()) peer.voiceStats = null;
+  } else if (!qualityTimer && !qualityRunning) qualityTimer = setTimeout(sampleVoiceQuality, 2000);
+}
+async function sampleVoiceQuality() {
+  qualityTimer = null;
+  if (!qualityActive()) return;
+  qualityRunning = true;
+  const attempt = V.voiceAttempt;
+  try {
+    const updated = new Map();
+    await Promise.all([...V.peers].map(async ([id, p]) => {
+      if (S.users.get(id)?.voiceChannel !== V.channel) return;
+      const raw = await p.pc.getStats().catch(() => null);
+      if (!qualityActive() || V.voiceAttempt !== attempt || V.peers.get(id) !== p) return;
+      if (raw) p.voiceStats = readVoiceStats(raw, p.voiceStats, p.voiceTransceiver?.mid);
+      const quality = classifyVoice(p.pc.connectionState, p.voiceStats);
+      if (p.voiceQuality?.label === quality?.label) return;
+      p.voiceQuality = quality;
+      updated.set(id, quality);
+    }));
+    if (updated.size && qualityActive() && V.voiceAttempt === attempt) {
+      for (const el of $$('[data-voice-quality]')) if (updated.has(el.dataset.voiceQuality)) patchVoiceQuality(el, updated.get(el.dataset.voiceQuality));
+      syncSkinSoon();
+    }
+  } finally { qualityRunning = false; syncVoiceQuality(); }
+}
 function syncVoiceTimers() {
+  syncVoiceQuality();
   if (V.joined || V.testing) V.micTimer ??= setInterval(tickMic, MIC_TICK);
   else { clearInterval(V.micTimer); V.micTimer = null; }
   if (V.joined) {
@@ -2165,6 +2209,7 @@ function getPeer(uid) {
   const voiceTrack = (!WEB_VIEWER || WEB_VOICE) && V.dest.stream.getAudioTracks()[0];
   if (voiceTrack) { const sender = pc.addTrack(voiceTrack, V.dest.stream); tuneSender(sender, { maxBitrate: 96000 }); }
   else pc.addTransceiver('audio', { direction: 'recvonly' });
+  p.voiceTransceiver = pc.getTransceivers?.()[0];
   const watching = V.watching.get(uid);
   if (watching) sig(uid, watchMsg(watching));
   return p;
@@ -4429,8 +4474,9 @@ function setBackgroundFocus(focused) {
 window.addEventListener('blur', () => setBackgroundFocus(false));
 window.addEventListener('focus', () => setBackgroundFocus(true));
 setBackgroundFocus(document.hasFocus());
-native?.onWindowVisible?.((visible) => { V.windowVisible = visible; if (!visible && V.focus === 'screen:' + S.myId) V.focus = null; syncBgPaused(); syncWatchingVisibility(); renderCall(); });
-document.addEventListener('visibilitychange', () => { if (!native) { V.windowVisible = !document.hidden; renderCall(); } syncBgPaused(); syncWatchingVisibility(); });
+for (const event of ['focus', 'blur']) addEventListener(event, syncVoiceQuality);
+native?.onWindowVisible?.((visible) => { V.windowVisible = visible; syncVoiceQuality(); if (!visible && V.focus === 'screen:' + S.myId) V.focus = null; syncBgPaused(); syncWatchingVisibility(); renderCall(); });
+document.addEventListener('visibilitychange', () => { if (!native) { V.windowVisible = !document.hidden; renderCall(); } syncBgPaused(); syncWatchingVisibility(); syncVoiceQuality(); });
 // Modo compatibilidade (sem GPU): animações reduzidas, como em "Reduzir animações".
 native?.captureInfo?.().then((info) => { if (info?.compatibility) document.documentElement.classList.add('reduce-motion'); }).catch(() => {});
 bind();

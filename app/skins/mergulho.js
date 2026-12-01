@@ -143,10 +143,11 @@
     }
     function patchPerson({ el, av, face, seal, name, ping }, user) {
       const status = user.sharing ? 'Ao vivo' : user.deafened ? 'Sem áudio' : user.muted ? 'Mudo' : user.me ? 'Você' : user.bot ? 'DJ' : user.host ? 'Anfitrião' : user.voice ? 'Na call' : 'Na sala';
-      const hasPing = Number.isFinite(user.ping) && user.ping >= 0;
+      const quality = user.quality;
       avatar(av, user.name, user.color, user.avatar);
-      label(el, `${user.name} · ${status}${!face && hasPing ? ` · ${Math.round(user.ping)} ms` : ''}`);
-      if (!face) { text(seal, status); text(name, user.name); show(ping.parentElement, hasPing); text(ping, hasPing ? `${Math.round(user.ping)} ms` : ''); }
+      label(el, `${user.name} · ${status}${quality ? ` · ${quality.label}` : ''}`);
+      if (!face) { text(seal, status); text(name, user.name); show(ping.parentElement, !!quality); }
+      window.ResenhaSkins.voiceBadge(face ? el : ping.parentElement, quality, ping);
       el.classList.toggle('is-live', !!user.sharing);
       el.classList.toggle('is-muted', !!(user.muted || user.deafened));
       if (name) {
