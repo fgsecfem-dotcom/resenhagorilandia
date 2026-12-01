@@ -19,7 +19,7 @@ VIAddVersionKey /LANG=1046 "CompanyName" "${PUBLISHER}"
 VIAddVersionKey /LANG=1046 "LegalCopyright" "${PUBLISHER}"
 
 !ifdef SIGNTOOL
-  ; Assina só os dois executáveis do NSIS, sem tocar no payload EVS.
+  ; Assina só os dois executáveis do NSIS, sem tocar nos arquivos do app.
   !uninstfinalize '"${SIGNTOOL}" sign /a /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "%1"' = 0
   !finalize '"${SIGNTOOL}" sign /a /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "%1"' = 0
 !endif

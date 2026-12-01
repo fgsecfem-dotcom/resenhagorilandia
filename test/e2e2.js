@@ -8,10 +8,6 @@ const ELECTRON = require(path.join(ROOT, 'node_modules', 'electron'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SHOTS = path.join(__dirname, 'shots'); fs.mkdirSync(SHOTS, { recursive: true });
 
-// yt-dlp já baixado pro perfil de teste (pula o download de 17MB)
-const binSrc = path.join(ROOT, '..', 'resenha-bin-test', 'yt-dlp.exe');
-for (const p of ['testeA']) { const d = path.join(process.env.APPDATA, 'Resenha-' + p, 'bin'); fs.mkdirSync(d, { recursive: true }); if (fs.existsSync(binSrc) && !fs.existsSync(path.join(d, 'yt-dlp.exe'))) fs.copyFileSync(binSrc, path.join(d, 'yt-dlp.exe')); }
-
 function launch(profile, port) {
   const p = spawn(ELECTRON, [ROOT, `--profile=${profile}`, `--remote-debugging-port=${port}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'], { stdio: ['ignore', 'pipe', 'pipe'] });
   p.stdout.on('data', (d) => process.env.V && process.stdout.write(`[${profile}] ${d}`));

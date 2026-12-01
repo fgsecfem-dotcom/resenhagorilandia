@@ -3195,7 +3195,7 @@ function userMenu(e, uid) {
 // Transferir anfitrião (clique direito > "Tornar anfitrião"): a pessoa passa a hospedar e você continua na sala como convidado.
 async function transferHost(uid) {
   const u = S.users.get(uid); if (!u || !S.isHost || !native) return;
-  const ok = await confirmModal('Tornar ' + u.name + ' anfitrião?', 'A sala passa a rodar no PC de ' + esc(u.name) + ' e todo mundo reconecta sozinho em alguns segundos. Você continua na sala como convidado. Canais, conversa e DJ vão junto; os arquivos já enviados ficam no seu PC.', 'Transferir', false);
+  const ok = await confirmModal('Tornar ' + u.name + ' anfitrião?', 'A sala passa a rodar no PC de ' + esc(u.name) + ' e todo mundo reconecta sozinho em alguns segundos. Você continua na sala como convidado. Canais e conversa vão junto; os arquivos já enviados ficam no seu PC.', 'Transferir', false);
   if (ok && S.isHost) { wsSend({ t: 'transfer-host', to: uid }); toast('Passando a sala para ' + u.name + '…', '', 4000); }
 }
 
