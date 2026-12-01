@@ -23,9 +23,7 @@ export function releaseNews(platform) {
       text: (web ? 'Teste o microfone antes da primeira call.' : 'Teste o microfone antes da primeira call ou em Configurações › Voz.') + ' Na call, use “Não estão me ouvindo?” se precisar de ajuda.', ...(!web && { tab: 'voz', action: 'Experimentar em Voz' }) },
     { id: 'conexao', title: 'O que está rolando com a conexão', image: 'skins/news-conexao.webp',
       text: 'Na call, veja ao lado de cada pessoa se a conexão é direta, passa pelo repasse ou está ruim.' },
-    // Modo jogo/Ilha: fora até a Ilha ser aprovada. Para recolocar, gere um thumb com o interruptor
-    // DESLIGADO em Configurações › Desempenho (skins/news-jogo.webp) e devolva este item:
-    // ...(windows ? [{ id: 'jogo', title: 'Modo jogo, se você quiser', image: 'skins/news-jogo.webp',
-    //   text: 'Vem desligado. Para jogar com o Resenha mais leve, ative em Configurações › Desempenho: ao focar um jogo, os efeitos visuais pausam. Voz, live e DJ continuam.' }] : []),
+    ...(windows ? [{ id: 'jogo', title: 'Modo jogo', image: 'skins/news-jogo.webp',
+      text: 'Ao focar um jogo, o Resenha pausa os efeitos visuais e dá prioridade ao jogo. Voz, live e DJ continuam. Vem ligado; dá para desligar em Configurações › Desempenho.', tab: 'desempenho', action: 'Ver em Desempenho' }] : []),
   ];
 }

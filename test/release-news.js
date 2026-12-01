@@ -40,8 +40,9 @@ test('os destaques da rodada estão no cartão e o celular não promete recursos
   const { releaseNews } = await load;
   const desktop = releaseNews('win32');
   const web = releaseNews('web');
-  assert.deepEqual(desktop.map(({ id }) => id), ['temas', 'sala', 'espera', 'microfone', 'conexao']);
+  assert.deepEqual(desktop.map(({ id }) => id), ['temas', 'sala', 'espera', 'microfone', 'conexao', 'jogo']);
+  assert.match(desktop.find(({ id }) => id === 'jogo').text, /Vem ligado/);
   assert.deepEqual(web.map(({ id }) => id), ['temas', 'sala', 'espera', 'microfone', 'conexao']);
   assert.match(desktop.find(({ id }) => id === 'espera').text, /bandeja/);
-  assert.doesNotMatch(web.map(({ text }) => text).join(' '), /bandeja|gire o Apê/);
+  assert.doesNotMatch(web.map(({ text }) => text).join(' '), /bandeja|gire o Apê|Modo jogo|Desempenho/);
 });

@@ -47,7 +47,7 @@ const settings = Object.assign({
   voiceFx: 'normal', pitchSemis: 0, theme: 'resenha', themeColor: 'auto', stageStyle: 'roda',
   ...Object.fromEntries(Object.values(SHORTCUTS).map(([k]) => [k, ''])), pttRelease: 0, chatWidth: 360, sidebarWidth: 264,
   layout: ['sidebar', 'call', 'chat'], tileOrder: [], pipCorner: 'br', fontScale: 100, compact: false, reduceMotion: 'auto', keepAnimatingInBackground: false, appIcon: 'quentinha', translucent: true,
-  userVolumes: {}, userMuted: {}, streamVolumes: {}, perfTelemetry: true, gameModeEnabled: false,
+  userVolumes: {}, userMuted: {}, streamVolumes: {}, perfTelemetry: true, gameModeEnabled: true,
 }, LS.get('settings', {}));
 // Migração do antigo padrão desligado; o desligado explícito da nova opção é preservado.
 if (!LS.get('motionAuto', false)) { if (settings.reduceMotion === false) settings.reduceMotion = 'auto'; LS.set('settings', settings); LS.set('motionAuto', true); }
@@ -4141,8 +4141,8 @@ async function openSettings(tab = 'voz') {
         <p class="muted small">No Windows, escolha uma tecla só para falar. Com o atalho definido, mantenha o microfone ligado e segure a tecla para transmitir.</p>
       </div>
       ${overlayClient?.supported ? `<div class="tp hidden" data-p="desempenho"><div class="settings-grid">
-        <div class="field"><label class="check"><input type="checkbox" id="st-game-mode" aria-describedby="st-game-note" ${settings.gameModeEnabled === true ? 'checked' : ''}> Modo jogo automático (experimental)</label>
-          <p class="muted small" id="st-game-note">Desligado por padrão. Ligado, quando um jogo está em primeiro plano o Resenha pausa os efeitos visuais e dá prioridade ao jogo; voz, live e DJ continuam. Só então ele acompanha a janela em foco.</p>
+        <div class="field"><label class="check"><input type="checkbox" id="st-game-mode" aria-describedby="st-game-note" ${settings.gameModeEnabled !== false ? 'checked' : ''}> Modo jogo automático</label>
+          <p class="muted small" id="st-game-note">Ligado por padrão. Quando um jogo está em primeiro plano, o Resenha pausa os efeitos visuais e dá prioridade ao jogo; voz, live e DJ continuam. No nosso teste com Path of Exile 2, o jogo rodou com o mesmo FPS de quando estava sozinho.</p>
           <p class="muted small" id="st-game-status" role="status" ${gameMode.active ? '' : 'hidden'}>Modo jogo ativo</p></div>
       </div></div>` : ''}
       ${overlayClient ? overlayClient.panelHTML() : ''}
