@@ -2071,6 +2071,7 @@ function openMicCheck({ first = false, done } = {}) {
     const revision = generation;
     const device = settings.inputDevice;
     hear.checked = false; hear.disabled = true; meter.value = 0;
+    if (skip) { skip.classList.remove('primary'); start.classList.add('primary'); skip.textContent = 'Pular e entrar'; }
     start.textContent = 'Abrindo…'; start.disabled = true;
     status('Abrindo o microfone…');
     try {
@@ -2094,12 +2095,11 @@ function openMicCheck({ first = false, done } = {}) {
         meter.value = issue ? 0 : clamp((db + 65) / 55, 0, 1);
         if (issue) { status(micHint(issue)); return; }
         const low = micLevelIssue(db);
-        if (!low) { loudAt = now; heard = true; status('Seu microfone está captando som.'); }
+        if (!low) { loudAt = now; heard = true; status('Seu microfone está captando som.'); if (skip && !skip.classList.contains('primary')) { skip.textContent = 'Entrar na call'; skip.classList.add('primary'); start.classList.remove('primary'); } }
         else if (now - loudAt > 1800) status(micHint(low));
         else if (!heard) status('Fale normalmente para ver o nível subir.');
       };
       hear.disabled = false; refreshInputs(); tick(); loop = setInterval(tick, 100);
-      if (skip) skip.textContent = 'Entrar na call';
     } catch (error) {
       if (revision !== generation) return;
       stop(); status(micHint(micCaptureIssue(error)));
