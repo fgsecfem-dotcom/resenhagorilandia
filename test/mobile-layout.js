@@ -442,7 +442,10 @@ app.whenReady().then(async () => {
       await measure('cartão de pessoa (Sala)', ['#cv', '#ctx-menu .ctx-item.check', '#cdm'], '#ctx-menu');
       await back('#ctx-menu:not(.hidden):not([inert])');
       await settings();
-      await measure('temas', ['#web-name', '#web-color', '#web-motion', '[data-web-theme]', `${modal} [data-close]`], modal);
+      await click('#st-tab-aparencia');
+      await measure('temas', ['#web-motion', '[data-web-theme]', `${modal} [data-close]`], modal);
+      await click('[data-settings-back]'); await click('#st-tab-perfil');
+      await measure('perfil', ['#web-name', '#web-color', `${modal} [data-close]`], modal);
       await back(modal);
       await pane('chat');
       await measure('chat', ['#input', '#btn-send', '#btn-attach', '.right-nav [data-right=dm]', '.msg.mine .msg-web-menu'], '#chat');
