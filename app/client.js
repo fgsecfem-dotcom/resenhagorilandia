@@ -890,7 +890,7 @@ async function joinByCode(codeText, password, { signal, onStatus } = {}) {
         const note = P ? ' O celular não pode abrir a sala.' : '';
         if (!waitingVisible) {
           waitingVisible = true;
-          setHomeStatus(`A sala ${code} está fechada agora. Você entra sozinho assim que alguém do grupo abrir.${note}`, { note: true, actions });
+          setHomeStatus(`Ainda não encontrei a sala ${code}. Confere se o código está certo; se estiver, você entra sozinho assim que alguém do grupo abrir.${note}`, { note: true, actions });
         }
         await waitForRoom(backoff, signal);
         backoff = Math.min(backoff * 2, 20000);
