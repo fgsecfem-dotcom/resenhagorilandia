@@ -23,7 +23,7 @@ export function createOverlayClient(d) {
   function pushConfig() {
     if (!supported) return;
     appReduceMotion = appMotionReduced();
-    native.overlay.config({ ...cfg, key: cfg.key || defaultKey, gameModeEnabled: settings.gameModeEnabled !== false, appReduceMotion })
+    native.overlay.config({ ...cfg, key: cfg.key || defaultKey, gameModeEnabled: settings.gameModeEnabled === true, appReduceMotion })
       .then((s) => applyGameMode?.(s.gameMode === true)).catch(() => {});
   }
   const live = () => supported && (cfg.enabled || !!training);

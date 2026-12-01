@@ -48,7 +48,8 @@ static class Foreground {
     [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder name, ref uint size);
-    static UIntPtr rectTimer, keyTimer;
+    static UIntPtr rectTimer, keyTimer, verifyTimer, beatTimer;
+    static int verifyLeft;
 
     static void Write(string s) { output.WriteLine(s); }
     static string Image(uint pid) {
@@ -74,7 +75,12 @@ static class Foreground {
         if (force || value != last) { last = value; Write(value); }
     }
     static void OnEvent(IntPtr hook, uint ev, IntPtr hwnd, int obj, int child, uint tid, uint time) {
-        if (ev == Focus) Snapshot(hwnd, false);
+        if (ev == Focus) {
+            Snapshot(hwnd, false);
+            // O Windows às vezes anuncia janelas passageiras e não avisa quando o foco volta: confere de novo.
+            verifyLeft = 2; if (verifyTimer != UIntPtr.Zero) KillTimer(IntPtr.Zero, verifyTimer);
+            verifyTimer = SetTimer(IntPtr.Zero, UIntPtr.Zero, 150, IntPtr.Zero);
+        }
         else if (hwnd == current && obj == 0 && child == 0 && rectTimer == UIntPtr.Zero)
             rectTimer = SetTimer(IntPtr.Zero, UIntPtr.Zero, 80, IntPtr.Zero);
     }
@@ -128,11 +134,18 @@ static class Foreground {
         thread = GetCurrentThreadId(); Msg msg; PeekMessage(out msg, IntPtr.Zero, 0, 0, 0);
         var hook = SetWinEventHook(Focus, Focus, IntPtr.Zero, Callback, 0, 0, 0); // WINEVENT_OUTOFCONTEXT
         if (hook == IntPtr.Zero) return 2;
+        // Rede de segurança: o Windows pode trocar o foco sem avisar (visto com janelas em tela cheia). Confere a cada 2 s.
+        beatTimer = SetTimer(IntPtr.Zero, UIntPtr.Zero, 2000, IntPtr.Zero);
         new Thread(Read) { IsBackground = true }.Start();
         try {
             while (GetMessage(out msg, IntPtr.Zero, 0, 0) > 0) {
                 if (msg.Id == Command) { string item; while (Inbox.TryDequeue(out item)) if (!RunCommand(item)) return 0; }
                 else if (msg.Id == Timer && msg.W == keyTimer) PollKey();
+                else if (msg.Id == Timer && msg.W == beatTimer) Snapshot(GetForegroundWindow(), false);
+                else if (msg.Id == Timer && msg.W == verifyTimer) {
+                    KillTimer(IntPtr.Zero, verifyTimer); verifyTimer = UIntPtr.Zero; Snapshot(GetForegroundWindow(), false);
+                    if (--verifyLeft > 0) verifyTimer = SetTimer(IntPtr.Zero, UIntPtr.Zero, 1500, IntPtr.Zero);
+                }
                 else if (msg.Id == Timer && msg.W == rectTimer) {
                     KillTimer(IntPtr.Zero, rectTimer); rectTimer = UIntPtr.Zero; Snapshot(GetForegroundWindow(), false);
                 } else DispatchMessage(ref msg);

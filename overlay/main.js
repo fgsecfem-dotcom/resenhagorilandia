@@ -19,7 +19,7 @@ function createOverlay({ BrowserWindow, globalShortcut, screen, ipcMain, getMain
   },
 }) {
   const enabledPlatform = platform === 'win32';
-  let cfg = { enabled: false, gameModeEnabled: true, key: '`', mode: 'jogos', fullscreen: false, games: [], corner: 'tc', perGame: {}, opacity: 85, musicRest: 'sempre', reduceMotion: false, hintsLeft: 3 };
+  let cfg = { enabled: false, gameModeEnabled: false, key: '`', mode: 'jogos', fullscreen: false, games: [], corner: 'tc', perGame: {}, opacity: 85, musicRest: 'sempre', reduceMotion: false, hintsLeft: 3 };
   let helper = null, helperReady = false, waiters = [], holdTimer = null, lastToggle = 0, retryTimer = null, retrySpent = false;
   let win = null, fg = null, active = false, gameMode = false, priorityPid = 0, priorityBefore = 0, demo = false, demoTimer = null, registered = '', idleTimer = null, shrinkTimer = null;
   let size = { w: 0, h: 0 }, cache = {}, dragBase = null, anchorSent = '';
@@ -212,7 +212,7 @@ function createOverlay({ BrowserWindow, globalShortcut, screen, ipcMain, getMain
     const wasKey = cfg.key;
     if (!fromMain(e)) return { supported: false };
     cfg = { ...cfg, ...(next || {}) };
-    cfg.gameModeEnabled = cfg.gameModeEnabled !== false;
+    cfg.gameModeEnabled = cfg.gameModeEnabled === true;
     cfg.games = (Array.isArray(cfg.games) ? cfg.games : []).map((g) => String(g).toLowerCase()).slice(0, 200);
     if (!validKey(cfg.key)) cfg.key = wasKey;
     if (!enabledPlatform) return { supported: false };
