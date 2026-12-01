@@ -1315,6 +1315,7 @@ function handle(m) {
       if (m.user.id !== S.myId && V.joined) {
         const wasHere = prev.voiceChannel === V.channel, isHere = m.user.voiceChannel === V.channel;
         const quiet = Date.now() < (S.quietUntil || 0);
+        if (!wasHere && isHere) ensureVoicePeerSoon(m.user.id);
         if (!wasHere && isHere && !quiet) { sfx('join'); toast(m.user.name + ' entrou na call', '', 2600); if (mayNotify() && (document.hidden || !document.hasFocus())) native?.notify?.({ title: m.user.name + ' entrou na call', body: (chanById(V.channel)?.name || 'Call') + ' · ' + (S.roomName || 'Resenha') }); }
         if (wasHere && !isHere) { if (!quiet) sfx('leave'); closePeer(m.user.id); }
         // Som quando um amigo da call começa (sobe) ou encerra (desce) uma live.
@@ -2206,6 +2207,15 @@ async function openVoiceHelp() {
   $('#voice-help-result', m.el).textContent = restarted ? `A conexão com ${retry.name} caiu: aguarde enquanto tento reconectar.` : result.text;
 }
 
+// Entrada simultânea: se os dois entram na call no mesmo instante, nenhum vê o outro na lista ao entrar, e ninguém cria a ligação.
+// Quem já está na call espera a oferta de quem chegou; se ela não vier em 1,5 s, cria a ligação (a negociação perfeita resolve o cruzamento).
+function ensureVoicePeerSoon(uid) {
+  const channel = V.channel;
+  setTimeout(() => {
+    const u = S.users.get(uid);
+    if (V.joined && V.channel === channel && u && u.voiceChannel === channel && !V.peers.has(uid)) getPeer(uid);
+  }, 1500);
+}
 async function joinVoice(channelId) {
   channelId = channelId || voiceChannels()[0]?.id;
   if (!channelId) return;
