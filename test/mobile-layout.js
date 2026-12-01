@@ -358,12 +358,13 @@ app.whenReady().then(async () => {
   };
   const setTheme = async theme => {
     await settings();
+    await click('#st-tab-aparencia');
     await click(`[data-web-theme=${theme}]`);
     await wait(`document.documentElement.dataset.tk === '${theme}'`);
     const labels = await ev(`({
-      titles:[...document.querySelectorAll('${modal} .section-title')].map(x => x.textContent),
+      titles:[...document.querySelectorAll('${modal} .settings-row-title')].map(x => x.textContent),
       note:document.querySelector('${modal} .web-theme-note')?.textContent || '',
-      colorOnly:[...document.querySelectorAll('${modal} .web-theme-note + .theme-grid [data-web-theme]')].map(x => x.dataset.webTheme),
+      colorOnly:[...(document.querySelector('${modal} .web-theme-note')?.closest('.settings-row').querySelectorAll('[data-web-theme]') || [])].map(x => x.dataset.webTheme),
       skinActive:window.ResenhaSkins?.active || null,
       roomMap:!!document.querySelector('#web-nav [data-mobile-pane=call]')
     })`);
@@ -441,7 +442,10 @@ app.whenReady().then(async () => {
       await measure('cartão de pessoa (Sala)', ['#cv', '#ctx-menu .ctx-item.check', '#cdm'], '#ctx-menu');
       await back('#ctx-menu:not(.hidden):not([inert])');
       await settings();
-      await measure('temas', ['#web-name', '#web-color', '#web-motion', '[data-web-theme]', `${modal} [data-close]`], modal);
+      await click('#st-tab-aparencia');
+      await measure('temas', ['#web-motion', '[data-web-theme]', `${modal} [data-close]`], modal);
+      await click('[data-settings-back]'); await click('#st-tab-perfil');
+      await measure('perfil', ['#web-name', '#web-color', `${modal} [data-close]`], modal);
       await back(modal);
       await pane('chat');
       await measure('chat', ['#input', '#btn-send', '#btn-attach', '.right-nav [data-right=dm]', '.msg.mine .msg-web-menu'], '#chat');

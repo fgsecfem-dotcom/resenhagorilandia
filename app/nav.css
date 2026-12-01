@@ -174,56 +174,104 @@ html[data-tk] #sidebar #sidebar-toggle:hover { background: var(--hover); color: 
 .nmenu .n-cover { height: 76px; margin-bottom: 2px; border-radius: 8px 8px 4px 4px; background: center / cover no-repeat var(--bg-panel); }
 
 
-/* Configurações: cabeçalho e rodapé fixos no fluxo; só o corpo rola. */
-#modal-root .settings-dialog { --settings-inset: 24px; flex-direction: column; overflow: hidden; }
-#modal-root .settings-dialog > header { align-items: center; padding: 16px var(--settings-inset) 8px; flex: none; }
-#modal-root .settings-dialog > .tabs { align-self: stretch; flex: none; width: auto; max-width: none; margin: 0 var(--settings-inset) 8px; padding: 0; flex-wrap: wrap; }
-#modal-root .settings-dialog > .tabs button { border: 0; min-height: 32px; padding: 4px 8px; }
-#modal-root .settings-dialog > .tabs button:first-child { margin-left: -8px; }
-#modal-root .settings-dialog > footer { flex: none; }
-#modal-root .settings-dialog .settings-switches { display: grid; margin-top: 12px; }
-#modal-root .settings-dialog .check { min-height: 40px; gap: 12px; align-items: center; text-align: left; }
-#modal-root .settings-dialog label.check > input[type="checkbox"] { background: color-mix(in srgb, var(--text-hi) 28%, var(--bg-main)); }
-#modal-root .settings-dialog label.check > input[type="checkbox"]:checked { background: #326851; }
-#modal-root .settings-dialog label.check > input[type="checkbox"]::before { background: #fff; box-shadow: none; }
-#modal-root .settings-dialog .settings-switch-note { margin: -4px 0 8px 52px; }
-#modal-root .settings-dialog :is(#st-sens-box, .ns-box) { margin-block: 8px; }
-#modal-root .settings-dialog [data-p="ilha"] > .settings-grid { grid-template-columns: minmax(0, 1fr); }
-#modal-root .settings-dialog [data-p="ilha"] .check + p { margin: -4px 0 0 52px; }
-#modal-root .settings-dialog :is(button, summary, input, select, textarea):focus-visible { outline: 2px solid var(--text-hi); outline-offset: 2px; }
-
-
-/* Aparência: o fundo continua visível durante a seleção. */
-#modal-root .overlay:has(> .settings-dialog) { background: #0006; transition: background 250ms var(--ease-out, ease-out); }
-#modal-root .overlay.with-appearance:has(> .settings-dialog) { background: transparent; backdrop-filter: none; }
-#modal-root .settings-dialog {
-  position: absolute; top: 50%; left: 50%; border-radius: 24px;
-  translate: -50% -50%;
-  transition: width 250ms var(--ease-out, ease-out), left 250ms var(--ease-out, ease-out), translate 250ms var(--ease-out, ease-out);
+/* Configurações: só o conteúdo rola; a moldura não depende da seção. */
+#modal-root .overlay:has(> .settings-dialog) { background: #0006; }
+#modal-root .overlay > .settings-dialog {
+  --settings-inset: 24px;
+  display: grid; grid-template: auto minmax(0, 1fr) auto auto / clamp(148px, 22vw, 202px) minmax(0, 1fr);
+  width: min(880px, calc(100% - 48px)); height: min(680px, calc(100% - 64px)); max-height: none;
+  overflow: hidden; border-radius: 24px; background: var(--bg-main); color: var(--text-hi);
 }
-#modal-root .with-appearance > .settings-dialog { --settings-inset: 16px; left: calc(100% - 12px); translate: -100% -50%; width: min(392px, calc(100% - 24px)); height: min(760px, calc(100vh - 48px)); }
-#modal-root .with-appearance > .settings-dialog > :is(.body, footer) { padding-inline: var(--settings-inset); }
-#modal-root .settings-dialog .settings-theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#modal-root .settings-dialog > header { grid-area: 1 / 2; align-items: center; gap: 12px; padding: 18px var(--settings-inset) 12px; }
+#modal-root .settings-dialog > header h2 { flex: 1; min-width: 0; font-size: clamp(23px, 3vw, 30px); font-weight: 750; letter-spacing: -.03em; }
+#modal-root .settings-dialog > .body { grid-area: 2 / 2; min-width: 0; min-height: 0; padding: 4px var(--settings-inset) 18px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+#modal-root .settings-dialog > footer { grid-area: 4 / 2; min-width: 0; border: 0; border-top: 1px solid var(--line); padding: 10px var(--settings-inset); border-radius: 0; background: var(--bg-main); }
+#modal-root .settings-dialog [hidden] { display: none; }
+.settings-nav {
+  grid-area: 1 / 1 / -1; overflow: auto; overscroll-behavior: contain; padding: 20px 10px;
+  background: var(--bg-side); border-inline-end: 1px solid var(--line);
+  --nav-text: var(--text-hi); --nav-hover: var(--hover); --nav-active: var(--active); --nav-mark: var(--link);
+}
+html.light[data-tk="resenha"] .settings-dialog:not(.web-settings) .settings-nav {
+  background: var(--c30); --nav-text: var(--side-text); --nav-hover: var(--side-hover); --nav-active: var(--side-active); --nav-mark: var(--focus-inv);
+}
+.settings-nav-title { display: flex; align-items: center; gap: 8px; padding: 7px 9px; color: var(--nav-text); font-size: 14px; font-weight: 750; }
+.settings-nav-items { display: grid; gap: 4px; margin-top: 16px; }
+.settings-nav-items button {
+  position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 40px;
+  border: 0; border-radius: 9px; padding: 8px 11px; background: transparent; color: var(--nav-text);
+  text-align: left; font: inherit; font-size: 14px; cursor: pointer; transition: background-color 150ms var(--ease-out);
+}
+.settings-nav-items button > .ic { flex: none; }
+.settings-nav-items button b { font-weight: 600; }
+.settings-nav-items button:hover { background: var(--nav-hover); }
+.settings-nav-items button[aria-current="page"] { background: var(--nav-active); }
+.settings-nav-items button[aria-current="page"]::before {
+  content: ""; position: absolute; inset-inline-start: 0; top: 50%; translate: 0 -50%;
+  width: 3px; height: 16px; border-radius: 2px; background: var(--nav-mark);
+}
+.settings-dialog .tp:not([hidden]) { display: grid; align-content: start; gap: 12px; animation: settings-section-in 150ms var(--ease-out) both; }
+@keyframes settings-section-in { from { opacity: .72; } }
+.settings-card { min-width: 0; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-panel); color: var(--text-hi); }
+.settings-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 43%); align-items: center; gap: 12px 18px; min-height: 58px; padding: 10px 0; }
+.settings-row + .settings-row, .settings-more > summary + .settings-row { border-top: 1px solid var(--line); }
+.settings-row-child .settings-copy { padding-inline-start: 16px; border-inline-start: 1px solid var(--line2); }
+.settings-row:has(:disabled) .settings-control { opacity: .58; }
+.settings-copy { min-width: 0; overflow-wrap: anywhere; }
+.settings-copy label, .settings-row-title { display: block; color: var(--text-hi); font-size: 14px; font-weight: 680; line-height: 1.3; }
+.settings-description { margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.settings-description :is(#st-game-status, #ov-mode):not(:empty):not([hidden]) { display: block; color: var(--text-hi); margin-top: 4px; }
+.settings-control { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.settings-control :is(select, input:not([type]), textarea) { width: min(100%, 248px); color: var(--text-hi); background-color: var(--bg-input); }
+.settings-control :is(button, input, select, textarea) { max-width: 100%; }
+.settings-control textarea { resize: vertical; }
+.settings-control input[type=color] { width: 44px; }
+.settings-control .kbd { min-width: min(106px, 100%); color: var(--text-hi); }
+.settings-control .btn { text-wrap: balance; }
+.settings-control .avatar { flex: none; width: 34px; height: 34px; }
+.settings-control .fx-grid { margin: 0; grid-template-columns: repeat(auto-fit, minmax(min(104px, 100%), 1fr)); }
+.settings-control .nfx-grid { width: 100%; grid-template-columns: repeat(auto-fit, minmax(66px, 1fr)); }
+.settings-row-wide { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.settings-row-wide .settings-control { display: block; }
+.settings-row-wide #st-card { width: min(100%, 308px); }
+.settings-range { display: flex; align-items: center; gap: 10px; width: min(100%, 290px); }
+.settings-range input { flex: 1; width: 0; min-width: 0; accent-color: var(--link); }
+.settings-range output { flex: none; min-width: 4ch; text-align: end; font-size: 13px; font-variant-numeric: tabular-nums; }
+.settings-switch { flex: none; position: relative; display: grid; place-items: center; width: 44px; height: 36px; }
+.settings-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.settings-switch input:disabled { cursor: not-allowed; }
+.settings-switch > span { width: 38px; height: 22px; position: relative; pointer-events: none; border-radius: 99px; border: 1px solid color-mix(in srgb, var(--text-hi) 55%, var(--bg-panel)); background: var(--bg-input); }
+.settings-switch > span::before { content: ""; position: absolute; inset: 3px auto auto 3px; width: 14px; height: 14px; background: var(--text-hi); border-radius: 50%; transition: transform 150ms var(--ease-out); }
+.settings-switch input:checked + span { background: var(--link); border-color: var(--link); }
+.settings-switch input:checked + span::before { transform: translateX(16px); background: var(--bg-main); }
+.settings-switch input:focus-visible + span { outline: 2px solid var(--focus, var(--text-hi)); outline-offset: 3px; }
+#modal-root :is(.settings-dialog,.settings-secondary) :is(button, summary, input, select, textarea):focus-visible { outline: 2px solid var(--focus, var(--text-hi)); outline-offset: 2px; }
+#modal-root .settings-dialog .settings-nav button:focus-visible { outline: 2px solid var(--nav-text); outline-offset: -2px; }
+.settings-dialog #st-ver { margin-inline-end: auto; color: var(--muted); }
+.settings-secondary { width: min(620px, 92vw); }
+#modal-root .settings-dialog .settings-theme-grid { grid-template-columns: repeat(auto-fit, minmax(min(124px, 100%), 1fr)); gap: 8px; }
 .modal .theme-card .settings-theme-thumb { display: block; width: 100%; height: auto; aspect-ratio: 19 / 6; object-fit: cover; object-position: center; border-radius: 7px; background: var(--bg-main); }
 #modal-root .settings-dialog .theme-card { padding: 4px 4px 6px; }
 #modal-root .settings-dialog .theme-card .tc-name { margin: 2px 4px 0; }
-.settings-theme-grid + .section-title, .settings-dialog .pal-block, .settings-more { margin-top: 12px; }
-.settings-palettes { display: flex; gap: 2px; overflow-x: auto; padding: 4px; margin-inline: -4px; }
+.settings-palettes { display: flex; flex-wrap: wrap; gap: 7px; padding: 4px; margin-inline: -4px; }
 .settings-palette { flex: none; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--bg-panel); color: var(--text-hi); cursor: pointer; }
 .settings-palette[aria-pressed="true"] { outline: 2px solid var(--text-hi); outline-offset: 1px; }
 .settings-swatch { display: block; width: 100%; height: 100%; border-radius: inherit; background: conic-gradient(var(--p60) 0 60%, var(--p30) 60% 90%, var(--p10) 90%); }
 .settings-auto { display: flex; justify-content: center; align-items: center; gap: 1px; font-size: 12px; }
-.settings-more { padding: 8px; border-top: 1px solid var(--line); }
-.settings-more > summary { padding-block: 8px; cursor: pointer; font-weight: 700; }
-#modal-root .settings-dialog .settings-more .settings-grid { grid-template-columns: minmax(0, 1fr); }
-.settings-undo { flex: none; align-self: center; margin: 4px 8px 8px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-panel); color: var(--text-hi); font-size: 13px; }
+.settings-more > summary { padding-block: 14px; cursor: pointer; font-size: 14px; font-weight: 680; }
+.settings-undo { grid-area: 3 / 2; justify-self: center; margin: 4px 8px 8px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-panel); color: var(--text-hi); font-size: 13px; }
 .settings-undo button { border: 0; padding: 6px 2px; background: transparent; color: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
-.settings-dialog [hidden] { display: none; }
 html.settings-crossfade::view-transition-group(root),
 html.settings-crossfade::view-transition-old(root), html.settings-crossfade::view-transition-new(root) { animation-duration: 150ms; animation-timing-function: var(--ease-out, ease-out); }
 html.settings-crossfade::view-transition { pointer-events: none; }
 html.reduce-motion #modal-root :is(.settings-dialog, .overlay:has(> .settings-dialog)) { transition: none; }
-html.reduce-motion #modal-root .settings-dialog .tp { animation: none; }
+html.reduce-motion #modal-root .settings-dialog :is(.tp, .settings-nav-items button) { animation: none; transition: none; }
+html.reduce-motion .settings-switch > span::before { transition: none; }
+@media (forced-colors: active) {
+  .settings-switch input { position: static; opacity: 1; }
+  .settings-switch > span { display: none; }
+  .settings-nav-items button[aria-current="page"] { border: 1px solid Highlight; }
+}
 
 
 .modal.invite-dialog .invite-primary { display: inline-flex; align-items: center; background: #ff8a3d; color: #20140c; }

@@ -50,7 +50,7 @@ assert.deepEqual([...ANCHORS], ['tl', 'tc', 'tr', 'bl', 'br']);
 
 // --- ilha e módulos carregam; o ajudante só lê ---
 for (const f of ['overlay/island.js', 'overlay/main.js', 'overlay/preload.js']) new vm.Script(fs.readFileSync(require.resolve('../' + f), 'utf8'), { filename: f });
-new vm.Script(fs.readFileSync(require.resolve('../app/overlay-client.js'), 'utf8').replace('export function', 'function'), { filename: 'overlay-client.js' });
+new vm.Script(fs.readFileSync(require.resolve('../app/overlay-client.js'), 'utf8').replace(/^import .*$/m, '').replace('export function', 'function'), { filename: 'overlay-client.js' });
 const ps = fs.readFileSync(require.resolve('../overlay/helper.ps1'), 'utf8');
 assert.ok(!/SetWindowsHookEx|SendInput|keybd_event|WriteProcessMemory|CreateRemoteThread/.test(ps), 'o ajudante só lê: sem gancho, sem injeção');
 assert.ok(/GetWindowLong/.test(ps) && /0x00C00000/.test(ps), 'tela cheia exige janela sem barra de título (maximizada comum não conta)');

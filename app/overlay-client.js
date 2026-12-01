@@ -1,6 +1,8 @@
 // Ilha do Resenha, lado do app: manda para a ilha quem está na call, quem fala e os volumes,
 // e aplica o que a pessoa faz nela. Convite, treino guiado e a aba "Ilha" das configurações também moram aqui.
 // Opcional: tudo fica desligado até a pessoa ativar. Só existe no app de PC (Windows).
+import { settingsCard, settingsRow, settingsSwitch, settingsRange } from './settings-page.js';
+
 const DEFAULTS = { enabled: false, key: null, mode: 'jogos', fullscreen: false, games: [], corner: 'tc', perGame: {}, opacity: 85, reduceMotion: false, hintsLeft: 3, seenInvite: false, trained: false };
 const CORNERS = [['tc', 'Topo, no centro'], ['tl', 'Topo, à esquerda'], ['tr', 'Topo, à direita'], ['bl', 'Embaixo, à esquerda'], ['br', 'Embaixo, à direita']];
 const KEY_NAMES = { Insert: 'Insert', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', Pause: 'Pause', ScrollLock: 'ScrollLock' };
@@ -111,23 +113,22 @@ export function createOverlayClient(d) {
   }
   // A ilha não se apresenta mais com um pop-up na primeira abertura: ela fica em Configurações › Overlay no jogo.
   // ---- aba "Ilha" nas configurações ----
-  const tabHTML = () => (supported ? '<button type="button" class="tab" data-t="ilha" role="tab" id="st-tab-ilha" aria-controls="st-panel-ilha" tabindex="-1">Overlay no jogo</button>' : '');
   const sel = (id, opts, cur) => `<select id="${id}">${opts.map(([v, t]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   function panelHTML() {
     if (!supported) return '';
-    return `<div class="tp hidden" data-p="ilha"><div class="settings-grid">
-      <div class="field"><label class="check"><input type="checkbox" id="ov-en" ${cfg.enabled ? 'checked' : ''}> Mostrar overlay no jogo</label>
-        <p class="muted small">Veja quem está falando e ajuste o volume de cada pessoa sem sair do jogo. Se não aparecer em tela cheia exclusiva, use janela sem bordas.</p></div>
-      <div class="field"><label for="ov-key">Tecla do overlay</label><button type="button" class="kbd" id="ov-key">${esc(keyLabel())}</button>
-        <p class="muted small">Segure <strong id="ov-key-name">${esc(keyLabel())}</strong> para usar os controles. Se o jogo usa essa tecla, escolha outra.</p><p class="muted small" id="ov-mode"></p></div>
-      <div class="field"><label>Mostrar em</label>${sel('ov-mode-sel', [['jogos', 'Só nos jogos'], ['sempre', 'Sempre, em qualquer programa']], cfg.mode)}<p class="muted small">No modo "Sempre" a tecla fica reservada para a ilha em todos os programas (menos navegadores e similares). Prefira uma tecla F ou Insert.</p></div>
-      <div class="field"><label class="check"><input type="checkbox" id="ov-fs" ${cfg.fullscreen ? 'checked' : ''}> Também em qualquer programa em tela cheia</label><p class="muted small">Pode aparecer em filmes e apresentações.</p></div>
-      <div class="field"><label>Canto padrão</label>${sel('ov-corner', CORNERS, cfg.corner)}<p class="muted small">Cada jogo lembra o seu canto: segure a tecla e arraste a alça da ilha.</p></div>
-      <div class="field"><label>Transparência da ilha parada <span id="ov-op-v">${cfg.opacity}%</span></label><input type="range" id="ov-op" min="30" max="100" value="${cfg.opacity}"></div>
-      <div class="field"><label class="check"><input type="checkbox" id="ov-rm" ${cfg.reduceMotion ? 'checked' : ''}> Reduzir animações da ilha</label></div>
-      <div class="field"><label>Meus jogos</label><div id="ov-games"></div><button class="btn" id="ov-add">Adicionar um programa aberto</button><p class="muted small">O Resenha reconhece sozinho jogos da Steam, Epic, GOG, Riot e outros. Aqui você acrescenta o que ele não pegar.</p></div>
-      <div class="field"><button class="btn" id="ov-train">Treino guiado</button> <button class="btn" id="ov-test">Testar agora (10 s)</button> <button class="btn" id="ov-fb">Dar opinião</button></div>
-    </div></div>`;
+    return settingsCard(
+      settingsSwitch('Mostrar overlay no jogo', 'ov-en', cfg.enabled, { description: 'Veja quem está falando e ajuste o volume sem sair do jogo. Se não aparecer em tela cheia exclusiva, use janela sem bordas.' }))
+      + settingsCard(
+        settingsRow('Tecla do overlay', `<button type="button" class="kbd" id="ov-key">${esc(keyLabel())}</button>`, { id: 'ov-key', description: `Segure <strong id="ov-key-name">${esc(keyLabel())}</strong> para usar os controles. Se o jogo usa essa tecla, escolha outra.<span id="ov-mode" role="status"></span>` }),
+        settingsRow('Mostrar em', sel('ov-mode-sel', [['jogos', 'Só nos jogos'], ['sempre', 'Sempre, em qualquer programa']], cfg.mode), { id: 'ov-mode-sel', description: 'No modo "Sempre" a tecla fica reservada para a ilha em todos os programas, menos navegadores e similares. Prefira uma tecla F ou Insert.' }),
+        settingsSwitch('Também em qualquer programa em tela cheia', 'ov-fs', cfg.fullscreen, { description: 'Pode aparecer em filmes e apresentações.' }),
+        settingsRow('Canto padrão', sel('ov-corner', CORNERS, cfg.corner), { id: 'ov-corner', description: 'Cada jogo lembra o seu canto: segure a tecla e arraste a alça da ilha.' }),
+        settingsRange('Transparência da ilha parada', 'ov-op', 30, 100, cfg.opacity, { unit: '%', description: 'Ajuste a transparência quando a ilha estiver recolhida.' }),
+        settingsSwitch('Reduzir animações da ilha', 'ov-rm', cfg.reduceMotion, { description: 'Diminui o movimento dos controles do overlay.' }))
+      + settingsCard(
+        settingsRow('Meus jogos', '<button class="btn" id="ov-add">Adicionar um programa aberto</button><div id="ov-games"></div>', { wide: true, description: 'O Resenha reconhece jogos da Steam, Epic, GOG, Riot e outros. Aqui você acrescenta o que ele não reconheceu.' }),
+        settingsRow('Experimente a ilha', '<button class="btn" id="ov-train">Treino guiado</button><button class="btn" id="ov-test">Testar agora (10 s)</button>', { description: 'Conheça os controles sem entrar em uma call.' }),
+        settingsRow('Sobre a ilha', '<button class="btn" id="ov-fb">Dar opinião</button>', { description: 'Conte como foi sua experiência.' }));
   }
   function renderGames(el) {
     const box = $('#ov-games', el);
@@ -187,5 +188,5 @@ export function createOverlayClient(d) {
     pushTheme();
     detectKey().then(() => { pushConfig(); sync(true); });
   }
-  return { supported, tabHTML, panelHTML, bindPanel, sync, syncSpeaking, start, trainingModal, syncPreferences: pushConfig, get cfg() { return cfg; } };
+  return { supported, panelHTML, bindPanel, sync, syncSpeaking, start, trainingModal, syncPreferences: pushConfig, get cfg() { return cfg; } };
 }
