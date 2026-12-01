@@ -43,7 +43,8 @@ const ATTACHMENT_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Content-Secur
 const RESUME_GRACE_MS = 20000;
 const PASSWORD_FAILS = 20, PASSWORD_WINDOW = 10 * 60000, PASSWORD_LOCK = 60000;
 const SERVER_VERSION = require('../package.json').version;
-const FEATURES = ['room-snapshot', 'chat-ack', 'dm-ack', 'watch', 'client-identity'];
+const { cleanReactions, validUserId } = require('./reactions');
+const FEATURES = ['room-snapshot', 'chat-ack', 'dm-ack', 'watch', 'client-identity', 'chat-reactions'];
 const DISK_HISTORY_LIMIT = 2000, WELCOME_HISTORY_LIMIT = 500, CHANNEL_CREATION_LIMIT = 60;
 
 function createServer(opts = {}) {
@@ -215,7 +216,23 @@ function createServer(opts = {}) {
   };
   const httpServer = http.createServer(requestHandler);
 
-  const handleTextCommand = createTextCommands({ clients, send, broadcast, cleanText, clean, validAvatar, rid, textIds, ownFile, history, findMsg, saveSoon });
+  const dmFile = path.join(dataDir, 'dm-reactions.json');
+  const dmMessages = new Map();
+  try {
+    for (const [id, dm] of Object.entries(JSON.parse(fs.readFileSync(dmFile, 'utf8'))).slice(-3000)) {
+      if (/^[a-f0-9]{16}$/.test(id) && validUserId(dm?.from) && validUserId(dm?.to) && dm.from !== dm.to) {
+        dmMessages.set(id, { from: dm.from, to: dm.to, reactions: cleanReactions(dm.reactions) });
+      }
+    }
+  } catch (err) { if (err.code !== 'ENOENT') log('erro ao ler reações privadas', err.message); }
+  let dmSaveTimer;
+  const flushDMs = () => {
+    clearTimeout(dmSaveTimer); dmSaveTimer = null;
+    try { roomState.atomic(dmFile, Object.fromEntries(dmMessages)); }
+    catch (err) { log('erro ao salvar reações privadas', err.message); }
+  };
+  const saveDMs = () => { dmSaveTimer ||= setTimeout(flushDMs, 500); };
+  const handleTextCommand = createTextCommands({ clients, send, broadcast, cleanText, clean, validAvatar, rid, textIds, ownFile, history, findMsg, saveSoon, dmMessages, saveDMs });
 
   // ---------------- WebSocket ----------------
   const wss = new WebSocketServer({ server: httpServer, maxPayload: 256 * 1024 });
@@ -291,7 +308,7 @@ function createServer(opts = {}) {
         else send(ws, { t: 'error', msg: 'O DJ saiu do Resenha 3.0.' });
         return;
       }
-      if (['dm', 'profile', 'chat', 'edit', 'delete'].includes(m.t)) { handleTextCommand({ id, u, m, ws }); return; }
+      if (['dm', 'profile', 'chat', 'edit', 'delete', 'reaction', 'dm-reactions'].includes(m.t)) { handleTextCommand({ id, u, m, ws }); return; }
       switch (m.t) {
         case 'state': {
           if ('voiceChannel' in m) {
@@ -439,6 +456,7 @@ function createServer(opts = {}) {
       if(secureServer) { secureServer.close(); secureServer.closeAllConnections(); }
       clearInterval(heartbeat); clearInterval(uploadSweep);
       clearTimeout(saveTimer);
+      if (dmSaveTimer) flushDMs();
       saveNow();
       for (const ws of wss.clients) { try { ws.close(code, 'sala'); } catch {} }
       return new Promise((r) => { wss.close(); httpServer.close(() => r()); setTimeout(r, 1500); });

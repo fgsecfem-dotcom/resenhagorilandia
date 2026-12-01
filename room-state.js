@@ -8,6 +8,7 @@ const clean=(v,n)=>String(v??'').slice(0,n);
 // Same rule as uploads (server safeFileName): a replicated name can never leave files/<id>/.
 const safeName=v=>{const n=String(v??'').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,180).replace(/[\\/:*?"<>|]/g,'_');return !n||n==='..'||n==='.'?'arquivo':n;};
 const {safeIcon,safeLook,hasLook}=require('./server/room-icon');
+const {cleanReactions}=require('./server/reactions');
 function makeSnapshot(input){
  const code=norm(input.code);if(code.length!==8)throw Error('Código de sala inválido.');
  const candidates=(input.channels||[]).filter(c=>c&&['text','voice'].includes(c.type));
@@ -22,6 +23,7 @@ function makeSnapshot(input){
   const msg={id:clean(m.id,32),channelId:c.id,userId:clean(m.userId,40),name:clean(m.name,32),color:clean(m.color,20),text:clean(m.text,4000),ts:Number(m.ts)||0,bot:!!m.bot,attachments:(Array.isArray(m.attachments)?m.attachments:[]).slice(0,10).filter(a=>a&&/^[A-Za-z0-9_-]{1,40}$/.test(String(a.id))).map(a=>({id:String(a.id),name:safeName(a.name),size:Math.max(0,Number(a.size)||0),type:clean(a.type,100),url:'/files/'+encodeURIComponent(String(a.id))+'/'+encodeURIComponent(safeName(a.name)),unavailable:!!a.unavailable}))};
   if(m.editedAt)msg.editedAt=Number(m.editedAt);
   if(m.replyTo)msg.replyTo={id:clean(m.replyTo.id,32),name:clean(m.replyTo.name,32),color:clean(m.replyTo.color,20),text:clean(m.replyTo.text,140)};
+  const reactions=cleanReactions(m.reactions);if(reactions.length)msg.reactions=reactions;
   msg.mentions=(m.mentions||[]).slice(0,20).map(x=>clean(x,32));all.push(msg);
  }
  all.sort((a,b)=>a.ts-b.ts||a.id.localeCompare(b.id));const kept=all.slice(-MAX_MESSAGES);
