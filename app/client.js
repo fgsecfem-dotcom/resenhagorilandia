@@ -3625,7 +3625,9 @@ function bindAppearance(el, attr = 'data-theme') {
       if (theme === before.theme && color === before.color) return;
       assign(theme, color);
       const area = $('.settings-undo', el);
-      const message = b.dataset.palette ? `Paleta ${b.getAttribute('aria-label')} aplicada` : WEB_VIEWER && THEMES[theme].skin ? `Cores de ${THEMES[theme].name} aplicadas. No celular, só as cores` : `Tema ${THEMES[theme].name} aplicado`;
+      const message = b.dataset.palette ? `Paleta ${b.getAttribute('aria-label')} aplicada` : WEB_VIEWER && THEMES[theme].skin ? `Cores de ${THEMES[theme].name} aplicadas` : `Tema ${THEMES[theme].name} aplicado`;
+      const status = $('.web-appearance-status', el);
+      if (status) { status.textContent = message; return; }
       if (!area) { toast(message, 'ok'); return; }
       const undo = $('button', area);
       $('span', area).textContent = message + ' · ';
@@ -3639,7 +3641,7 @@ function bindAppearance(el, attr = 'data-theme') {
 }
 function openViewerSettings() {
   const install = window.ResenhaInstall && !window.ResenhaInstall.standalone();
-  const m = openModal(`<header><div><h2>Configurações</h2><p>Perfil e aparência neste aparelho</p></div><button class="icon-btn" data-close>${icon('x')}</button></header><div class="body"><div class="web-profile-fields"><div class="field"><label for="web-name">Seu nome</label><input id="web-name" maxlength="32" value="${esc(me.name)}"></div><div class="field"><label for="web-color">Cor</label><input id="web-color" type="color" value="${esc(me.color)}"></div></div><div class="field"><label for="web-motion">Reduzir animações</label><select id="web-motion"><option value="auto">Seguir o aparelho</option><option value="yes">Sempre</option><option value="no">Nunca</option></select></div>${appearanceHTML('data-web-theme')}${install ? '<button class="btn" id="web-install">Instalar na tela inicial</button>' : ''}</div><footer><button class="btn primary" data-close>Pronto</button></footer>`, {cls:'web-settings'});
+  const m = openModal(`<header><div><h2>Configurações</h2><p>Perfil e aparência neste aparelho</p></div><button class="icon-btn" data-close>${icon('x')}</button></header><div class="body"><div class="web-profile-fields"><div class="field"><label for="web-name">Seu nome</label><input id="web-name" maxlength="32" value="${esc(me.name)}"></div><div class="field"><label for="web-color">Cor</label><input id="web-color" type="color" value="${esc(me.color)}"></div></div><div class="field"><label for="web-motion">Reduzir animações</label><select id="web-motion"><option value="auto">Seguir o aparelho</option><option value="yes">Sempre</option><option value="no">Nunca</option></select></div>${appearanceHTML('data-web-theme')}${install ? '<button class="btn" id="web-install">Instalar na tela inicial</button>' : ''}</div><footer><p class="web-appearance-status" role="status" aria-atomic="true"></p><button class="btn primary" data-close>Pronto</button></footer>`, {cls:'web-settings'});
   $('#web-name', m.el).onchange = (e) => { const name = e.target.value.trim(); if (name) { me.name = name; LS.set('profile',me); $('#home-name').value = name; sendProfile(); renderAll(); } };
   $('#web-color', m.el).oninput = (e) => { me.color=e.target.value; LS.set('profile',me); sendProfile(); renderAll(); };
   const motion = $('#web-motion', m.el);

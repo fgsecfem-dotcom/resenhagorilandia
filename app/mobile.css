@@ -201,6 +201,7 @@ html.reduce-motion .web-viewer #modal-root .overlay > .modal { animation: none; 
   background: linear-gradient(90deg, var(--sample-bg) 60%, var(--sample-fg) 60% 90%, var(--sample-accent) 90%);
 }
 .web-viewer .web-settings #web-install { margin-top: 12px; }
+.web-viewer .web-settings .web-appearance-status { flex: 1; min-width: 0; margin: 0; font-size: 14px; color: var(--text); }
 .web-viewer .modal :is(.dj-add, .dj-actions, .dj-vol) { flex-wrap: wrap; }
 .web-viewer .modal .dj-add input { flex: 1 1 180px; }
 .web-viewer .modal .dj-vol input { flex: 1 1 90px; width: auto; }

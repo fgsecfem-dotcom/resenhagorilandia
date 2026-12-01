@@ -38,6 +38,7 @@ const sizes = [[360,740,android], [390,844,ios], [430,932,ios], [844,390,ios], [
 let win, server, web;
 const invite = 'K7P4-QX9M';
 const themes = ['resenha', 'vidro', 'sintonia', 'ape', 'caderno', 'mergulho'];
+const regression = process.argv.includes('--regressao-local');
 const types = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json',
   '.webmanifest':'application/manifest+json', '.wasm':'application/wasm', '.png':'image/png', '.woff2':'font/woff2' };
 let mobileResponse = null, clientFailure = null, clientResponse;
@@ -79,7 +80,9 @@ async function freePort(exclude) {
 
 app.whenReady().then(async () => {
   const port = Number(process.env.RESENHA_MOBILE_ROOM_PORT) || await freePort();
-  server = createServer({ port, code: invite, roomName: 'Sala de teste', dataDir: path.join(dir, 'room'), dj: {}, log: (...args) => console.error('Servidor:', ...args) });
+  const hostKey = regression ? require('node:crypto').randomUUID() : undefined;
+  const dj = regression ? require('./mobile-dj').localDJ(dir) : {};
+  server = createServer({ port, code: invite, roomName: 'Sala de teste', dataDir: path.join(dir, 'room'), hostKey, dj, log: (...args) => console.error('Servidor:', ...args) });
   await server.listen();
   const origin = await serveBuild(port);
   win = new BrowserWindow({ show: false, webPreferences: { offscreen: true, backgroundThrottling: false } });
@@ -332,6 +335,15 @@ app.whenReady().then(async () => {
   if (process.argv.includes('--overflow-real')) await ev(`document.body.insertAdjacentHTML('beforeend',
     '<button style="position:absolute;left:0;top:0;width:calc(100% + 60px)">Regressão de overflow intencional</button>')`);
   const pane = name => click(`#web-nav [data-mobile-pane=${name}]`);
+  const joinCall = async () => {
+    await pane('call');
+    await click('.vc-join');
+    await wait('window.__resenha.V.joined', 12000).catch(async error => {
+      console.error('Entrada na call:', await ev(`({ context:window.__resenha.V.ctx?.state,
+        mic:!!window.__resenha.V.raw, notices:document.querySelector('#toasts')?.textContent })`));
+      throw error;
+    });
+  };
   const back = async selector => {
     await wait(`history.state?.resenhaMobileLayer === true`);
     await ev('history.back()');
@@ -361,12 +373,20 @@ app.whenReady().then(async () => {
     assert.ok(labels.roomMap, 'a navegação do celular continua a mesma');
     await back(modal);
   };
+  if (regression) {
+    await size(...sizes[1]);
+    await joinCall();
+    await require('./mobile-dj').exerciseDJ({ BrowserWindow, port, hostKey, ev, wait, click, tap, shot, pane });
+    await back(modal);
+    // Deixa passar avisos de presença/voz. A confirmação de cor é medida separadamente.
+    await wait(`!document.querySelector('#toasts .toast')`, 12000);
+    await require('./mobile-appearance').exerciseAppearance({ ev, wait, tap, shot, settings, size: () => size(...sizes[3]) });
+    return;
+  }
   const keyboards = [];
   const screen = await ev(`({width:innerWidth,height:innerHeight})`);
   assert.deepEqual(screen, {width:360,height:740});
-  await pane('call');
-  await click('.vc-join');
-  await wait('window.__resenha.V.joined');
+  await joinCall();
   const peer = new (require('ws'))(`ws://127.0.0.1:${port}`);
   await new Promise((resolve,reject) => { peer.once('open',resolve); peer.once('error',reject); });
   const welcomed = new Promise(resolve => peer.on('message', data => {
