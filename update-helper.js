@@ -126,6 +126,20 @@ async function moveRetry(from, to) {
 function stopTree(pid) { try { spawnSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); } catch {} }
 function start(exe, args, cwd) { const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; const c = spawn(exe, args, { cwd, detached: true, stdio: 'ignore', env }); c.on('error', () => {}); c.unref(); return c; }
 
+// Contrato com Resenha.nsi: o desinstalador é irmão da pasta que o ZIP troca.
+// Só atualiza a entrada existente da instalação padrão, nunca a de uma cópia portátil.
+function syncInstallerVersion(target, version, localAppData = process.env.LOCALAPPDATA, run = spawnSync) {
+  if (!localAppData || !same(target, path.join(localAppData, 'Programs', 'Resenha')) ||
+      !fs.existsSync(path.join(path.dirname(target), 'Resenha-Desinstalar.exe'))) return;
+  const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Resenha';
+  const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe');
+  const opts = { windowsHide: true, stdio: 'ignore', timeout: 5000 };
+  if (run(exe, ['query', key, '/v', 'DisplayVersion', '/reg:32'], opts).status !== 0) return;
+  if (run(exe, ['add', key, '/v', 'DisplayVersion', '/t', 'REG_SZ', '/d', version, '/f', '/reg:32'], opts).status !== 0) {
+    throw new Error('Não foi possível atualizar a versão em Aplicativos instalados.');
+  }
+}
+
 async function apply(planPath) {
   const p = read(planPath); if (!p) throw new Error('Plano ausente.');
   checkPlan(p, planPath);
@@ -158,6 +172,9 @@ async function apply(planPath) {
     }
     if (!ready) throw new Error('A nova versão não confirmou a abertura em até 60 segundos.');
     result(p, 'success', 'Nova versão confirmou janela e renderer ativos.');
+    if (process.platform === 'win32') {
+      try { syncInstallerVersion(target, p.version); } catch (e) { log(p, 'update-installer-version-error', e.message); }
+    }
     try { noLinks(backup); appFolder(backup); fs.rmSync(backup, { recursive: true, force: true }); log(p, 'update-backup-removed', backup); } catch (e) { log(p, 'update-backup-retained', e.message); }
     try { fs.rmSync(p.zip, { force: true }); } catch {}
     return 0;
@@ -177,7 +194,7 @@ async function apply(planPath) {
   }
 }
 
-module.exports = { extract, apply, readEntries, noLinks, appFolder, checkPlan };
+module.exports = { extract, apply, readEntries, noLinks, appFolder, checkPlan, syncInstallerVersion };
 
 if (require.main === module) {
   const i = process.argv.indexOf('--plan'), planPath = i > 0 ? process.argv[i + 1] : null;

@@ -5,6 +5,7 @@ const os = require('node:os');
 const { DJTools } = require('../server/dj');
 (async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'resenha-music-'));
+  try {
   const tools = new DJTools({ binDir: path.join(root,'bin'), cacheDir: path.join(root,'cache') });
   tools.ensure = async () => {};
   const attempts = [], file = path.join(root,'cache','test.m4a');
@@ -27,4 +28,5 @@ const { DJTools } = require('../server/dj');
   await Promise.all([serial.run([]),serial.run([]),serial.run([])]);
   assert.equal(max,1,'only one yt-dlp process at a time');
   console.log('PASS: music candidate fallback, duration, cache, serialized downloads');
+  } finally { fs.rmSync(root,{recursive:true,force:true,maxRetries:10}); }
 })().catch(e=>{console.error(e);process.exitCode=1;});
