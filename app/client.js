@@ -675,18 +675,34 @@ const looksLikeAddr = (s) => /[.:[]/.test(String(s || '').trim());
 // Home: "Criar sala" abre o bloco de criar (fechado por padrão, como no Hub); a senha de entrada só aparece se a sala pedir.
 function showCreate(open) { const box = $('#home-create'); if (!box) return; box.hidden = !open; $('#btn-create-toggle')?.setAttribute('aria-expanded', String(open)); if (open) $('#host-name')?.focus(); }
 function showJoinPass() { const d = $('#join-more'); if (d) d.open = true; $('#join-pass').focus(); }
+// A escolha usa os mesmos botões da Aparência, sem prévia por hover nem toast durante a primeira abertura.
+function prepareWelcomeVisual(el) {
+  const grid = $('.welcome-theme-grid', el);
+  if (grid.childElementCount) return;
+  const themes = WEB_VIEWER ? ['resenha', 'vidro'] : ['resenha', 'vidro', 'ape'];
+  grid.innerHTML = themes.map((key) => themeCardHTML(key)).join('');
+  bindAppearance(el, 'data-theme', { animate: false });
+  $('#welcome-more', el).onclick = () => openSettings('aparencia');
+  el.addEventListener('focusin', () => {
+    for (const card of $$('[data-theme]', grid)) {
+      const selected = card.dataset.theme === settings.theme;
+      card.classList.toggle('sel', selected);
+      card.setAttribute('aria-pressed', String(selected));
+    }
+  });
+}
 // Primeira vez: sem nome, o perfil vira um passo claro acima do código ('Como a galera te chama?'). Com nome, é só um popover.
 function setupWelcome() {
   const d = $('#home-profile-d'); if (!d) return;
-  const first = !me.name.trim();
+  const first = !me.name.trim(), visual = $('#welcome-visual');
   d.classList.toggle('first-run', first); d.closest('.home-top')?.classList.toggle('first-run', first);
-  $('#welcome-ask').hidden = $('#welcome-go').hidden = !first;
+  $('#welcome-ask').hidden = $('#welcome-go').hidden = visual.hidden = !first;
   d.open = first;
-  if (first) window.FirstTips?.prepare();
+  if (first) { prepareWelcomeVisual(visual); window.FirstTips?.prepare(); }
 }
 function closeWelcome() {
   const d = $('#home-profile-d'); d.classList.remove('first-run'); d.closest('.home-top')?.classList.remove('first-run');
-  $('#welcome-ask').hidden = $('#welcome-go').hidden = true; d.open = false;
+  $('#welcome-ask').hidden = $('#welcome-go').hidden = $('#welcome-visual').hidden = true; d.open = false;
 }
 function finishWelcome() {
   if (!checkName()) return;
@@ -3595,7 +3611,7 @@ function displayAppearance(theme, color) {
     if (appearanceTransition === transition) { appearanceTransition = null; root.classList.remove('settings-crossfade'); }
   }).catch(() => {});
 }
-function bindAppearance(el, attr = 'data-theme') {
+function bindAppearance(el, attr = 'data-theme', { animate = true } = {}) {
   const themes = $$(`[${attr}]`, el), palettes = $$('[data-palette]', el), block = $('.pal-block', el);
   let preview = null, hoverTimer, hovered, undoTimer;
   const refresh = () => {
@@ -3612,7 +3628,9 @@ function bindAppearance(el, attr = 'data-theme') {
   const assign = (theme, color) => {
     const alreadyShowing = preview?.theme === theme && preview?.color === color;
     stopHover(); preview = null; settings.theme = theme; settings.themeColor = color;
-    saveSettings(); if (!alreadyShowing) displayAppearance(theme, color); refresh();
+    saveSettings();
+    if (!alreadyShowing) (animate ? displayAppearance : applyTheme)(theme, color);
+    refresh();
   };
   const choice = (b) => ({ theme: b.getAttribute(attr) || 'resenha', color: b.dataset.palette || settings.themeColor });
   const updatePreview = (e) => {
@@ -3653,7 +3671,7 @@ function bindAppearance(el, attr = 'data-theme') {
   }
   return () => { cancel(); if (el.inert) clearTimeout(undoTimer); };
 }
-function openViewerSettings() {
+function openViewerSettings(tab) {
   const install = window.ResenhaInstall && !window.ResenhaInstall.standalone();
   const m = openModal(`<header><div><h2>Configurações</h2><p>Perfil e aparência neste aparelho</p></div><button class="icon-btn" data-close>${icon('x')}</button></header><div class="body"><div class="web-profile-fields"><div class="field"><label for="web-name">Seu nome</label><input id="web-name" maxlength="32" value="${esc(me.name)}"></div><div class="field"><label for="web-color">Cor</label><input id="web-color" type="color" value="${esc(me.color)}"></div></div><div class="field"><label for="web-motion">Reduzir animações</label><select id="web-motion"><option value="auto">Seguir o aparelho</option><option value="yes">Sempre</option><option value="no">Nunca</option></select></div>${appearanceHTML('data-web-theme')}${install ? '<button class="btn" id="web-install">Instalar na tela inicial</button>' : ''}</div><footer><p class="web-appearance-status" role="status" aria-atomic="true"></p><button class="btn primary" data-close>Pronto</button></footer>`, {cls:'web-settings'});
   $('#web-name', m.el).onchange = (e) => { const name = e.target.value.trim(); if (name) { me.name = name; LS.set('profile',me); $('#home-name').value = name; sendProfile(); renderAll(); } };
@@ -3663,9 +3681,10 @@ function openViewerSettings() {
   motion.onchange = () => { settings.reduceMotion = motion.value === 'auto' ? 'auto' : motion.value === 'yes'; saveSettings(); applyReduceMotion(); };
   if (install) $('#web-install', m.el).onclick = () => mobileUI?.openInstall();
   bindAppearance(m.el, 'data-web-theme');
+  if (tab === 'aparencia') $('.settings-theme-grid .theme-card', m.el)?.focus();
 }
 async function openSettings(tab = 'voz') {
-  if (WEB_VIEWER) return openViewerSettings();
+  if (WEB_VIEWER) return openViewerSettings(tab);
   const opener = document.activeElement;
   if ($('.overlay:not([inert]) > .settings-dialog')) return;
   clearTimeout(pttTimer); setPttPressed(false);
