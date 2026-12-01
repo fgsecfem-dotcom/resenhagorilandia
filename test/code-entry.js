@@ -38,7 +38,7 @@ function fixture({ mobile = false, saved = false, opens = false, error = 'notfou
   for (const mobile of [false, true]) {
     const waiting = fixture({ mobile });
     const attempt = waiting.begin(); await flush();
-    assert.match(waiting.status().text, /TEST-1234 está fechada agora/);
+    assert.match(waiting.status().text, /Ainda não encontrei a sala TEST-1234.*Confere se o código/);
     assert.equal(/celular/.test(waiting.status().text), mobile);
     assert.equal(waiting.previewsHidden(), 1, 'a prévia antiga não contradiz a espera');
     const status = waiting.status();
