@@ -1,4 +1,4 @@
-// Fundo vivo (2.6): a luz de fundo vem da call na ordem tela > câmera de quem fala > capa da música > nada.
+// Fundo vivo (2.6): a luz de fundo vem da call na ordem tela > câmera de quem fala > nada.
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
@@ -13,13 +13,11 @@ const { source, W, H, TICK } = ctx.window.resenhaAmbient;
 // Documento falso: cada seletor devolve o elemento que o teste quiser.
 const doc = (map) => ({ querySelector: (sel) => { for (const [k, v] of Object.entries(map)) if (sel.includes(k)) return v; return null; } });
 const video = (w) => ({ tagName: 'VIDEO', videoWidth: w, paused: false });
-const cover = { tagName: 'IMG', complete: true, naturalWidth: 300, getAttribute: () => 'capa.jpg' };
 const screen = video(1920), cam = video(640);
 
-assert.equal(source(doc({ 'is-screen video': screen, 'speaking video': cam, 'mu-cover': cover })), screen, 'tela transmitida vem primeiro');
-assert.equal(source(doc({ 'is-screen video': video(0), 'speaking video': cam, 'mu-cover': cover })), cam, 'tela sem imagem ainda: câmera de quem fala');
-assert.equal(source(doc({ 'speaking video': { ...cam, paused: true }, 'mu-cover': cover })), cover, 'sem vídeo: capa da música');
-assert.equal(source(doc({ 'mu-cover': { ...cover, getAttribute: () => '' } })), null, 'capa vazia não conta');
+assert.equal(source(doc({ 'is-screen video': screen, 'speaking video': cam })), screen, 'tela transmitida vem primeiro');
+assert.equal(source(doc({ 'is-screen video': video(0), 'speaking video': cam })), cam, 'tela sem imagem ainda: câmera de quem fala');
+assert.equal(source(doc({ 'speaking video': { ...cam, paused: true } })), null, 'câmera pausada não ilumina a sala');
 assert.equal(source(doc({})), null, 'nada acontecendo: fica o grafite');
 console.log('PASS: fundo vivo escolhe a fonte na ordem combinada');
 

@@ -1,4 +1,4 @@
-/* Resenha 1.6 · Shared components: modals, menus, toasts, update bar, DJ and private messages.
+/* Resenha 1.6 · Shared components: modals, menus, toasts, update bar and private messages.
    Same tokens and shapes as home.css and room.css. */
 
 /* ---------- Window frame (desktop app): no title strip, panels reach the top ---------- */
@@ -122,31 +122,6 @@ html.booting #home { visibility: hidden; }
 #update-bar .small-btn { min-height: 32px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--text-hi); font-size: 13px; }
 #update-bar .small-btn.primary { background: var(--blurple); border-color: transparent; color: #fff; }
 
-/* ---------- DJ ---------- */
-.dj-av { background: var(--accent-soft) !important; color: var(--link); }
-.floating-dj { border-radius: 20px; background: var(--bg-side); border: 1px solid var(--line); box-shadow: 0 24px 64px rgba(0, 0, 0, .45); }
-.floating-dj > header { padding: 18px 20px 8px; }
-.floating-dj > header h2 { font-size: 18px; font-weight: 800; }
-.floating-dj > .body { padding: 8px 20px 20px; }
-.dj-add { gap: 8px; }
-.dj-add input { min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-panel); color: var(--text-hi); }
-.dj-add input:focus { outline: none; border-color: var(--link); box-shadow: 0 0 0 3px var(--accent-soft); }
-.dj-add .btn { min-height: 44px; border-radius: 12px; font-weight: 700; }
-.dj-warn { border-radius: 12px; padding: 10px 14px; background: color-mix(in srgb, var(--yellow) 14%, transparent); font-size: 13px; }
-.dj-now-card { gap: 14px; margin-top: 16px; padding: 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--bg-panel); }
-.dj-disc { width: 56px; height: 56px; border-radius: 14px; background: var(--accent-soft); color: var(--link); box-shadow: none; animation: none; }
-.dj-disc::after { display: none; }
-.dj-disc .ic { display: block; }
-.dj-t { font-size: 15px; font-weight: 800; }
-.dj-bar { height: 6px; border-radius: 3px; background: var(--bg-side); }
-.dj-bar div { background: var(--blurple); }
-#dj-time { font-variant-numeric: tabular-nums; }
-.dj-actions { gap: 8px; margin-top: 14px; }
-.dj-actions .btn { min-height: 40px; padding: 0 14px; border-radius: 12px; font-size: 13px; font-weight: 700; }
-.dj-vol { margin-top: 14px; }
-.floating-dj .section-title { margin: 18px 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.dj-item { gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--bg-panel); }
-.dj-item .n { font-variant-numeric: tabular-nums; }
 
 /* ---------- Live audio test ---------- */
 .audio-test-steps { margin: 4px 0 16px; padding-left: 20px; line-height: 1.7; color: var(--text); }

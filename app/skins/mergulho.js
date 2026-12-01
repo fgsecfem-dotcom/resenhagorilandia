@@ -89,7 +89,6 @@
           <section class="mg-roster" aria-label="Participantes">
             <div class="mg-roster-heading"><h1></h1><span></span></div>
             <div class="mg-people-scroll"><div class="mg-people"></div><p class="mg-empty mg-empty-people" hidden>Ninguém aguardando fora da call.</p></div>
-            <button type="button" class="mg-dj"><span class="mg-dj-cover">${glyph('music', 22)}<b>DJ</b></span><span class="mg-dj-title"><small>DJ DA CALL</small><b></b></span><span class="mg-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>${glyph('chevronRight', 17)}</button>
           </section>
           <div class="mg-faces" role="group" aria-label="Participantes"></div>
           <section class="mg-stage" aria-label="Palco da sala">
@@ -99,7 +98,7 @@
         </main>
         <footer class="mg-footer">
           <div class="mg-dock" role="group" aria-label="Controles da sala">
-            ${btn('Menu da sala (Tab)', 'cascade', 'mg-cmd mg-open-menu')}${btn('Silenciar microfone', 'mic', 'mg-cmd mg-mute')}${btn('Desativar áudio', 'headphones', 'mg-cmd mg-deafen')}${btn('Transmitir tela', 'screen', 'mg-cmd mg-share')}${btn('Abrir DJ', 'music', 'mg-cmd mg-music')}${btn('Não estão me ouvindo?', 'info', 'mg-cmd mg-voice-help')}${btn('Sair da call', 'phoneOff', 'mg-cmd mg-leave')}
+            ${btn('Menu da sala (Tab)', 'cascade', 'mg-cmd mg-open-menu')}${btn('Silenciar microfone', 'mic', 'mg-cmd mg-mute')}${btn('Desativar áudio', 'headphones', 'mg-cmd mg-deafen')}${btn('Transmitir tela', 'screen', 'mg-cmd mg-share')}${btn('Não estão me ouvindo?', 'info', 'mg-cmd mg-voice-help')}${btn('Sair da call', 'phoneOff', 'mg-cmd mg-leave')}
           </div>
           <button type="button" class="mg-strip" aria-expanded="false" aria-controls="mg-chat" title="Conversa (C)">${glyph('chat', 17)}<b></b><span></span><em hidden></em></button>
           <div class="mg-guide" aria-label="Atalhos"><b>Guia de atalhos</b><span class="mg-shortcuts"><span><kbd>M</kbd> Menu</span><span><kbd>C</kbd> Conversa</span><span class="mg-live-key" hidden><kbd>F</kbd> <span>Ver grande</span></span></span></div>
@@ -142,7 +141,7 @@
       return { el, av, face, seal: el.querySelector('.mg-seal'), name: el.querySelector('.mg-person-name'), ping: el.querySelector('.mg-ping b') };
     }
     function patchPerson({ el, av, face, seal, name, ping }, user) {
-      const status = user.sharing ? 'Ao vivo' : user.deafened ? 'Sem áudio' : user.muted ? 'Mudo' : user.me ? 'Você' : user.bot ? 'DJ' : user.host ? 'Anfitrião' : user.voice ? 'Na call' : 'Na sala';
+      const status = user.sharing ? 'Ao vivo' : user.deafened ? 'Sem áudio' : user.muted ? 'Mudo' : user.me ? 'Você' : user.host ? 'Anfitrião' : user.voice ? 'Na call' : 'Na sala';
       const quality = user.quality;
       avatar(av, user.name, user.color, user.avatar);
       label(el, `${user.name} · ${status}${quality ? ` · ${quality.label}` : ''}`);
@@ -255,8 +254,8 @@
       text(record.author, msg.system ? 'Sistema' : msg.name);
       record.author.style.color = msg.system ? '' : window.readableColor?.(msg.nameColor || msg.color, '#0a0a0c') || '';
       text(record.stamp, ts && Number.isFinite(ts.getTime()) ? clock.format(ts) : '');
-      text(record.badge, msg.bot ? 'DJ' : msg.me ? 'Você' : '');
-      show(record.badge, msg.bot || msg.me);
+      text(record.badge, msg.me ? 'Você' : '');
+      show(record.badge, msg.me);
       record.el.classList.toggle('is-system', !!msg.system);
       const content = msg.text || '', myName = model.me?.name;
       if (record.content !== content || record.myName !== myName) {
@@ -301,7 +300,6 @@
         ...voice.map((c) => ({ key: `v:${c.id}`, group: 'Voz', name: c.name, badge: c.here ? 'AQUI' : c.users.length || '', note: c.here ? 'Você está neste canal.' : c.users.length ? 'Entre para conversar com quem já está aqui.' : 'Canal de voz vazio. Entre para começar a conversa.', people: c.users, run: () => { if (!c.here) actions.joinVoice(c.id); } })),
         ...texts.map((c) => ({ key: `t:${c.id}`, group: 'Texto', name: `#${c.name}`, badge: c.unread ? 'NOVO' : '', note: c.active ? 'Últimas mensagens deste canal.' : 'Abra este canal na conversa.', lines: c.active ? model.chat.messages.slice(-3) : [], run: () => { actions.selectText(c.id); showChat(true); } })),
         ...(call.joined && call.canShare ? [{ key: 'share', group: 'Comandos', name: call.sharing ? 'Parar transmissão' : 'Transmitir', note: call.sharing ? 'Encerre o seu compartilhamento de tela.' : 'Escolha uma tela ou janela para compartilhar.', run: actions.toggleShare }] : []),
-        ...(call.joined && call.djAvailable ? [{ key: 'dj', group: 'Comandos', name: 'DJ', note: call.dj ? 'O DJ está tocando nesta call. Abra a fila de músicas.' : 'Abra o DJ da call para escolher músicas.', run: actions.openDJ }] : []),
         { key: 'invite', group: 'Comandos', name: 'Convidar', note: room.code ? 'Compartilhe o código ou o link desta sala.' : 'Abra o convite da sala.', run: actions.invite },
         { key: 'settings', group: 'Comandos', name: 'Ajustes', note: 'Abra as configurações de voz, aparência e atalhos do Resenha.', run: () => actions.settings() },
         call.joined ? { key: 'leave', group: 'Comandos', name: 'Sair da call', note: 'Você volta ao lobby, mas continua na sala e na conversa.', run: actions.leaveVoice } : { key: 'home', group: 'Comandos', name: 'Voltar ao início', note: 'Saia desta sala e volte à tela inicial do Resenha.', run: actions.home },
@@ -368,13 +366,11 @@
       keyed(facesEl, faces, roster, (u) => u.id, (u) => person(u, 'face'), patchPerson);
       show($('.mg-empty-people'), !roster.length);
       text($('.mg-empty-people'), call.joined ? 'Ninguém neste canal de voz.' : 'Ninguém aguardando fora da call.');
-      const dj = $('.mg-dj'); show(dj, call.joined && call.djAvailable);
-      dj.classList.toggle('is-playing', !!call.dj); text($('.mg-dj-title b'), call.dj ? 'Tocando agora' : 'Escolher música');
-      for (const [sel, on] of [['.mg-mute', call.joined], ['.mg-deafen', call.joined], ['.mg-share', call.joined && call.canShare], ['.mg-music', call.joined && call.djAvailable], ['.mg-voice-help', call.joined], ['.mg-leave', call.joined]]) show($(sel), on);
+      for (const [sel, on] of [['.mg-mute', call.joined], ['.mg-deafen', call.joined], ['.mg-share', call.joined && call.canShare], ['.mg-voice-help', call.joined], ['.mg-leave', call.joined]]) show($(sel), on);
       toggleControl($('.mg-mute'), call.muted, 'mic', 'micOff', 'Silenciar microfone', 'Reativar microfone');
       toggleControl($('.mg-deafen'), call.deafened, 'headphones', 'headphonesOff', 'Desativar áudio', 'Reativar áudio');
       toggleControl($('.mg-share'), call.sharing, 'screen', 'screenOff', 'Transmitir tela', 'Parar transmissão');
-      disable($('.mg-mute'), call.deafened); $('.mg-music').classList.toggle('is-on', !!call.dj);
+      disable($('.mg-mute'), call.deafened);
       keyed($('.mg-voice-list'), channels, voice, (c) => c.id, (c) => {
         const el = node('button', 'mg-voice-row'); el.type = 'button';
         el.innerHTML = `${glyph('volume', 17)}<strong></strong><small></small>${glyph('chevronRight', 17)}`;
@@ -402,7 +398,7 @@
       if (menuOpen) renderMenu();
     }
     $('.mg-room-button').onclick = (e) => actions.roomMenu(e.currentTarget);
-    for (const [selector, action] of [['.mg-invite', 'invite'], ['.mg-profile', 'profile'], ['.mg-mute', 'toggleMute'], ['.mg-deafen', 'toggleDeafen'], ['.mg-share', 'toggleShare'], ['.mg-voice-help', 'voiceHelp'], ['.mg-leave', 'leaveVoice'], ['.mg-music', 'openDJ'], ['.mg-dj', 'openDJ']]) $(selector).onclick = () => actions[action]();
+    for (const [selector, action] of [['.mg-invite', 'invite'], ['.mg-profile', 'profile'], ['.mg-mute', 'toggleMute'], ['.mg-deafen', 'toggleDeafen'], ['.mg-share', 'toggleShare'], ['.mg-voice-help', 'voiceHelp'], ['.mg-leave', 'leaveVoice']]) $(selector).onclick = () => actions[action]();
     $('.mg-menu-close').onclick = () => showMenu(false); $('.mg-chat-close').onclick = () => showChat(false);
     menuButton.onclick = () => showMenu(true); strip.onclick = () => showChat(!chatOpen);
     cascade.addEventListener('pointerover', (e) => {
@@ -421,7 +417,7 @@
     input.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); input.form.requestSubmit(); } };
     // Tab abre a cascata a partir do palco; em controles e campos, preserva a navegação nativa.
     function hostOverlay() {
-      return !!document.querySelector('#modal-root > *, #room-menu:not(.hidden), #ctx-menu:not(.hidden), .lightbox, .floating-dj');
+      return !!document.querySelector('#modal-root > *, #room-menu:not(.hidden), #ctx-menu:not(.hidden), .lightbox');
     }
     document.addEventListener('keydown', (e) => {
       if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || hostOverlay() || document.fullscreenElement) return;

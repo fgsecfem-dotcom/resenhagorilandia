@@ -27,7 +27,7 @@
     const nav = $('#channels'); if (nav && !nav.hasAttribute('role')) { nav.setAttribute('role', 'group'); nav.setAttribute('aria-label', 'Canais e pessoas'); }
     for (const row of $$('#channels .vu, #channels .ou')) {
       row.setAttribute('role', 'button');
-      const name = ($('.nm', row) || $('span:not(.avatar)', row))?.textContent.replace(/BOT$/, '').trim();
+      const name = ($('.nm', row) || $('span:not(.avatar)', row))?.textContent.trim();
       row.setAttribute('aria-label', `${name}, ${row.classList.contains('vu') ? 'na call' : 'na sala, fora da call'}`);
     }
     const list = $$(ITEMS); if (!list.length) return;

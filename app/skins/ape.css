@@ -107,8 +107,6 @@
 .ap-hex-button:hover:not(:disabled)::before { background: #524084; }
 .ap-hex-button[aria-pressed="true"] { color: #722733; }
 .ap-hex-button[aria-pressed="true"]::before { background: var(--ap-cream); }
-.ap-dock [data-ap-dj][aria-pressed="true"] { color: #162f2b; }
-.ap-dock [data-ap-dj][aria-pressed="true"]::before { background: #b8e1bf; }
 .ap-hex-button.ap-share { width: 53px; height: 58px; color: var(--ap-ink); }
 .ap-hex-button.ap-share::before, .ap-join, .ap-submit { background: var(--ap-orange); color: var(--ap-ink); }
 .ap-hex-button.ap-share:hover:not(:disabled)::before, .ap-join:hover:not(:disabled), .ap-submit:hover:not(:disabled) { background: #ff8747; }

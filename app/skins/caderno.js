@@ -117,7 +117,7 @@
         ${link('view','Ver grande',30)}${link('back','Voltar ao caderno',28)}${button('stop','Parar de assistir','Parar de assistir')}<span class="cd-live-dock"></span>
       </div></div></section>
       <div class="cd-room-dock"><div class="cd-ctl" role="group" aria-label="Controles da call" hidden>
-        ${button('b cd-mic','Silenciar microfone',I('mic',19))}${button('b cd-audio','Silenciar áudio',I('headphones',19))}${button('b cd-share','Transmitir tela',I('screen',19))}${button('b cd-dj','Abrir DJ',I('music',19))}${button('b cd-voice-help','Não estão me ouvindo?',I('info',19))}${button('seal cd-leave','Sair da call',seal(I('phoneOff',20),58))}
+        ${button('b cd-mic','Silenciar microfone',I('mic',19))}${button('b cd-audio','Silenciar áudio',I('headphones',19))}${button('b cd-share','Transmitir tela',I('screen',19))}${button('b cd-voice-help','Não estão me ouvindo?',I('info',19))}${button('seal cd-leave','Sair da call',seal(I('phoneOff',20),58))}
       </div></div><aside class="cd-slip" aria-label="Bilhete da conversa">
         <button class="cd-slip-tab" type="button" aria-controls="cd-note" aria-expanded="false"><span class="cd-fold" aria-hidden="true"></span><span class="cd-slip-title"></span><span class="cd-ln"><span class="cd-preview-hand" hidden>${hand(22)}</span><b></b><span class="cd-preview"></span></span><span class="cd-wax" hidden></span></button>
         <section class="cd-note-p" id="cd-note" aria-label="Conversa da sala" hidden inert><header class="cd-note-head"><span>Conversa da sala</span>${button('close','Dobrar bilhete (Esc)','×')}<nav class="cd-tabs" aria-label="Canais de texto no bilhete"></nav></header>
@@ -126,11 +126,11 @@
     s = { ui: root.firstElementChild, actions, model: null, open: false, enlarged: false, animations: new Map(), seatsById: new Map(), voices: new Map(), texts: new Map(), tabsById: new Map(), opts: new Map(), messages: new Map(), channels: new Map() };
     s.$ = (q) => s.ui.querySelector(q);
     s.e = {};
-    for (const key of ['book','room-line','date','title','title-rest','sub','enter','seats','right-heading','room-menu','invite','profile','settings','empty','empty-action','voice','home','text','exhibit','mat','picture','await','watch','full','live-meta','live-list','view','back','stop','live-dock','room-dock','ctl','mic','audio','share','dj','voice-help','leave','slip','slip-tab','slip-title','preview-hand','ln','preview','wax','note-p','close','tabs','msgs','entries','comp','send']) s.e[key] = s.$(`.cd-${key}`);
+    for (const key of ['book','room-line','date','title','title-rest','sub','enter','seats','right-heading','room-menu','invite','profile','settings','empty','empty-action','voice','home','text','exhibit','mat','picture','await','watch','full','live-meta','live-list','view','back','stop','live-dock','room-dock','ctl','mic','audio','share','voice-help','leave','slip','slip-tab','slip-title','preview-hand','ln','preview','wax','note-p','close','tabs','msgs','entries','comp','send']) s.e[key] = s.$(`.cd-${key}`);
     s.video = s.$('video'); s.video.muted = true;
     s.input = s.$('textarea');
     const e = s.e;
-    for (const [k,f] of Object.entries({ 'room-menu': () => actions.roomMenu(e['room-menu']), invite: () => actions.invite(), profile: () => actions.profile(), settings: () => actions.settings(), home: () => actions.home(), enter: () => actions.joinVoice(s.suggested.id), 'empty-action': () => s.model.call.joined && s.model.call.canShare ? actions.toggleShare() : actions.invite(), mic: () => actions.toggleMute(), audio: () => actions.toggleDeafen(), share: () => actions.toggleShare(), dj: () => actions.openDJ(), 'voice-help': () => actions.voiceHelp(), leave: () => actions.leaveVoice(), watch: () => actions.watch(s.live.uid, true), stop: () => actions.watch(s.live.uid, false), view: () => enlarge(true), back: () => { s.dismissed = s.liveUid; enlarge(false); }, full: fullscreen, 'slip-tab': () => slip(true), close: () => slip(false) })) e[k].onclick = f;
+    for (const [k,f] of Object.entries({ 'room-menu': () => actions.roomMenu(e['room-menu']), invite: () => actions.invite(), profile: () => actions.profile(), settings: () => actions.settings(), home: () => actions.home(), enter: () => actions.joinVoice(s.suggested.id), 'empty-action': () => s.model.call.joined && s.model.call.canShare ? actions.toggleShare() : actions.invite(), mic: () => actions.toggleMute(), audio: () => actions.toggleDeafen(), share: () => actions.toggleShare(), 'voice-help': () => actions.voiceHelp(), leave: () => actions.leaveVoice(), watch: () => actions.watch(s.live.uid, true), stop: () => actions.watch(s.live.uid, false), view: () => enlarge(true), back: () => { s.dismissed = s.liveUid; enlarge(false); }, full: fullscreen, 'slip-tab': () => slip(true), close: () => slip(false) })) e[k].onclick = f;
     e['live-list'].onchange = () => { s.liveUid = e['live-list'].value; live(s.model.live); };
     s.video.addEventListener('resize', videoSize);
     s.video.addEventListener('loadedmetadata', videoSize);
@@ -223,7 +223,7 @@
     return { el, name:el.querySelector('b'), say:el.querySelector('.cd-say-name'), letter:el.querySelector('text'), img:el.querySelector('img'), state:el.querySelector('.cd-seat-state'), role:el.querySelector('.cd-seat-role') };
   }
   function paintMedal(r,u,i,fresh) {
-    const role = u.deafened ? 'sem áudio' : u.muted ? 'mudo' : u.sharing ? 'transmitindo' : u.me ? 'você' : u.bot ? 'DJ' : u.voice ? 'ouvindo' : u.host ? 'anfitrião' : 'na sala';
+    const role = u.deafened ? 'sem áudio' : u.muted ? 'mudo' : u.sharing ? 'transmitindo' : u.me ? 'você' : u.voice ? 'ouvindo' : u.host ? 'anfitrião' : 'na sala';
     const color = CSS.supports('color',u.color || '') ? u.color : BLUE;
     if (r.color !== color) { r.color = color; r.el.style.setProperty('--cd-person',color); }
     r.name.style.color = window.readableColor?.(u.nameColor || u.color, ['#efe6d2', '#d5c5ad']) || '';
@@ -242,10 +242,8 @@
       ['mic',state.muted,state.muted ? 'Ativar microfone' : 'Silenciar microfone',state.muted ? 'micOff' : 'mic'],
       ['audio',state.deafened,state.deafened ? 'Ativar áudio' : 'Silenciar áudio',state.deafened ? 'headphonesOff' : 'headphones'],
       ['share',state.sharing,state.sharing ? 'Parar transmissão' : 'Transmitir tela',state.sharing ? 'screenOff' : 'screen'],
-      ['dj',state.dj,state.djAvailable ? 'Abrir DJ' : 'DJ indisponível','music'],
     ]) { label(e[k],name); attr(e[k],'aria-pressed',String(!!on)); e[k].classList.toggle('cd-on',!!on); glyph(e[k],icon,19); }
     if (e.share.disabled !== (state.canShare === false)) e.share.disabled = state.canShare === false;
-    if (e.dj.disabled !== !state.djAvailable) e.dj.disabled = !state.djAvailable;
   }
 
   // O palco muda de tamanho, nunca de nó. O áudio da live é responsabilidade do app.

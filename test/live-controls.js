@@ -54,7 +54,7 @@ const code=source.slice(source.indexOf('function updateTile('),source.indexOf('f
    return ['user:' + u.id, {dataset:{},classList:{toggle(){}},firstElementChild:body,querySelector:s=>s==='.label'?label:tools,tools}];
  }));
  const V = {watching:new Map()};
- const ctx = vm.createContext({V,S:{myId:'ana'},tileCache:tiles,isSpeaking:()=>false,DJ_ID:'dj',WEB_VIEWER:false,icon:n=>n,esc:s=>s,avatarHTML:u=>u.name,nameHTML:u=>u.name,voiceQualityHTML:()=>'',setWatching:(id,on)=>subscriptions.push([id,on]),$: (selector,tools)=>tools.innerHTML.includes('data-watch') ? tools : null});
+ const ctx = vm.createContext({V,S:{myId:'ana'},tileCache:tiles,isSpeaking:()=>false,WEB_VIEWER:false,icon:n=>n,esc:s=>s,avatarHTML:u=>u.name,nameHTML:u=>u.name,voiceQualityHTML:()=>'',setWatching:(id,on)=>subscriptions.push([id,on]),$: (selector,tools)=>tools.innerHTML.includes('data-watch') ? tools : null});
  vm.runInContext(code,ctx);
  for (const u of users) {
    const {tools} = ctx.updateTile('user:'+u.id,u,false);

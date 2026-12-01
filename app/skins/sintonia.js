@@ -64,7 +64,6 @@
           ${railButton('mute', 'Microfone', I('mic'), 'aria-pressed="false"')}
           ${railButton('deafen', 'Áudio', I('headphones'), 'aria-pressed="false"')}
           ${railButton('share', 'Compartilhar tela', I('screen'), 'aria-pressed="false"')}
-          ${railButton('dj', 'DJ', I('music'), 'aria-pressed="false"')}
           ${railButton('voice-help', 'Não estão me ouvindo?', I('info'))}
           ${railButton('leave', 'Sair da call', I('phoneOff'))}
         </div>
@@ -204,9 +203,7 @@
     control(b.mute, call.muted ? 'Ativar microfone' : 'Silenciar microfone', call.muted ? 'micOff' : 'mic', call.muted, call.muted);
     control(b.deafen, call.deafened ? 'Ativar áudio' : 'Desativar áudio', call.deafened ? 'headphonesOff' : 'headphones', call.deafened, call.deafened);
     control(b.share, call.sharing ? 'Alterar ou parar transmissão' : 'Compartilhar tela', 'screen', call.sharing);
-    control(b.dj, call.dj ? 'Abrir DJ Resenha' : 'Chamar DJ Resenha', 'music', call.dj);
     prop(b.share, 'disabled', !call.canShare);
-    hide(b.dj, !call.djAvailable);
     text(q('.sn-top-room'), room.name);
     prop(q('.sn-top-room'), 'title', room.name);
   }
@@ -277,7 +274,7 @@
     const roster = q('.sn-roda');
     attr(roster, 'data-size', Math.min(people.length, 5));
     list(roster, people, u => u.id, () => {
-      const el = element('button', 'sn-seat', `${avatar()}<span class="sn-seat-name">${I('micOff', 15, 'sn-seat-muted')}${I('headphonesOff', 15, 'sn-seat-deaf')}${I('music', 15, 'sn-seat-bot')}<b class="sn-ellipsis"></b></span><span class="sn-seat-status">${liveChip}<span></span></span>`);
+      const el = element('button', 'sn-seat', `${avatar()}<span class="sn-seat-name">${I('micOff', 15, 'sn-seat-muted')}${I('headphonesOff', 15, 'sn-seat-deaf')}<b class="sn-ellipsis"></b></span><span class="sn-seat-status">${liveChip}<span></span></span>`);
       el.type = 'button'; el.dataset.sn = 'user';
       return el;
     }, (el, u) => {
@@ -288,9 +285,8 @@
       el.querySelector('b').style.color = window.readableColor?.(u.nameColor || u.color, '#00477e') || '';
       hide(el.querySelector('.sn-seat-muted'), !u.muted || u.deafened);
       hide(el.querySelector('.sn-seat-deaf'), !u.deafened);
-      hide(el.querySelector('.sn-seat-bot'), !u.bot);
       hide(el.querySelector('.sn-live-chip'), !sharing);
-      text(el.querySelector('.sn-seat-status > span:last-child'), sharing ? '' : u.me ? 'Você' : u.deafened ? 'Áudio desligado' : u.muted ? 'Microfone mudo' : u.bot ? 'DJ' : '');
+      text(el.querySelector('.sn-seat-status > span:last-child'), sharing ? '' : u.me ? 'Você' : u.deafened ? 'Áudio desligado' : u.muted ? 'Microfone mudo' : '');
       attr(el, 'aria-label', `Opções de ${u.name}${sharing ? ', ao vivo' : ''}${u.deafened ? ', áudio desligado' : u.muted ? ', microfone mudo' : ''}`);
       if (u.quality) attr(el, 'aria-label', `${el.getAttribute('aria-label')} · ${u.quality.label}`);
       prop(el, 'title', u.quality?.label || u.name);
@@ -488,7 +484,6 @@
       case 'mute': actions.toggleMute(); break;
       case 'deafen': actions.toggleDeafen(); break;
       case 'share': actions.toggleShare(); break;
-      case 'dj': actions.openDJ(); break;
       case 'voice-help': actions.voiceHelp(); break;
       case 'leave': actions.leaveVoice(); break;
       case 'voice':
@@ -587,7 +582,7 @@
     state.shell.classList.toggle('sn-reduced', !!model.reduceMotion);
     state.shell.classList.toggle('sn-joined', !!call.joined);
     paintRail(model);
-    paintGuide(model, people, channel, [...users.values()].filter(u => !u.bot).length, readable);
+    paintGuide(model, people, channel, users.size, readable);
     paintPeople(model, people, channel);
     paintTune(live, model);
     paintLive(state.activeLive, live, people, channel, model);

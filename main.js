@@ -7,10 +7,9 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { createServer } = require('./server');
-const { DJTools } = require('./server/dj');
 const net = require('./net-tools');
 const Turn = require('node-turn');
-// Rede de segurança: um erro solto (sala, túnel, DJ) fica no log em vez de abrir a caixa de erro do Electron e travar a sala.
+// Rede de segurança: um erro solto (sala, túnel) fica no log em vez de abrir a caixa de erro do Electron e travar a sala.
 process.on('uncaughtException', (e) => console.log('[erro]', e && e.message));
 process.on('unhandledRejection', (e) => console.log('[erro]', e && e.message));
 const { Tunnel } = require('./tunnel-main');
@@ -35,18 +34,6 @@ const ENABLE_TEST_TRAY = TEST_MODE && process.env.RESENHA_TEST_TRAY === '1';
 let overlay = null;
 // Pasta de dados do Resenha (salas, configurações, logs): continua no AppData de sempre.
 const DATA_DIR = app.getPath('userData');
-// No Windows, a pasta interna do navegador (onde o Widevine do Spotify é instalado) fica fora do AppData:
-// com o Widevine dentro do AppData o Spotify recusa a licença e a música trava em 10 s (testado em 24/10/2026).
-// localStorage, cookies e cache continuam na pasta de sempre (sessionData), então nada se perde.
-if (process.platform === 'win32') {
-  try {
-    const base = path.join(require('os').homedir(), '.resenha' + (profileArg ? '-' + profileArg.split('=')[1] : ''));
-    fs.mkdirSync(path.join(base, 'navegador'), { recursive: true });
-    try { require('child_process').execFile('attrib', ['+h', base], { windowsHide: true }, () => {}); } catch {}
-    app.setPath('userData', path.join(base, 'navegador'));
-    app.setPath('sessionData', DATA_DIR);
-  } catch { /* sem a pasta nova, tudo continua no AppData (o Spotify pode não tocar) */ }
-}
 const roomStore=new RoomStore(DATA_DIR);
 const roomFoldersFile=path.join(DATA_DIR,'room-folders.json');
 let roomFolders={};try{roomFolders=JSON.parse(fs.readFileSync(roomFoldersFile,'utf8'))}catch{}
@@ -123,7 +110,6 @@ const updatePendingAtStartup=!!updateManager.pending();
 const activeForUpdate=()=>({inVoice:!!updateVoice.inVoice,transmitting:captureActive,hostingWithPeople:!!host&&host.server.clientCount()>1});
 let host = null; // { server, mapper, port, hostKey, turn }
 let pendingShare = null; // { id, audio }
-let djTools = null;
 const unpackedIcons = path.join(process.resourcesPath, 'app.asar.unpacked', 'app');
 const iconDirectory = app.isPackaged && fs.existsSync(unpackedIcons) ? unpackedIcons : path.join(__dirname, 'app');
 const ICON = path.join(iconDirectory, 'icon.png');
@@ -281,12 +267,9 @@ function refreshShortcutIcons() {
 
 app.whenReady().then(async () => {
   overlay = createOverlay({ app, BrowserWindow, globalShortcut, screen: require('electron').screen, ipcMain, getMain: () => win, isTest: TEST_MODE && !process.env.RESENHA_TEST_OVERLAY }); // ilha por cima do jogo (opcional)
-  const spotify = require('./spotify').createSpotify({ getWindow: () => win }); // música (Spotify): só funciona no Electron da Castlabs
-  // Prepara o Widevine em segundo plano; só o Spotify espera por ele.
-  void spotify.cdmReady();
   setTimeout(refreshShortcutIcons, 5000);
   const ses = session.defaultSession;
-  ses.setPermissionRequestHandler((wc, perm, cb) => cb(['media', 'display-capture', 'notifications', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'speaker-selection', 'mediaKeySystem'].includes(perm)));
+  ses.setPermissionRequestHandler((wc, perm, cb) => cb(['media', 'display-capture', 'notifications', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'speaker-selection'].includes(perm)));
   ses.setPermissionCheckHandler(() => true);
 
   // Compartilhar tela: o app escolhe a tela/janela no seletor próprio e aqui entrega pro getDisplayMedia
@@ -308,13 +291,6 @@ app.whenReady().then(async () => {
 
   // Downloads de anexos: pergunta onde salvar
   ses.on('will-download', (e, item) => { item.setSaveDialogOptions({ title: 'Salvar arquivo', defaultPath: path.join(app.getPath('downloads'), item.getFilename()) }); });
-
-  djTools = new DJTools({
-    binDir: path.join(DATA_DIR, 'bin'),
-    cacheDir: path.join(app.getPath('temp'), 'resenha-dj'),
-    nodePath: process.execPath, // o próprio Resenha roda como Node (ELECTRON_RUN_AS_NODE) pro yt-dlp
-    log: (...a) => console.log('[dj]', ...a),
-  });
 
   if ((app.isPackaged || process.env.RESENHA_LAUNCHER) && process.platform === 'win32') {
     inspector().warm(); // prepara a consulta do Hub antes da primeira digitação
@@ -362,7 +338,7 @@ ipcMain.handle('host:start', async (e, opts) => {
   const safeRoom = String(opts.roomName || 'sala').replace(/[^\w\- ]/g, '_').slice(0, 40) || 'sala';
   const legacyDir=path.join(DATA_DIR,'salas',safeRoom);
   const code=norm(opts.code);let cached=code?roomStore.get(code):null;
-  if(cached && (!opts.restore || cached.revision>Number(opts.restore.revision||0)))opts.restore={...cached,...(opts.restore?.dj?{dj:opts.restore.dj}:{})};
+  if(cached && (!opts.restore || cached.revision>Number(opts.restore.revision||0)))opts.restore={...cached};
   const canonicalDir=path.join(DATA_DIR,'salas',roomIdFor(code));
   let legacyIdentity=null;try{legacyIdentity=JSON.parse(fs.readFileSync(path.join(legacyDir,'room.json'),'utf8'))}catch{}
   const known=roomFolders[code];const roomRoot=path.resolve(DATA_DIR,'salas')+path.sep;
@@ -374,7 +350,7 @@ ipcMain.handle('host:start', async (e, opts) => {
   let port = Math.max(1024, Math.min(65000, Number(opts.port) || 7777));
   let server = null;
   for (let tries = 0; ; tries++) {
-    try { server = createServer({ backupRoot,onSnapshot:snap=>roomStore.save(snap), port, password: opts.password || '', roomName: opts.roomName, hostKey, dj: djTools, code: opts.code, epoch: opts.epoch,
+    try { server = createServer({ backupRoot,onSnapshot:snap=>roomStore.save(snap), port, password: opts.password || '', roomName: opts.roomName, hostKey, code: opts.code, epoch: opts.epoch,
       restore: opts.restore, turn: { port, username: 'resenha', credential: turnPass }, dataDir, log: (...a) => console.log('[sala]', ...a) }); }catch(e){return {ok:false,error:e.message}};
     try { await server.listen(); break; } catch (err) {
       try { await server.close(); } catch {}

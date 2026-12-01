@@ -19,7 +19,7 @@ function createOverlay({ BrowserWindow, globalShortcut, screen, ipcMain, getMain
   },
 }) {
   const enabledPlatform = platform === 'win32';
-  let cfg = { enabled: false, gameModeEnabled: false, key: '`', mode: 'jogos', fullscreen: false, games: [], corner: 'tc', perGame: {}, opacity: 85, musicRest: 'sempre', reduceMotion: false, hintsLeft: 3 };
+  let cfg = { enabled: false, gameModeEnabled: false, key: '`', mode: 'jogos', fullscreen: false, games: [], corner: 'tc', perGame: {}, opacity: 85, reduceMotion: false, hintsLeft: 3 };
   let helper = null, helperReady = false, waiters = [], holdTimer = null, lastToggle = 0, retryTimer = null, retrySpent = false;
   let win = null, fg = null, active = false, gameMode = false, priorityPid = 0, priorityBefore = 0, demo = false, demoTimer = null, registered = '', idleTimer = null, shrinkTimer = null;
   let size = { w: 0, h: 0 }, cache = {}, dragBase = null, anchorSent = '';
@@ -158,7 +158,7 @@ function createOverlay({ BrowserWindow, globalShortcut, screen, ipcMain, getMain
     win.on('closed', () => { win = null; size = { w: 0, h: 0 }; });
   }
   function destroyWindow() { clearTimeout(idleTimer); clearTimeout(shrinkTimer); idleTimer = null; dragBase = null; anchorSent = ''; hold.cancel(); if (win && !win.isDestroyed()) win.destroy(); win = null; size = { w: 0, h: 0 }; }
-  const publicCfg = () => ({ musicRest: cfg.musicRest, opacity: cfg.opacity, reduceMotion: !!(cfg.reduceMotion || cfg.appReduceMotion || gameMode), hintsLeft: cfg.hintsLeft, demo, gameMode });
+  const publicCfg = () => ({ opacity: cfg.opacity, reduceMotion: !!(cfg.reduceMotion || cfg.appReduceMotion || gameMode), hintsLeft: cfg.hintsLeft, demo, gameMode });
 
   // ---- decisão: mostrar ou não ----
   function register(on) {

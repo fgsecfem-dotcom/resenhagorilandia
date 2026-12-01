@@ -28,7 +28,7 @@ function client(root, WebSocket, address, name) {
   const V = { peers: new Map(), watching: new Map(), joined: false };
   const context = vm.createContext({
     S, V, crypto, input, sending: false, pending: [], native: null, WEB_VIEWER: false,
-    DJ_ID: 'dj-resenha', staleRoomWarned: false, savingRoomFailed: false,
+    staleRoomWarned: false, savingRoomFailed: false,
     setTimeout: (fn, ms) => { const timer = setTimeout(fn, ms); timer.unref(); return timer; }, clearTimeout,
     document: { hasFocus: () => true, hidden: false }, URL,
     LS: { get: (key, fallback) => local.has(key) ? JSON.parse(local.get(key)) : fallback, set: (key, value) => { local.set(key, JSON.stringify(value)); return true; } },
@@ -36,7 +36,7 @@ function client(root, WebSocket, address, name) {
     chanById: id => S.channels.find(c => c.id === id), textChannels: () => S.channels.filter(c => c.type === 'text'), voiceChannels: () => S.channels.filter(c => c.type === 'voice'),
     mentionsMe: () => false, extractMentions: () => [], $: () => ({ innerHTML: '' }),
   });
-  for (const name of ['hideBanner','closePeer','cacheAttachments','showMain','renderMessages','renderAll','syncDJ','renderTyping','reclassifyStreams','applyUserVolume','renderChatHeader','renderChannels','appendMessage','rerenderMsg','onSignal','renderHeader','updatePing','renderDJPanel','renderCall','openInvite','setConnStatus','sfx','renderFriends','renderDM','autosize','cancelReply','hideMentionPop']) context[name] = noop;
+  for (const name of ['hideBanner','closePeer','cacheAttachments','showMain','renderMessages','renderAll','renderTyping','reclassifyStreams','applyUserVolume','renderChatHeader','renderChannels','appendMessage','rerenderMsg','onSignal','renderHeader','updatePing','renderDJPanel','renderCall','openInvite','setConnStatus','sfx','renderFriends','renderDM','autosize','cancelReply','hideMentionPop']) context[name] = noop;
   const begin = source.indexOf('const commandRequests =');
   const end = source.indexOf('// ---------------- Troca automática', begin);
   if (begin < 0 || end < 0) throw Error('Missing request characterization seam');

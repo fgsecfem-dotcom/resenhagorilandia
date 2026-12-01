@@ -1,5 +1,5 @@
 // Regressions from the independent 1.5.2 audit: stale update plans, failed helper starts,
-// replicated attachment names, session takeover by cid, deleted-channel backup and DJ restore after close.
+// replicated attachment names, session takeover by cid, deleted-channel backup and a 2.5 room opening without the DJ.
 const assert = require('node:assert/strict'), fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto'), http = require('http');
 const WebSocket = require('ws');
 const { UpdateManager } = require('../update-manager');
@@ -88,13 +88,24 @@ function stage({ name, version = '1.5.3', applying = false, attempted = null, he
   assert(fs.readdirSync(path.join(base, 'backups')).some(f => /-canal-geral\.json$/.test(f)));
   intruder.close(); again.close(); await server.close();
 
-  // R2: a DJ restored with the room never starts downloading after the room has closed.
-  let fetches = 0; const dj = { ensure: async () => {}, fetchAudio: async () => { fetches++; await sleep(10000); }, forget() {}, cancel() {}, resolve: async () => [] };
-  const djRoom = createServer({ port: port + 1, dataDir: path.join(base, 'dj-room'), code: 'ZZZZ2345', log: () => {}, dj,
-    restore: { code: 'ZZZZ2345', revision: 1, channels: evil.channels, history: {}, dj: { active: true, channelId: 'lobby', queue: [{ title: 't', src: 'https://youtu.be/x' }] } } });
-  await djRoom.listen(); await djRoom.close(); await sleep(3500);
-  assert.equal(fetches, 0);
+  // R2: uma sala salva pela 2.5 (com DJ e mensagens dele) abre na 3.0 sem DJ, sem usuário bot e sem as mensagens dele.
+  const oldRoom = createServer({ port: port + 1, dataDir: path.join(base, 'dj-room'), code: 'ZZZZ2345', log: () => {},
+    restore: { code: 'ZZZZ2345', revision: 1, channels: evil.channels, history: { [evil.channels.find(c => c.type === 'text').id]: [
+      { id: 'm1', channelId: evil.channels.find(c => c.type === 'text').id, userId: 'dj-resenha', name: 'DJ Resenha', bot: true, text: 'Cheguei!', attachments: [], ts: 1 },
+      { id: 'm2', channelId: evil.channels.find(c => c.type === 'text').id, userId: 'u1', name: 'Ana', text: 'oi', attachments: [], ts: 2 }] },
+      dj: { active: true, channelId: 'lobby', queue: [{ title: 't', src: 'https://youtu.be/x' }] } } });
+  await oldRoom.listen();
+  const guest = new WebSocket(`ws://127.0.0.1:${port + 1}`); const got = [];
+  guest.on('message', raw => got.push(JSON.parse(raw))); guest.on('open', () => guest.send(JSON.stringify({ t: 'hello', name: 'Convidado' })));
+  for (let i = 0; i < 100 && !got.find(m => m.t === 'welcome'); i++) await sleep(20);
+  const welcome = got.find(m => m.t === 'welcome'); assert(welcome, 'welcome');
+  await sleep(3500);
+  assert(!('dj' in welcome) && !welcome.users.some(u => u.id === 'dj-resenha' || u.bot));
+  assert(!got.some(m => m.t === 'dj' || (m.t === 'user-join' && m.user.id === 'dj-resenha')));
+  const texts = Object.values(welcome.history).flat().map(m => m.text);
+  assert(texts.includes('oi') && !texts.includes('Cheguei!'));
+  guest.close(); await oldRoom.close();
 
   fs.rmSync(base, { recursive: true, force: true });
-  console.log('PASS: stale/other-folder plans, helper-not-started recovery, rollback memory and cleanup, leftover sweep, attachment containment, cid session ownership, deleted-channel backup, DJ restore after close');
+  console.log('PASS: stale/other-folder plans, helper-not-started recovery, rollback memory and cleanup, leftover sweep, attachment containment, cid session ownership, deleted-channel backup, sala da 2.5 abre sem DJ');
 })().catch(error => { console.error(error); process.exitCode = 1; });
