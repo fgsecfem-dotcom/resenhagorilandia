@@ -59,6 +59,10 @@ Var Registered
 Var NewStart
 Var NewDesktop
 Var NewStartDir
+Var StartOccupied
+Var SavedStart
+Var SavedDesktop
+Var LinkRollbackFailed
 Var DataLocal
 Var DataHome
 Var ReportHandle
@@ -222,7 +226,7 @@ Function un.RemoveData
 FunctionEnd
 
 ; Verifica o destino gravado sem chamar Resolve (que poderia seguir/alterar o atalho).
-; Recebe o caminho na pilha e devolve 1 só se o destino for o EXE daqui.
+; Na pilha: 1 deste Setup, 0 de outro destino, 2 se não foi possível ler.
 !macro LinkCheck PREFIX
 Function ${PREFIX}OwnLink
   Exch $0
@@ -231,7 +235,7 @@ Function ${PREFIX}OwnLink
   Push $3
   Push $4
   Push $5
-  StrCpy $5 0
+  StrCpy $5 2
   System::Call 'ole32::CoInitializeEx(p 0,i 2)i.r4'
   System::Call 'ole32::CoCreateInstance(g "{00021401-0000-0000-C000-000000000046}",p 0,i 1,g "{000214F9-0000-0000-C000-000000000046}",*p.r2)i.r3'
   ${If} $3 == 0
@@ -240,9 +244,12 @@ Function ${PREFIX}OwnLink
       System::Call '$1->5(w r0,i 0)i.r3' ; IPersistFile::Load (somente leitura)
       ${If} $3 == 0
         System::Call '$2->3(w .r3,i ${NSIS_MAX_STRLEN},p 0,i 4)i.r0' ; IShellLinkW::GetPath, SLGP_RAWPATH
-        ${If} $0 == 0
-        ${AndIf} $3 == "$INSTDIR\Resenha.exe"
-          StrCpy $5 1
+        ${If} $0 >= 0
+          StrCpy $5 0
+          ${If} $0 == 0
+          ${AndIf} $3 == "$INSTDIR\Resenha.exe"
+            StrCpy $5 1
+          ${EndIf}
         ${EndIf}
       ${EndIf}
       System::Call '$1->2()'
@@ -272,6 +279,56 @@ FunctionEnd
       Delete "${LINK}"
       IfErrors ${FAILED}
     ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro RestoreStagedLink LINK SAVED
+  ${If} $${SAVED} != ""
+    ClearErrors
+    Rename "$${SAVED}" "${LINK}"
+    ${If} ${Errors}
+      ; Não sobrescreve um atalho que tenha surgido durante a operação.
+      StrCpy $LinkRollbackFailed 1
+    ${Else}
+      StrCpy $${SAVED} ""
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; Move para um nome reservado na mesma pasta/volume. Até confirmar a operação,
+; o conteúdo original continua disponível, inclusive se o outro atalho falhar.
+!macro StageOwnedLink PREFIX LINK DIRECTORY SAVED FAILED
+  System::Call 'kernel32::GetFileAttributesW(w "${LINK}")i.r0 ?e'
+  Pop $1
+  ${If} $0 == -1
+    ${If} $1 != 2 ; ERROR_FILE_NOT_FOUND
+    ${AndIf} $1 != 3 ; ERROR_PATH_NOT_FOUND
+      Goto ${FAILED}
+    ${EndIf}
+  ${Else}
+    Push "${LINK}"
+    Call ${PREFIX}OwnLink
+    Pop $0
+    ${If} $0 == 2
+      Goto ${FAILED}
+    ${ElseIf} $0 == 1
+      ClearErrors
+      GetTempFileName $1 "${DIRECTORY}"
+      IfErrors ${FAILED}
+      ; MOVEFILE_REPLACE_EXISTING substitui apenas o temporário que reservamos.
+      System::Call 'kernel32::MoveFileExW(w "${LINK}",w r1,i 1)i.r0'
+      ${If} $0 == 0
+        Delete "$1"
+        Goto ${FAILED}
+      ${EndIf}
+      StrCpy $${SAVED} $1
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro DeleteStagedLink SAVED
+  ${If} $${SAVED} != ""
+    Delete "$${SAVED}"
   ${EndIf}
 !macroend
 
@@ -331,7 +388,7 @@ Function InstallPage
   !insertmacro MUI_HEADER_TEXT "Instalar o Resenha" "Disponível só para você. Não precisa de administrador."
   GetDlgItem $0 $HWNDPARENT 1
   SendMessage $0 ${WM_SETTEXT} 0 "STR:&Instalar e abrir"
-  !insertmacro WELCOME_FRAME "RESENHA  /  WINDOWS" "O Resenha no seu PC" "Você encontra o Resenha no menu Iniciar. Se já usava o ZIP, suas salas e seu perfil continuam aqui."
+  !insertmacro WELCOME_FRAME "RESENHA  /  WINDOWS" "O Resenha no seu PC" "Se já usava o ZIP, suas salas e seu perfil continuam aqui. O atalho da área de trabalho é opcional."
   ${NSD_CreateCheckbox} 14u 107u 270u 15u "Criar também um atalho na área de trabalho"
   Pop $Choice
   System::Call 'uxtheme::SetWindowTheme(p $Choice, w " ", w " ")'
@@ -411,8 +468,18 @@ Section "Resenha"
     StrCpy $NewStartDir 1
   ${EndIf}
   !insertmacro InstallLink "${START_LINK}" "$SMPROGRAMS\Resenha" NewStart shortcut_failed
+  ${If} $NewStart != 1
+    Push "${START_LINK}"
+    Call OwnLink
+    Pop $0
+    ${If} $0 != 1
+      StrCpy $StartOccupied 1
+    ${EndIf}
+  ${EndIf}
   ${If} $Checked == ${BST_CHECKED}
     !insertmacro InstallLink "${DESKTOP_LINK}" "$DESKTOP" NewDesktop shortcut_failed
+  ${Else}
+    !insertmacro StageOwnedLink "" "${DESKTOP_LINK}" "$DESKTOP" SavedDesktop shortcut_failed
   ${EndIf}
 
   ClearErrors
@@ -430,6 +497,7 @@ Section "Resenha"
   ${EndIf}
   WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
   IfErrors registry_failed
+  !insertmacro DeleteStagedLink SavedDesktop
   ${If} $Previous != ""
     RMDir /r "$Previous"
   ${EndIf}
@@ -449,12 +517,13 @@ Section "Resenha"
     StrCpy $InstallError "Feche o Resenha pelo ícone perto do relógio (Sair) e tente novamente."
     Goto install_failed
   shortcut_failed:
-    StrCpy $InstallError "Não deu para criar um atalho do Resenha. Confira o acesso ao menu Iniciar e à área de trabalho e tente novamente."
+    StrCpy $InstallError "Não deu para aplicar a escolha de atalhos. Feche qualquer atalho do Resenha em uso e tente novamente."
     Goto install_failed
   registry_failed:
     StrCpy $InstallError "Não deu para registrar o Resenha em Aplicativos instalados. Confira as permissões e tente novamente."
   install_failed:
     SetOutPath "$LOCALAPPDATA\Programs"
+    !insertmacro RestoreStagedLink "${DESKTOP_LINK}" SavedDesktop
     ClearErrors
     ${If} $Registered == "new"
       DeleteRegKey HKCU "${ARP}"
@@ -484,12 +553,15 @@ Section "Resenha"
       RMDir /r "$Stage"
     ${EndIf}
     IfErrors rollback_failed
+    ${If} $LinkRollbackFailed == 1
+      Goto rollback_failed
+    ${EndIf}
     Goto show_error
   cleanup_failed:
-    StrCpy $InstallError "O Resenha foi instalado, mas não foi possível remover arquivos da instalação anterior em $LOCALAPPDATA\Programs."
+    StrCpy $InstallError "O Resenha foi instalado, mas sobraram arquivos da instalação anterior ou do atalho.$\n$Previous$\n$OldUninstaller$\n$SavedDesktop"
     Goto show_error
   rollback_failed:
-    StrCpy $InstallError "$InstallError$\nA limpeza ficou incompleta. Confira os atalhos e a pasta $LOCALAPPDATA\Programs."
+    StrCpy $InstallError "$InstallError$\nA restauração ficou incompleta. Confira a pasta $LOCALAPPDATA\Programs e os atalhos.$\n$SavedDesktop"
   show_error:
     MessageBox MB_OK|MB_ICONSTOP "$InstallError" /SD IDOK
     SetErrorLevel 2
@@ -499,6 +571,9 @@ SectionEnd
 
 Function .onInstSuccess
   IfSilent done
+  ${If} $StartOccupied == 1
+    MessageBox MB_OK|MB_ICONINFORMATION "O Resenha foi instalado, mas não criamos um atalho no menu Iniciar porque já existe outro atalho com esse nome. O atalho existente não foi alterado."
+  ${EndIf}
   SetOutPath "$INSTDIR"
   Exec '"$INSTDIR\Resenha.exe" ${APP_ARGS}'
   done:
@@ -548,12 +623,8 @@ Section "Uninstall"
       Goto data_failed
     ${EndIf}
   ${EndIf}
-  !insertmacro RemoveOwnedLink "un." "${DESKTOP_LINK}" remove_link_failed
-  !insertmacro RemoveOwnedLink "un." "${START_LINK}" remove_link_failed
-  ; Só remove a pasta do menu quando vazia; não toca em outros atalhos.
-  ${If} ${FileExists} "$SMPROGRAMS\Resenha\."
-    RMDir "$SMPROGRAMS\Resenha"
-  ${EndIf}
+  !insertmacro StageOwnedLink "un." "${DESKTOP_LINK}" "$DESKTOP" SavedDesktop remove_link_failed
+  !insertmacro StageOwnedLink "un." "${START_LINK}" "$SMPROGRAMS\Resenha" SavedStart remove_link_failed
   ${If} ${FileExists} "$INSTDIR\."
     ClearErrors
     GetTempFileName $Previous "$OUTDIR"
@@ -570,6 +641,11 @@ Section "Uninstall"
   IfErrors remove_exe_failed
   DeleteRegKey HKCU "${ARP}"
   IfErrors remove_registry_failed
+  !insertmacro DeleteStagedLink SavedStart
+  !insertmacro DeleteStagedLink SavedDesktop
+  IfErrors remove_backup_failed
+  ; Só remove a pasta do menu quando vazia; não toca em outros atalhos.
+  RMDir "$SMPROGRAMS\Resenha"
   StrCpy $InstallError "Desinstalação concluída."
   Goto remove_done
   data_failed:
@@ -596,6 +672,15 @@ Section "Uninstall"
   remove_registry_failed:
     StrCpy $InstallError "O aplicativo foi removido, mas não deu para retirar a entrada de Aplicativos instalados. Confira as permissões do Windows."
   remove_failed:
+    !insertmacro RestoreStagedLink "${START_LINK}" SavedStart
+    !insertmacro RestoreStagedLink "${DESKTOP_LINK}" SavedDesktop
+    ${If} $LinkRollbackFailed == 1
+      StrCpy $InstallError "$InstallError$\nNão deu para restaurar todos os atalhos. As cópias que sobraram estão em:$\n$SavedStart$\n$SavedDesktop"
+    ${EndIf}
+    Goto show_remove_error
+  remove_backup_failed:
+    StrCpy $InstallError "O Resenha e seus atalhos foram removidos, mas sobraram cópias temporárias de atalhos:$\n$SavedStart$\n$SavedDesktop"
+  show_remove_error:
     MessageBox MB_OK|MB_ICONSTOP "$InstallError" /SD IDOK
     SetErrorLevel 2
     Quit
