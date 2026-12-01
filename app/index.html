@@ -145,12 +145,12 @@
     <div id="messages"><div id="msg-list" role="log" aria-live="polite" aria-relevant="additions" aria-label="Mensagens do canal"></div></div>
     <div id="typing"></div>
     <div id="composer">
-      <div id="mention-pop" class="hidden"></div>
+      <div id="mention-pop" class="hidden" role="listbox" aria-label="Sugestões de menção"></div>
       <div id="reply-bar" class="hidden"></div>
       <div id="pending-files"></div>
       <div class="composer-row">
         <button class="icon-btn" id="btn-attach" title="Enviar arquivo"></button>
-        <textarea id="input" rows="1" placeholder="Conversar em #geral" aria-label="Mensagem"></textarea>
+        <textarea id="input" aria-autocomplete="list" aria-controls="mention-pop" rows="1" placeholder="Conversar em #geral" aria-label="Mensagem"></textarea>
         <button class="icon-btn send-btn" id="btn-send" title="Enviar" aria-label="Enviar"></button>
       </div>
     </div>

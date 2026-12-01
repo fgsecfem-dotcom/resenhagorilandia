@@ -573,14 +573,26 @@ ipcMain.on('chat:badge', (e, count) => {
   if (tray) { const base = trayImage(); tray.setImage(count ? unreadImage(base) : base); updateTrayTooltip(updateVoice); }
 });
 
-ipcMain.handle('notify', (e, { title, body }) => {
-  if (!win || (win.isFocused() && win.isVisible())) return;
+const chatNotifications = new Set();
+ipcMain.handle('notify', (e, { title, body, target } = {}) => {
+  if (!win || e.sender !== win.webContents || (win.isFocused() && win.isVisible())) return;
+  if (typeof title !== 'string' || typeof body !== 'string') return;
+  const hasTarget = target && ['room', 'channelId', 'messageId'].every(key => typeof target[key] === 'string' && target[key].length > 0 && target[key].length <= 256);
   win.flashFrame(true);
-  if (Notification.isSupported()) {
-    const n = new Notification({ title, body, silent: true, icon: nativeImage.createFromPath(ICON) });
-    n.on('click', showWindow);
-    n.show();
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title: title.slice(0, 160), body: body.slice(0, 240), silent: true, icon: nativeImage.createFromPath(ICON) });
+  if (chatNotifications.size >= 16) {
+    const oldest = chatNotifications.values().next().value;
+    chatNotifications.delete(oldest); oldest.close();
   }
+  chatNotifications.add(n);
+  const release = () => chatNotifications.delete(n);
+  n.once('close', release); n.once('failed', release);
+  n.once('click', () => {
+    release(); showWindow();
+    if (hasTarget && win?.webContents === e.sender) win.webContents.send('chat:jump', target);
+  });
+  n.show();
 });
 ipcMain.handle('download', (e, url) => { if (/^https?:/.test(url)) win.webContents.downloadURL(url); });
 ipcMain.handle('open-external', (e, url) => { if (/^https?:/.test(url)) shell.openExternal(url); });

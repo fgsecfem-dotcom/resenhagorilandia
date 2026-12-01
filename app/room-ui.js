@@ -42,7 +42,7 @@ export function installLiveFrame(tile) {
   refresh();
 }
 
-export function createRoomUI({ icon, openDM, contacts, avatar, time, responsive, onPanel, onDMVisible, onResize, liveVolume, setLiveVolume }) {
+export function createRoomUI({ icon, openDM, contacts, avatar, time, responsive, onPanel, onClose, onDMVisible, onResize, liveVolume, setLiveVolume }) {
   const $ = (s, r = document) => r.querySelector(s);
   const main = $('#main'), chat = $('#chat');
   document.body.classList.add('layout-next');
@@ -96,7 +96,7 @@ export function createRoomUI({ icon, openDM, contacts, avatar, time, responsive,
     syncChatAccess();onPanel?.(view);
     if(view==='dm')onDMVisible();onResize();
   }
-  function close(){main.dataset.rightOpen='false';syncChatAccess();onResize();}
+  function close(){main.dataset.rightOpen='false';syncChatAccess();onClose?.();onResize();}
   nav.querySelectorAll('[data-right]').forEach(b=>b.onclick=()=>open(b.dataset.right));$('.right-close',nav).onclick=close;
   const visible = view => main.dataset.rightOpen==='true' && chat.dataset.view===view && !main.classList.contains('hidden');
   const isDMVisible = () => visible('dm'), isChatVisible = () => visible('chat');

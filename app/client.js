@@ -6,6 +6,7 @@ import { createRoomUI } from './room-ui.js';
 import { createMusic } from './music.js';
 import { createOverlayClient } from './overlay-client.js';
 import { badgeText, createUnread } from './chat-state.js';
+import { mentionMatches, mentionContext, mentionSuggestions } from './chat-mentions.js';
 import { clientIdentitySecret } from './client-identity.js';
 // Resenha: cliente (UI + voz WebRTC + chat + DJ). Módulo ES.
 let RnnoiseWorkletNode;
@@ -37,7 +38,7 @@ const SHORTCUTS = {
   chat: ['keyChat', 'Abrir/fechar chat'], liveFull: ['keyLiveFull', 'Tela cheia da live'],
 };
 const settings = Object.assign({
-  mutedRooms: {},
+  mutedRooms: {}, doNotDisturb: false,
   inputDevice: 'default', outputDevice: 'default', micGain: 100, autoSens: true, threshold: -55,
   aiNoise: true, vadSens: 60, echoCancellation: true, autoGain: true, sounds: true,
   voiceFx: 'normal', pitchSemis: 0, theme: 'resenha', themeColor: 'auto', stageStyle: 'roda',
@@ -1134,7 +1135,9 @@ async function removeBanner(done) { await bannerStore(null); me.hasBanner = fals
 const textChannels = () => S.channels.filter((c) => c.type === 'text');
 const voiceChannels = () => S.channels.filter((c) => c.type === 'voice');
 const chanById = (id) => S.channels.find((c) => c.id === id);
-const mentionsMe = (m) => m.userId !== S.myId && ((m.mentions || []).some((n) => n.toLowerCase() === me.name.toLowerCase() || n === 'todos') || (m.text || '').toLowerCase().includes('@' + me.name.toLowerCase()));
+const isMyMention = name => name.toLowerCase() === me.name.toLowerCase() || name.toLowerCase() === 'todos';
+const mentionsMe = m => m.userId !== S.myId && mentionMatches(m.text || '', messageMentionNames(m.mentions)).some(({ name }) => isMyMention(name));
+const mayNotify = () => !settings.doNotDisturb && !roomMuted();
 
 function handle(m) {
   switch (m.t) {
@@ -1214,7 +1217,7 @@ function handle(m) {
       if (m.user.id !== S.myId && V.joined) {
         const wasHere = prev.voiceChannel === V.channel, isHere = m.user.voiceChannel === V.channel;
         const quiet = Date.now() < (S.quietUntil || 0);
-        if (!wasHere && isHere && !quiet) { sfx('join'); if (m.user.id !== DJ_ID) { toast(m.user.name + ' entrou na call', '', 2600); if (!roomMuted() && (document.hidden || !document.hasFocus())) native?.notify?.({ title: m.user.name + ' entrou na call', body: (chanById(V.channel)?.name || 'Call') + ' · ' + (S.roomName || 'Resenha') }); } }
+        if (!wasHere && isHere && !quiet) { sfx('join'); if (m.user.id !== DJ_ID) { toast(m.user.name + ' entrou na call', '', 2600); if (mayNotify() && (document.hidden || !document.hasFocus())) native?.notify?.({ title: m.user.name + ' entrou na call', body: (chanById(V.channel)?.name || 'Call') + ' · ' + (S.roomName || 'Resenha') }); } }
         if (wasHere && !isHere) { if (!quiet) sfx('leave'); closePeer(m.user.id); }
         // Som quando um amigo da call começa (sobe) ou encerra (desce) uma live.
         if (wasHere && isHere && !quiet && !prev.sharing && m.user.sharing) { sfx('share'); globalThis.ResenhaA11y?.announce(`${m.user.name} começou a transmitir.`); }
@@ -1250,8 +1253,12 @@ function handle(m) {
       const ment = mentionsMe(msg);
       if (S.unread.receive({ channelId: msg.channelId, mine: msg.userId === S.myId, visible: seesChannel(msg.channelId), mention: ment })) updateUnreadChannel(msg.channelId);
       if (msg.userId !== S.myId) {
-        if (ment && !roomMuted()) sfx('mention');
-        if (!roomMuted() && (!document.hasFocus() || document.hidden)) { if (!ment) sfx('msg'); native && native.notify({ title: (ment ? '🔔 ' : '') + msg.name + ' em #' + (chanById(msg.channelId)?.name || ''), body: msg.text || '📎 Anexo' }); }
+        if (ment && mayNotify()) sfx('mention');
+        if (mayNotify() && (!document.hasFocus() || document.hidden)) {
+          if (!ment) sfx('msg');
+          native?.notify?.({ title: ment ? `${msg.name} mencionou você em #${chanById(msg.channelId)?.name || 'chat'}` : `${msg.name} em #${chanById(msg.channelId)?.name || 'chat'}`,
+            body: msg.text || '📎 Anexo', target: ment ? { room: roomKey(), channelId: msg.channelId, messageId: msg.id } : undefined });
+        }
       }
       break;
     }
@@ -3042,7 +3049,7 @@ function channelMenu(e, id) {
     });
   });
 }
-function selectTextChannel(id) {
+function selectTextChannel(id, focusInput = true) {
   if (chanById(id)?.type !== 'text') return;
   if (S.textChannel !== id) {
     S.textChannel = id; S.typing.clear();
@@ -3051,7 +3058,7 @@ function selectTextChannel(id) {
   }
   if (WEB_VIEWER) setMobilePane('chat'); else roomUI?.open('chat');
   if (window.ResenhaSkins?.active) readChannel(id);
-  $('#input').focus();
+  if (focusInput) $('#input').focus();
 }
 // Topo do chat (2.1.5): pilha de avatares de quem está na sala, como no design de referência.
 function renderChatOnline() {
@@ -3070,21 +3077,20 @@ function renderChatHeader() {
 
 // ---------------- Chat ----------------
 function linkify(text, mentions) {
-  let h = esc(text);
+  text = text.replace(/\u0000/g, '');
   const blocks = [];
-  h = h.replace(/```(?:\w+\n)?([\s\S]*?)```/g, (_, c) => { blocks.push(`<pre>${c.replace(/^\n/, '')}</pre>`); return `\u0000${blocks.length - 1}\u0000`; });
-  h = h.replace(/`([^`\n]+)`/g, '<code>$1</code>');
-  // O link vira bloco protegido: menção (@canal) e negrito não podem cair dentro do data-href.
-  h = h.replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, (_, u) => { blocks.push(`<a href="#" data-href="${u}">${u}</a>`); return `\u0000${blocks.length - 1}\u0000`; });
-  h = h.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
-  // Menções: nomes conhecidos (podem ter espaço) e @todos
-  const names = [...new Set([...(mentions || []), ...[...S.users.values()].map((u) => u.name), 'todos'])].filter(Boolean).sort((a, b) => b.length - a.length);
-  for (const n of names) {
-    const re = new RegExp('@' + esc(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}_])', 'giu');
-    h = h.replace(re, (mm) => `<span class="mention ${n.toLowerCase() === me.name.toLowerCase() || n === 'todos' ? 'me' : ''}">${mm}</span>`);
+  const protect = html => `\u0000${blocks.push(html) - 1}\u0000`;
+  let h = '', offset = 0;
+  for (const { name, start, end } of mentionMatches(text, messageMentionNames(mentions))) {
+    h += esc(text.slice(offset, start)) + protect(`<span class="mention ${isMyMention(name) ? 'me' : ''}">${esc(text.slice(start, end))}</span>`);
+    offset = end;
   }
-  h = h.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[i]);
-  return h;
+  h += esc(text.slice(offset));
+  h = h.replace(/```(?:\w+\n)?([\s\S]*?)```/g, (_, c) => protect(`<pre>${c.replace(/^\n/, '')}</pre>`));
+  h = h.replace(/`([^`\n]+)`/g, (_, c) => protect(`<code>${c}</code>`));
+  h = h.replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'\"])/g, (_, u) => protect(`<a href="#" data-href="${u}">${u}</a>`));
+  h = h.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
+  return h.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[i]);
 }
 const fileUrl = (a, dl) => `${S.base}${a.url}?t=${S.token}${dl ? '&dl=1' : ''}`;
 function attHTML(a) {
@@ -3209,6 +3215,24 @@ function msgMenu(e, id) {
     $$('[data-a]', menu).forEach((el) => el.onclick = () => { hideMenu(); msgAction(el.dataset.a, id); });
   });
 }
+let messageHighlight;
+function jumpToMessage(channelId, messageId) {
+  if (chanById(channelId)?.type !== 'text') { toast('Esse canal não está mais disponível.'); return false; }
+  if (S.away) backToRoom();
+  if (window.ResenhaSkins?.active) $('#main').setAttribute('data-shared-chat', '');
+  selectTextChannel(channelId, false);
+  const el = $(`#msg-list .msg[data-id="${CSS.escape(messageId)}"]`);
+  if (!el) { toast('Essa mensagem não está mais no histórico local.'); return false; }
+  if (messageHighlight) { clearTimeout(messageHighlight.timer); messageHighlight.el.classList.remove('chat-jump'); }
+  el.tabIndex = -1; el.focus({ preventScroll: true });
+  el.scrollIntoView({ block: 'center', behavior: 'instant' });
+  el.classList.add('chat-jump');
+  messageHighlight = { el, timer: setTimeout(() => { el.classList.remove('chat-jump'); messageHighlight = null; }, 2400) };
+  return true;
+}
+native?.onChatJump?.(({ room, channelId, messageId }) => {
+  if (S.myId && room && room === roomKey()) jumpToMessage(channelId, messageId);
+});
 $('#msg-list').addEventListener('click', (e) => {
   const mt = e.target.closest('[data-mt]');
   if (mt) {
@@ -3217,7 +3241,7 @@ $('#msg-list').addEventListener('click', (e) => {
     return;
   }
   const jump = e.target.closest('[data-jump]');
-  if (jump) { const el = $(`#msg-list .msg[data-id="${CSS.escape(jump.dataset.jump)}"]`); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1500); } return; }
+  if (jump) { jumpToMessage(S.textChannel, jump.dataset.jump); return; }
   const a = e.target.closest('a[data-href]');
   if (a) { e.preventDefault(); if (native) native.openExternal(a.dataset.href); else window.open(a.dataset.href); return; }
   const dl = e.target.closest('.att-dl');
@@ -3255,31 +3279,45 @@ function renderTyping() {
 const input = $('#input');
 let mentionState = null; // { start, items, sel }
 function mentionCandidates() {
-  const names = [...new Set([...S.users.values()].filter((u) => u.id !== DJ_ID).map((u) => u.name))];
-  return [...names.map((n) => ({ name: n, u: [...S.users.values()].find((x) => x.name === n) })), { name: 'todos', u: null }];
+  const users = new Map();
+  for (const u of S.users.values()) if (u.id !== DJ_ID && u.name) users.set(u.name, u);
+  users.set('todos', null);
+  return users;
+}
+function messageMentionNames(mentions) {
+  return [...mentionCandidates().keys(), ...(Array.isArray(mentions) ? mentions : [])];
 }
 function updateMentionPop() {
-  const pos = input.selectionStart;
-  const before = input.value.slice(0, pos);
-  const m = /(^|\s)@([^\s@]{0,32})$/.exec(before);
-  if (!m) return hideMentionPop();
-  const q = m[2].toLowerCase();
-  const items = mentionCandidates().filter((c) => c.name.toLowerCase().includes(q)).slice(0, 8);
+  if (input.selectionStart !== input.selectionEnd) return hideMentionPop();
+  const context = mentionContext(input.value, input.selectionStart);
+  if (!context) return hideMentionPop();
+  const people = mentionCandidates();
+  const items = mentionSuggestions([...people.keys()], context.query);
   if (!items.length) return hideMentionPop();
-  mentionState = { start: pos - m[2].length - 1, items, sel: mentionState && mentionState.items.length === items.length ? Math.min(mentionState.sel, items.length - 1) : 0 };
+  const sel = mentionState?.query === context.query ? Math.min(mentionState.sel, items.length - 1) : 0;
+  mentionState = { ...context, items, sel };
   const pop = $('#mention-pop');
-  pop.innerHTML = `<div class="mp-title">Membros</div>` + items.map((c, i) => `<div class="mp-item ${i === mentionState.sel ? 'sel' : ''}" data-i="${i}">${c.u ? avatarHTML(c.u) : `<div class="avatar at-all">${icon('at', 16)}</div>`}<span>${esc(c.name)}</span>${c.u ? '' : '<span class="muted small">avisa todo mundo</span>'}</div>`).join('');
+  pop.innerHTML = `<div class="mp-title" aria-hidden="true">Membros</div>` + items.map((name, i) => {
+    const u = people.get(name);
+    return `<button type="button" id="mention-option-${i}" role="option" tabindex="-1" aria-selected="${i === sel}" class="mp-item ${i === sel ? 'sel' : ''}" data-i="${i}">${u ? avatarHTML(u) : `<div class="avatar at-all">${icon('at', 16)}</div>`}<span>${esc(name)}</span>${u ? '' : '<span class="muted small">avisa todo mundo</span>'}</button>`;
+  }).join('');
   pop.classList.remove('hidden');
-  $$('.mp-item', pop).forEach((el) => el.onmousedown = (e) => { e.preventDefault(); pickMention(+el.dataset.i); });
+  input.setAttribute('aria-activedescendant', 'mention-option-' + sel);
+  $$('.mp-item', pop).forEach(el => {
+    el.onmousedown = e => e.preventDefault(); // clique sem perder o cursor; toque dispara click também
+    el.onclick = () => pickMention(+el.dataset.i);
+  });
 }
-function hideMentionPop() { mentionState = null; $('#mention-pop').classList.add('hidden'); }
+function hideMentionPop() {
+  mentionState = null; $('#mention-pop').classList.add('hidden'); input.removeAttribute('aria-activedescendant');
+}
 function pickMention(i) {
-  const c = mentionState.items[i];
-  const after = input.value.slice(input.selectionStart);
-  input.value = input.value.slice(0, mentionState.start) + '@' + c.name + ' ' + after;
-  const p = mentionState.start + c.name.length + 2;
-  input.setSelectionRange(p, p);
-  hideMentionPop(); autosize(); input.focus();
+  const name = mentionState?.items[i]; if (!name) return;
+  const after = input.value.slice(input.selectionEnd);
+  input.value = input.value.slice(0, mentionState.start) + '@' + name + ' ' + after;
+  const p = mentionState.start + name.length + 2;
+  input.focus(); input.setSelectionRange(p, p);
+  hideMentionPop(); autosize();
 }
 function insertMention(name) {
   const v = input.value;
@@ -3287,9 +3325,7 @@ function insertMention(name) {
   autosize(); input.focus(); input.setSelectionRange(input.value.length, input.value.length);
 }
 function extractMentions(text) {
-  const out = [];
-  for (const c of mentionCandidates()) if (new RegExp('@' + c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}_])', 'iu').test(text)) out.push(c.name);
-  return out;
+  return [...new Set(mentionMatches(text, messageMentionNames()).map(m => m.name))];
 }
 
 // ---------- Composer ----------
@@ -3303,8 +3339,9 @@ input.addEventListener('input', () => {
 });
 input.addEventListener('click', updateMentionPop);
 input.addEventListener('keydown', (e) => {
+  if (e.isComposing) return;
   if (mentionState) {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); mentionState.sel = (mentionState.sel + (e.key === 'ArrowDown' ? 1 : -1) + mentionState.items.length) % mentionState.items.length; updateMentionPop(); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); mentionState.sel = (mentionState.sel + (e.key === 'ArrowDown' ? 1 : -1) + mentionState.items.length) % mentionState.items.length; updateMentionPop(); $(`#mention-option-${mentionState?.sel}`)?.scrollIntoView({ block: 'nearest' }); return; }
     if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickMention(mentionState.sel); return; }
     if (e.key === 'Escape') { e.preventDefault(); hideMentionPop(); return; }
   }
@@ -4049,6 +4086,7 @@ async function roomMenu(anchor) { // anchor: botão de onde o menu nasce (os tem
     ${live.length ? `<hr><div class="n-label">Ao vivo agora</div>${live.map((u) => it('watch', esc(u.name), 'screen', `<span class="n-live">${V.watching?.has(u.id) ? 'assistindo' : 'assistir'}</span>`, '', `data-uid="${esc(u.id)}"`)).join('')}` : ''}
     <hr>${it('members', 'Pessoas na sala', 'users', kbd(String(people.length)))}${it('newtext', 'Novo canal de texto', 'hash')}${it('newvoice', 'Novo canal de voz', 'volume')}
     ${S.isHost ? it('look', 'Personalizar sala', 'image') + it('icon', S.roomIcon ? 'Trocar ícone da sala' : 'Pôr ícone na sala', 'upload') + (S.roomIcon ? it('noicon', 'Tirar ícone da sala', 'trash') : '') + (S.code && people.some((u) => u.id !== S.myId && u.canHost) ? it('transfer', 'Transferir anfitrião', 'crown') : '') : ''}
+    ${it('dnd', settings.doNotDisturb ? 'Desligar Não perturbe' : 'Ligar Não perturbe', settings.doNotDisturb ? 'bellOff' : 'bell', '', settings.doNotDisturb ? 'is-on' : '')}
     ${it('mute', muted ? 'Ativar avisos da sala' : 'Silenciar a sala', muted ? 'bell' : 'bellOff')}${fav !== null ? it('fav', fav ? 'Não abrir ao iniciar' : 'Abrir esta sala ao iniciar', 'star', '', fav ? 'is-on' : '') : ''}
     ${native?.rooms ? `<hr><div class="n-label">Suas salas</div>${others.map((r) => `<div class="n-it" role="menuitem" tabindex="-1" data-a="room" data-code="${esc(normCode(r.code))}">${roomAv(r.name, r.look?.color || serverColor(r.code), r.icon, 20)}<span class="n-lb">${esc(r.name)}</span>${normCode(r.code) === favoriteCode() ? icon('star', 12, 'n-fav') : ''}</div>`).join('')}${it('home', 'Entrar ou criar sala', 'plus')}` : ''}
     <hr>${it('leave', 'Sair da sala', 'logout', '', 'danger')}`;
@@ -4077,6 +4115,7 @@ async function roomMenu(anchor) { // anchor: botão de onde o menu nasce (os tem
   items.forEach((el) => el.onclick = async () => {
     closeRoomMenu();
     const a = el.dataset.a;
+    if (a === 'dnd') { settings.doNotDisturb = !settings.doNotDisturb; saveSettings(); toast(settings.doNotDisturb ? 'Não perturbe ligado em todas as salas.' : 'Não perturbe desligado.'); return; }
     if (a === 'invite') openInvite();
     if (a === 'fav') toggleFavorite();
     if (a === 'mute') toggleRoomMute();
@@ -4463,7 +4502,7 @@ document.addEventListener('visibilitychange', () => { if (!native) { V.windowVis
 // Modo compatibilidade (sem GPU): animações reduzidas, como em "Reduzir animações".
 native?.captureInfo?.().then((info) => { if (info?.compatibility) document.documentElement.classList.add('reduce-motion'); }).catch(() => {});
 bind();
-roomUI = createRoomUI({icon,openDM,contacts:dmContacts,avatar:avatarHTML,time:fmtTime,responsive:!WEB_VIEWER,onPanel:(view)=>{if(view==='chat')markVisibleChatRead();},onDMVisible:()=>{if(dmPeer){dmUnread.delete(dmPeer);renderFriends();}},onResize:layoutGrid,liveVolume:u=>settings.streamVolumes[u.name]??100,setLiveVolume:(u,value)=>{settings.streamVolumes[u.name]=value;applyUserVolume(u.id);saveSettings();}});
+roomUI = createRoomUI({icon,openDM,contacts:dmContacts,avatar:avatarHTML,time:fmtTime,responsive:!WEB_VIEWER,onPanel:(view)=>{if(view==='chat')markVisibleChatRead();},onClose:()=>$('#main').removeAttribute('data-shared-chat'),onDMVisible:()=>{if(dmPeer){dmUnread.delete(dmPeer);renderFriends();}},onResize:layoutGrid,liveVolume:u=>settings.streamVolumes[u.name]??100,setLiveVolume:(u,value)=>{settings.streamVolumes[u.name]=value;applyUserVolume(u.id);saveSettings();}});
 // Volumes em pílula (item 8): mantém --p (preenchimento) em dia e deixa a rodinha do mouse ajustar.
 const PILL = '#call .live-volume input[type=range], #ctx-menu .ctx-row input[type=range], .dj-vol input[type=range]';
 const pillFill = (el) => el.style.setProperty('--p', ((el.value - el.min) / ((el.max - el.min) || 1) * 100) + '%');

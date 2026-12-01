@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('resenhaNative', {
     onEvent: (fn) => ipcRenderer.on('overlay:event', (e, ev) => fn(ev)),
   },
   notify: (n) => ipcRenderer.invoke('notify', n),
+  onChatJump: (fn) => ipcRenderer.on('chat:jump', (e, target) => fn(target)),
   download: (url) => ipcRenderer.invoke('download', url),
   voiceState: (st) => ipcRenderer.send('voice-state', st),
   chatBadge: (count) => ipcRenderer.send('chat:badge', count),
