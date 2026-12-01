@@ -242,15 +242,18 @@ function unreadImage(base) {
   const width = base?.getSize().width || 16;
   const bitmap = base?.toBitmap() || Buffer.alloc(width * width * 4);
   const text = unreadTotal > 99 ? '99+' : String(unreadTotal);
-  const top = base ? width - 9 : 4;
-  const left = Math.floor((width - text.length * 4 - 2) / 2);
+  // Sem ícone de base (overlay do Windows) há 16 px livres: com até 2 dígitos, o desenho dobra de altura.
+  const sy = !base && text.length <= 2 ? 2 : 1, bw = text.length * 4 + 2, bh = 5 * sy + 4;
+  const top = base ? width - bh - 1 : Math.floor((width - bh) / 2), left = Math.floor((width - bw) / 2);
   const put = (x, y, color) => bitmap.writeUInt32LE(color, (y * width + x) * 4);
-  for (let y = 0; y < 9; y++) for (let x = 0; x < text.length * 4 + 2; x++) {
-    if ((y === 0 || y === 8) && (x === 0 || x === text.length * 4 + 1)) continue;
-    put(left + x, top + y, 0xffa52d19);
+  for (let y = -1; y <= bh; y++) for (let x = -1; x <= bw; x++) {
+    const edge = y < 0 || y === bh || x < 0 || x === bw;
+    if (((y <= 0 || y >= bh - 1) && (x <= 0 || x >= bw - 1)) && !edge) continue;
+    if (edge && (x < 0 || x === bw) && (y < 0 || y === bh)) continue;
+    put(left + x, top + y, edge ? 0xffffffff : 0xff1a1ab4); // anel branco + vermelho mais escuro: contraste com qualquer fundo
   }
   [...text].forEach((digit, i) => [...(digit === '+' ? '02720' : badgeGlyphs[digit])].forEach((row, y) => {
-    for (let x = 0; x < 3; x++) if (row & (4 >> x)) put(left + 2 + i * 4 + x, top + 2 + y, 0xffffffff);
+    for (let x = 0; x < 3; x++) if (row & (4 >> x)) for (let k = 0; k < sy; k++) put(left + 2 + i * 4 + x, top + 2 + y * sy + k, 0xffffffff);
   }));
   return nativeImage.createFromBitmap(bitmap, { width, height: width });
 }
