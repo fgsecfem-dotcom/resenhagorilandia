@@ -19,3 +19,15 @@ O log inclui o `roomId` da sala, a sequência HTTP, as leituras de `DisplayVersi
 ## Atalhos no Setup completo
 
 Gere `preview-win.py --output <pasta-curta-nova> --qa-profile bruna-setup-r3 --qa-port 9421` e use uma conta de teste ou confirme que as pastas, atalhos, HKCU e perfil QA estão livres. Instale com a opção da área de trabalho marcada. No desinstalador gráfico, mantenha os dados; bloqueie a exclusão de um `.lnk` de cada vez com `CreateFileW(GENERIC_READ, FILE_SHARE_READ)`. Cada tentativa deve devolver código 2 no filho NSIS e manter os dois atalhos byte a byte, o app e a entrada do Windows. Solte os bloqueios e repita: ambos saem. Na reinstalação gráfica, desmarque a caixa inicialmente marcada: código 0, atalho próprio do desktop removido e o do menu preservado. Repita com os dois atalhos apontando para outro executável: os arquivos devem ficar intactos; o Setup informa o conflito no menu. O roteiro e os logs nativos estão em `_lancamento/bruna/R3-atalhos*` no workspace de lançamento.
+
+## Assinatura e checksums sem certificado
+
+Use um ZIP Windows **completo da prévia** (sem EVS), o `makensis.exe` do cache 3.04 e o `makensis.exe` portátil de [NSIS 3.11](https://sourceforge.net/projects/nsis/files/NSIS%203/3.11/). Não precisa instalar o compilador: extraia `nsis-3.11.zip` (SHA-256 `c7d27f780ddb6cffb4730138cd1591e841f4b7edb155856901cdf5f214394fa1`) e use o executável da raiz. Em Git Bash, a partir da worktree, com caminhos locais e pastas existentes:
+
+```sh
+python -B tools/release/windows/qa-signing.py \
+  '<previa>/Resenha-2.5.0-Windows-x64.zip' '<nsis-3.11>/makensis.exe' \
+  '<nsis-cache-3.04>/makensis.exe' '<evidencias>/assinatura.jsonl' --build-root ..
+```
+
+O 3.04 devolve `Invalid command: "!uninstfinalize"`; serve para a prévia sem Authenticode. No 3.11, o roteiro chama a mesma função de empacotamento que `package-win.py --sign-evs` usa no `build.sh`, substitui EVS por um `.sig` de teste e faz o NSIS chamar um assinador que modifica os bytes dos dois EXEs e registra seus hashes. O teste positivo confere o SHA-256 final com leitura independente, o hash anterior ao gancho e todos os arquivos do ZIP contra a árvore pós-EVS. Os negativos usam payload reduzido e fazem cada gancho devolver 23 a seu turno: o NSIS aborta, e não saem Setup, ZIP nem SHA256SUMS. Tudo fica em temporários descartados; o JSONL permanece. Não há assinatura válida, teste de SmartScreen nem publicação.

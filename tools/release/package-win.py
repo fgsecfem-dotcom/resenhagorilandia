@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -39,7 +40,24 @@ def compiler():
     raise FileNotFoundError('Instale NSIS 3 ou informe RESENHA_MAKENSIS (caminho do makensis.exe).')
 
 
-def make_setup(src, setup, version, meta, *, preview, qa_profile=None, qa_port=None):
+def signing_tool(makensis, *, preview):
+    if preview or not (configured := os.environ.get('RESENHA_SIGNTOOL')):
+        return None
+    prefix = '/' if os.name == 'nt' else '-'
+    version = subprocess.check_output([makensis, prefix + 'VERSION'], text=True).strip()
+    match = re.match(r'v?(\d+)\.(\d+)', version)
+    if not match or tuple(map(int, match.groups())) < (3, 9):
+        raise RuntimeError(f'Authenticode requer NSIS 3.09+ (!uninstfinalize); encontrado: {version!r}. '
+                           'Aponte RESENHA_MAKENSIS para o compilador compatível.')
+    return Path(configured).resolve(strict=True)
+
+
+def sign_evs(src):
+    (src / 'electron.exe.sig').unlink(missing_ok=True)
+    subprocess.run([sys.executable, '-m', 'castlabs_evs.vmp', '--no-ask', 'sign-pkg', str(src)], check=True)
+
+
+def make_setup(src, setup, version, meta, *, makensis, signtool, qa_profile=None, qa_port=None):
     file_version = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)(?:[-+].+)?', version)
     if not file_version:
         raise ValueError(f'Versão Windows inválida: {version!r}')
@@ -49,21 +67,59 @@ def make_setup(src, setup, version, meta, *, preview, qa_profile=None, qa_port=N
         raise ValueError('Editor ou versão inválidos para o NSIS.')
     defines = dict(PAYLOAD=src, SETUP=setup, VERSION=version, PUBLISHER=publisher,
                    FILE_VERSION='.'.join((*file_version.groups(), '0')), ICON=ROOT / 'app/icon.ico')
-    if preview:
-        defines['UNSIGNED_PREVIEW'] = '1'
     if qa_profile:
         defines.update(QA_PROFILE=qa_profile, QA_PORT=str(qa_port))
-    if not preview and (signtool := os.environ.get('RESENHA_SIGNTOOL')):
-        defines['SIGNTOOL'] = Path(signtool).resolve(strict=True)
+    if signtool:
+        defines['SIGNTOOL'] = signtool
     prefix = '/' if os.name == 'nt' else '-'
-    subprocess.run([compiler(), prefix + 'INPUTCHARSET', 'UTF8', prefix + 'WX', prefix + 'V2',
+    subprocess.run([makensis, prefix + 'INPUTCHARSET', 'UTF8', prefix + 'WX', prefix + 'V2',
                     *(f'{prefix}D{k}={v}' for k, v in defines.items()),
                     str(HERE / 'windows/Resenha.nsi')], check=True)
 
 
+def package_windows(src, out, version, *, preview, qa_profile=None, qa_port=None, evs=None):
+    zip_name = f'Resenha-{version}-Windows-x64.zip'
+    names = ('Resenha-Setup.exe', zip_name, 'SHA256SUMS.txt')
+    for name in names:
+        if (out / name).exists():
+            raise FileExistsError(out / name)
+    makensis = compiler()
+    signtool = signing_tool(makensis, preview=preview)
+    if evs is not None:
+        print('== Assinatura EVS (Windows)', flush=True)
+        evs(src)
+    meta = validate_payload(src, version, preview=preview)
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.resenha-windows-', dir=out) as tmp:
+        tmp = Path(tmp)
+        print('== Montagem do Setup e ganchos Authenticode configurados', flush=True)
+        make_setup(src, tmp / names[0], version, meta, makensis=makensis, signtool=signtool,
+                   qa_profile=qa_profile, qa_port=qa_port)
+        with zipfile.ZipFile(tmp / zip_name, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+            for file in sorted(src.rglob('*')):
+                if file.is_file():
+                    archive.write(file, 'Resenha/' + file.relative_to(src).as_posix())
+        print('== SHA256 dos pacotes finais (Windows)', flush=True)
+        with (tmp / 'SHA256SUMS.txt').open('w', encoding='utf-8', newline='\n') as sums:
+            for name in (zip_name, names[0]):
+                file = tmp / name
+                with file.open('rb') as stream:
+                    digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+                print(f'{digest}  {name}', file=sums)
+                print(name, file.stat().st_size, 'bytes', digest)
+        for name in names:
+            (tmp / name).rename(out / name)
+
+
+def release_windows(src, out, version, *, evs=sign_evs):
+    package_windows(src, out, version, preview=False, evs=evs)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--preview', action='store_true', help='Prévia local sem exigir EVS; não publicar.')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--preview', action='store_true', help='Prévia local sem exigir EVS; não publicar.')
+    mode.add_argument('--sign-evs', action='store_true', help='Executa EVS antes de empacotar a release Windows.')
     parser.add_argument('--source', type=Path, help='win-unpacked de teste, apenas com --preview')
     parser.add_argument('--output', type=Path, help='Pasta de teste, apenas com --preview')
     parser.add_argument('--qa-profile', help='Perfil isolado aberto pelo Setup, apenas para QA local')
@@ -77,37 +133,17 @@ def main():
                 parser.error('Informe juntos --qa-profile (letras, números e hífen) e --qa-port (1024–65535).')
         src, out = args.source.resolve(), args.output.resolve()
         version = json.loads((src / 'resources/app/package.json').read_text(encoding='utf-8'))['version']
+        package_windows(src, out, version, preview=True, qa_profile=args.qa_profile, qa_port=args.qa_port)
+        print('PRÉVIA LOCAL: não publicar. Sem EVS, o Spotify não toca.')
     else:
         if any(v is not None for v in (args.source, args.output, args.qa_profile, args.qa_port)):
             parser.error('As opções de teste exigem --preview')
         from common import WIN, OUT, V
         src, out, version = (WIN / 'win-unpacked').resolve(), OUT.resolve(), V
-    meta = validate_payload(src, version, preview=args.preview)
-    zip_name = f'Resenha-{version}-Windows-x64.zip'
-    names = ('Resenha-Setup.exe', zip_name, 'SHA256SUMS.txt')
-    out.mkdir(parents=True, exist_ok=True)
-    for name in names:
-        if (out / name).exists():
-            raise FileExistsError(out / name)
-    with tempfile.TemporaryDirectory(prefix='.resenha-windows-', dir=out) as tmp:
-        tmp = Path(tmp)
-        with zipfile.ZipFile(tmp / zip_name, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-            for file in sorted(src.rglob('*')):
-                if file.is_file():
-                    archive.write(file, 'Resenha/' + file.relative_to(src).as_posix())
-        make_setup(src, tmp / names[0], version, meta, preview=args.preview,
-                   qa_profile=args.qa_profile, qa_port=args.qa_port)
-        with (tmp / 'SHA256SUMS.txt').open('w', encoding='utf-8', newline='\n') as sums:
-            for name in (zip_name, names[0]):
-                file = tmp / name
-                with file.open('rb') as stream:
-                    digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-                print(f'{digest}  {name}', file=sums)
-                print(name, file.stat().st_size, 'bytes', digest)
-        for name in names:
-            (tmp / name).rename(out / name)
-    if args.preview:
-        print('PRÉVIA LOCAL: não publicar. Sem EVS, o Spotify não toca.')
+        if args.sign_evs:
+            release_windows(src, out, version)
+        else:
+            package_windows(src, out, version, preview=False)
 
 
 if __name__ == '__main__':

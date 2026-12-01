@@ -30,12 +30,8 @@ echo "== Linux"
 ELECTRON_RUN_AS_NODE=1 "$E" "$T/eb-wrap.js" "$CLI" --projectDir work/resenhaapp --linux dir --x64 --publish never \
   --config.npmRebuild=false "--config.directories.output=$W\\work\\build-linux$N"
 
-echo "== Assinatura EVS (Windows)"
-D="work/build-release$N/win-unpacked"; rm -f "$D/electron.exe.sig"
-python -m castlabs_evs.vmp --no-ask sign-pkg "$(cygpath -w "$D")"
-
-echo "== Pacotes Windows (Setup e ZIP do mesmo payload EVS)"
-python "$T/package-win.py"
+echo "== Release Windows (EVS, Setup, ZIP, SHA256)"
+python "$T/package-win.py" --sign-evs
 for s in prepare-mac-apps configure-mac-helpers materialize-mac-signing-aliases sign-mac-apps finalize-mac-signatures verify-mac-apps package-mac-apps; do
   echo "-- $s"; python "$T/mac/$s.py"
 done
