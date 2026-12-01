@@ -75,7 +75,7 @@ def payload_instructions(src):
     return '\n'.join(lines) + '\n'
 
 
-def make_setup(src, setup, version, meta, *, makensis, signtool, qa_profile=None, qa_port=None, qa_isolate=False):
+def make_setup(src, setup, version, meta, *, makensis, signtool, qa_profile=None, qa_port=None, qa_isolate=False, qa_real_keys=False):
     file_version = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)(?:[-+].+)?', version)
     if not file_version:
         raise ValueError(f'Versão Windows inválida: {version!r}')
@@ -99,6 +99,10 @@ def make_setup(src, setup, version, meta, *, makensis, signtool, qa_profile=None
             if not qa_profile or not re.fullmatch(r'instalador-[a-zA-Z0-9-]+', qa_profile):
                 raise ValueError('Um Setup isolado exige um perfil instalador-<nome>.')
             defines['QA_ISOLATE'] = '1'
+        if qa_real_keys:
+            if not qa_isolate:
+                raise ValueError('--qa-real-keys exige --qa-isolate.')
+            defines['QA_REAL_KEYS'] = '1'
         if signtool:
             defines['SIGNTOOL'] = signtool
         prefix = '/' if os.name == 'nt' else '-'
@@ -115,7 +119,7 @@ def write_payload_zip(src, output):
                 archive.write(file, 'Resenha/' + file.relative_to(src).as_posix())
 
 
-def package_windows(src, out, version, *, preview, qa_profile=None, qa_port=None, qa_isolate=False):
+def package_windows(src, out, version, *, preview, qa_profile=None, qa_port=None, qa_isolate=False, qa_real_keys=False):
     zip_name = f'Resenha-{version}-Windows-x64.zip'
     names = ('Resenha-Setup.exe', zip_name, 'SHA256SUMS.txt')
     for name in names:
@@ -129,7 +133,7 @@ def package_windows(src, out, version, *, preview, qa_profile=None, qa_port=None
         tmp = Path(tmp)
         print('== Montagem do Setup e ganchos Authenticode configurados', flush=True)
         make_setup(src, tmp / names[0], version, meta, makensis=makensis, signtool=signtool,
-                   qa_profile=qa_profile, qa_port=qa_port, qa_isolate=qa_isolate)
+                   qa_profile=qa_profile, qa_port=qa_port, qa_isolate=qa_isolate, qa_real_keys=qa_real_keys)
         write_payload_zip(src, tmp / zip_name)
         print('== SHA256 dos pacotes finais (Windows)', flush=True)
         with (tmp / 'SHA256SUMS.txt').open('w', encoding='utf-8', newline='\n') as sums:
@@ -155,6 +159,7 @@ def main():
     parser.add_argument('--qa-profile', help='Perfil isolado aberto pelo Setup, apenas para QA local')
     parser.add_argument('--qa-port', type=int, help='Porta CDP do perfil isolado')
     parser.add_argument('--qa-isolate', action='store_true', help='Isola também instalação, atalhos e Registro; perfil instalador-* obrigatório')
+    parser.add_argument('--qa-real-keys', action='store_true', help='Com --qa-isolate: usa a chave real resenha:// e as chaves de avisos (o roteiro de QA faz backup/restauração)')
     args = parser.parse_args()
     if args.preview:
         if args.source is None or args.output is None:
@@ -167,10 +172,10 @@ def main():
         if args.qa_isolate and not (args.qa_profile or '').startswith('instalador-'):
             parser.error('--qa-isolate exige --qa-profile instalador-<nome>.')
         package_windows(src, out, version, preview=True, qa_profile=args.qa_profile, qa_port=args.qa_port,
-                        qa_isolate=args.qa_isolate)
+                        qa_isolate=args.qa_isolate, qa_real_keys=args.qa_real_keys)
         print('PRÉVIA LOCAL: não publicar.')
     else:
-        if args.qa_isolate or any(v is not None for v in (args.source, args.output, args.qa_profile, args.qa_port)):
+        if args.qa_isolate or args.qa_real_keys or any(v is not None for v in (args.source, args.output, args.qa_profile, args.qa_port)):
             parser.error('As opções de teste exigem --preview')
         from common import WIN, OUT, V
         src, out, version = (WIN / 'win-unpacked').resolve(), OUT.resolve(), V
