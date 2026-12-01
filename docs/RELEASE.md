@@ -42,7 +42,7 @@ O atualizador automático depende dos `SHA256SUMS*`. Sem eles, o app manda a pes
 - O ZIP e o Setup usam o mesmo `%APPDATA%\Resenha`. Não é preciso copiar salas nem apagar a pasta portátil. Feche as duas versões antes de reinstalar ou desinstalar. No desinstalador, manter os dados é o padrão (inclusive em `/S`); apagar também afeta a versão portátil que use o mesmo perfil.
 - Sem certificado Authenticode, o SmartScreen pode alertar sobre um download do Setup. Não desligue o SmartScreen; confira a origem e o SHA-256 da release. Quando houver certificado, use NSIS 3.09+ e faça `RESENHA_SIGNTOOL` apontar para `signtool.exe` (Windows SDK, certificado disponível no repositório do usuário). O `build.sh` chama o empacotador (`package-win.py`) e, com certificado, a ordem é: `!uninstfinalize` no desinstalador antes de embutir, `!finalize` no Setup já montado, e só então o SHA-256 do Setup e do ZIP. Um erro em qualquer gancho aborta a entrega dos pacotes Windows. O payload do app não é re-assinado pelo NSIS. Veja a [prova local dos ganchos](../tools/release/windows/QA.md#assinatura-e-checksums-sem-certificado).
 
-Para testar sem publicar, gere **uma prévia local** (sem Authenticode); não a publique. Na raiz da worktree que quer testar, com Node 22+, `node_modules` instalados (o Electron vem de `node_modules/electron`) e NSIS 3:
+Para testar sem publicar, gere **uma prévia local** (sem Authenticode); não a publique. Na raiz da worktree, use Node 22+, dependências instaladas com `npm ci` na própria worktree e NSIS 3. Não use uma junção de `node_modules`: nesse caso o empacotador pode omitir dependências indiretas e o executável não abre.
 
 ```sh
 # Exemplo em Git Bash (caminhos absolutos no Windows):
