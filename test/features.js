@@ -81,7 +81,7 @@ async function until(fn, label) {
     assert.equal((await fetch('http://127.0.0.1:17892/app/vendor/ns/rnnoise.wasm')).headers.get('content-type'), 'application/wasm');
     console.log('PASS: private routing, subscriptions, direct DJ controls, failed/retry, DJ race, web assets');
   } finally {
-    for (const ws of peers) ws.terminate(); await server.close();
-    // Leave test data in the OS temporary directory for inspection.
+    try { for (const ws of peers) ws.terminate(); await server.close(); }
+    finally { fs.rmSync(dataDir, {recursive:true,force:true,maxRetries:10}); }
   }
 })().catch(e => { console.error(e); process.exitCode = 1; });

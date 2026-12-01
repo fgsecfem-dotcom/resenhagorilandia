@@ -2,7 +2,9 @@ const assert=require('node:assert/strict'),fs=require('fs'),os=require('os'),pat
 const WS=require('ws'),{createServer}=require('../server'),{mobileTLS}=require('../mobile-tls');
 const wait=async(fn)=>{for(let i=0;i<150;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error('timeout')};
 (async()=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'resenha-mobile-'));const tls=await mobileTLS(path.join(dir,'tls'),['192.168.0.2']);
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'resenha-mobile-'));
+ try {
+ const tls=await mobileTLS(path.join(dir,'tls'),['192.168.0.2']);
  const again=await mobileTLS(path.join(dir,'tls'),['192.168.0.3']);assert.equal(tls.fingerprint,again.fingerprint);
  const ca=new crypto.X509Certificate(tls.publicCA),leaf=new crypto.X509Certificate(tls.cert);assert(leaf.verify(ca.publicKey));assert.equal(leaf.checkIP('127.0.0.1'),'127.0.0.1');
  // O certificado do celular só vale na rede local: o Node do Electron não valida limite por IP, então a corrente é conferida aqui.
@@ -28,4 +30,5 @@ const wait=async(fn)=>{for(let i=0;i<150;i++){const v=fn();if(v)return v;await n
  b.close();await wait(()=>server.clientCount()===3);const back=await join(2,true);assert(back.uid);
  console.log('PASS: trusted TLS/SAN and persistent CA, 4 mixed HTTP/HTTPS clients, shared chat ACK, private routing, channel join/leave and reconnect');
  }finally{clients.forEach(c=>c.terminate());await server.close();}
+ }finally{fs.rmSync(dir,{recursive:true,force:true,maxRetries:10});}
 })().catch(e=>{console.error(e);process.exitCode=1});

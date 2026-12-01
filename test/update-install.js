@@ -1,9 +1,11 @@
 const assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),http=require('http'),crypto=require('crypto'),{spawn}=require('child_process');
 const {UpdateManager,expectedHash,hashFile,busy}=require('../update-manager'),{runPS,runHelper}=require('./helpers/ps'),updater=require('../updater');
-const root=process.env.RESENHA_UPDATE_TEST_ROOT?path.resolve(process.env.RESENHA_UPDATE_TEST_ROOT):path.resolve(__dirname,'../../../work/update-Área de Trabalho-'+crypto.randomUUID().slice(0,8));if(process.env.RESENHA_UPDATE_TEST_ROOT)assert(!fs.existsSync(root),'OneDrive test folder must be new and empty.');fs.mkdirSync(root,{recursive:true});
+const root=process.env.RESENHA_UPDATE_TEST_ROOT?path.resolve(process.env.RESENHA_UPDATE_TEST_ROOT):path.join(require('node:os').tmpdir(),'update-Área de Trabalho-'+crypto.randomUUID().slice(0,8));
+fs.mkdirSync(root); // Falha sem tocar em uma pasta que já exista.
 function pkg(version,mode='ok'){return {name:'resenha',version,mode,build:{asar:false}};}
 function makeApp(dir,version,mode){fs.mkdirSync(path.join(dir,'resources','app'),{recursive:true});fs.writeFileSync(path.join(dir,'resources','app','package.json'),JSON.stringify(pkg(version,mode)));fs.copyFileSync(path.join(root,'fixture.exe'),path.join(dir,'Resenha.exe'));fs.writeFileSync(path.join(dir,'chrome_100_percent.pak'),'fixture');}
 (async()=>{
+ try {
  await runPS(path.join(__dirname,'compile-update-fixture.ps1'),['-Source',path.join(__dirname,'update-fixture.cs'),'-Output',path.join(root,'fixture.exe')]);
  const source=path.join(root,'archive','Resenha');makeApp(source,'1.4.0-preview.13','ok');
  const zip=path.join(root,'good.zip');const zipScript=path.join(root,'zip.ps1');fs.writeFileSync(zipScript,'param([string]$Source,[string]$Output)\n$ErrorActionPreference="Stop"\nCompress-Archive -LiteralPath $Source -DestinationPath $Output');await runPS(zipScript,['-Source',source,'-Output',zip]);
@@ -38,4 +40,5 @@ function makeApp(dir,version,mode){fs.mkdirSync(path.join(dir,'resources','app')
   const main=fs.readFileSync(path.join(__dirname,'../main.js'),'utf8');assert(/if\(updateBusy\(activeForUpdate\(\)\)\).*update-deferred/.test(main));
   console.log('PASS: local release API, checksum rejection, in-app ZIP staging (no PowerShell), copy-mode rollback, successful swap/backup removal, failed-start rollback, data preservation, busy gate, empty releases/rate limit/manual fallback; independent helper survives parent exit, handshake and retry-loop prevention');
  }finally{await new Promise(r=>srv.close(r));}
+ }finally{fs.rmSync(root,{recursive:true,force:true,maxRetries:30,retryDelay:100});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

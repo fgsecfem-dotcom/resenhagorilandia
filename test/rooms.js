@@ -5,7 +5,9 @@ const channels=[{id:'geral',type:'text',name:'geral'},{id:'lobby',type:'voice',n
 const input={code:'TEST-1234',name:'Same room',revision:3,channels,history:{geral:[{id:'public',text:'public',ts:1,channelId:'geral'},{id:'private',text:'secret',t:'dm',to:'B',ts:2}]},dmHistory:['secret2'],favorites:['secret3'],configuration:{needsPassword:false,otherSecret:'excluded'}};
 (async()=>{
  const bus=new Set();const factory=(code,onMessage)=>{const s={connected:()=>true,send:m=>{for(const listener of [...bus])queueMicrotask(()=>listener(m));},close:()=>bus.delete(onMessage)};bus.add(onMessage);return s;};
- const dir=fs.mkdtempSync(path.join(path.resolve(__dirname,'../../'),'resenha-rooms-'));const aStore=new RoomStore(path.join(dir,'A')),bStore=new RoomStore(path.join(dir,'B'));
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'resenha-rooms-'));
+ try {
+ const aStore=new RoomStore(path.join(dir,'A')),bStore=new RoomStore(path.join(dir,'B'));
  const snap=makeSnapshot(input);assert.equal(snap.roomId,roomIdFor('TEST1234'));assert(!JSON.stringify(snap).includes('secret'));assert.equal(snap.history.geral.length,1);
  const legacyArray=makeSnapshot({...input,history:[{id:'old-array',text:'old format',ts:1}]});assert.equal(legacyArray.history.geral[0].text,'old format');
  const large=makeSnapshot({...input,history:{geral:Array.from({length:1000},(_,i)=>({id:''+i,ts:i,text:'x'.repeat(4000)}))}});assert(Buffer.byteLength(JSON.stringify(large))<=MAX_BYTES);assert(large.history.geral.length<=200);
@@ -54,5 +56,6 @@ const input={code:'TEST-1234',name:'Same room',revision:3,channels,history:{gera
  const t0=Date.now();assert.equal((await a.inspect('TEST1234')).state,'online');assert(Date.now()-t0<1000,'com anfitrião ativo, a sondagem sai na primeira resposta (padrão antigo: 6 s)');host.stop();
  console.log('PASS: bounded public-only snapshot, revision selection, member B restores same identity/code, legacy backup, stale restore protection, deterministic concurrent claims, active host and unknown discovery');
  console.log('LIMIT: MQTT bus and clients simulated; no cross-PC/NAT proof.');
+ } finally { fs.rmSync(dir,{recursive:true,force:true,maxRetries:10}); }
 })().catch(e=>{console.error(e);process.exitCode=1});
 

@@ -44,11 +44,15 @@ O atualizador automático depende dos `SHA256SUMS*`. Sem eles, o app manda a pes
 - O ZIP e o Setup usam o mesmo `%APPDATA%\Resenha` e `%USERPROFILE%\.resenha`. Não é preciso copiar salas nem apagar a pasta portátil. Feche as duas versões antes de reinstalar ou desinstalar. No desinstalador, manter os dados é o padrão (inclusive em `/S`); apagar também afeta a versão portátil que use o mesmo perfil.
 - Authenticode não é EVS. Sem certificado o SmartScreen pode alertar sobre um download do Setup, mesmo com EVS válida. Não desligue o SmartScreen; confira a origem e o SHA-256 da release. Quando houver certificado, use NSIS 3.09+ e faça `RESENHA_SIGNTOOL` apontar para `signtool.exe` (Windows SDK, certificado disponível no repositório do usuário): o NSIS assina o desinstalador embutido e o Setup final, antes de calcular o SHA-256. O payload do app não é re-assinado nessa fase.
 
-Sem sessão EVS, gere **só uma prévia local** de um build ECS Windows já empacotado; não a publique. O app abre, mas o Spotify não toca sem EVS:
+Sem sessão EVS, gere **só uma prévia local**; não a publique. O app abre, mas o Spotify não toca. Na raiz da worktree que quer testar, com Node 22+, `node_modules` instalados, NSIS 3 e a distribuição ECS x64 descompactada:
 
 ```sh
-python tools/release/package-win.py --preview --source 'C:/caminho/win-unpacked' --output 'C:/caminho/previa'
+# Exemplo em Git Bash (caminhos absolutos no Windows):
+export RESENHA_MAKENSIS='C:/Program Files (x86)/NSIS/makensis.exe'
+python tools/release/preview-win.py --output 'C:/caminho/previa'
 ```
+
+Por padrão, o ECS vem de `../ecs-probe-20261024/runtime` (44.9.3). Para outro local, passe `--ecs-dir 'C:/caminho/runtime'` e, se preciso, `--ecs-version`. A saída mostra commit, worktree, versão, caminhos do ECS/NSIS, tamanhos e SHA-256. O `win-unpacked` e arquivos intermediários são descartados mesmo se o build falhar; use uma pasta de saída sem os pacotes finais. Se o NSIS antigo não abrir um arquivo por causa do comprimento do caminho, use `--build-root` com uma pasta existente e curta. Para empacotar um `win-unpacked` que você já gerou, use `python tools/release/package-win.py --preview --source <win-unpacked> --output <previa>`.
 
 Para um ciclo visual de teste, acrescente `--qa-profile teste-setup --qa-port 9421`: o app aberto pelo instalador usa `Resenha-teste-setup`, e a opção de apagar dados só afeta esse perfil. Essa prévia ainda usa o diretório e os atalhos normais de instalação; rode em uma conta de teste ou confirme antes que eles estão livres. A saída sem `--preview` exige `Resenha.exe.sig` e não aceita as opções de QA.
 
