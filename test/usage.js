@@ -31,7 +31,7 @@ const assert = require('node:assert/strict');
   assert.deepEqual(sends[1].counts, { busca: 1 }, 'desligar descarta a coleta ainda não enviada');
 
   const queries = [], auth = 'fixture-panel-key';
-  const env = { USAGE: { writeDataPoint: data => writes.push(data) }, ANALYTICS_TOKEN: auth, CF_ACCOUNT_ID: 'test-account',
+  const env = { USAGE: { writeDataPoint: data => writes.push(data) }, ANALYTICS_TOKEN: 'token-da-api-cloudflare', USO_PAINEL_SENHA: auth, CF_ACCOUNT_ID: 'test-account',
     USAGE_LIMIT: { limit: async ({ key }) => { assert.equal(key, 'uso'); return { success: true }; } } };
   const base = 'https://example.test';
   const post = (data) => worker.fetch(new Request(base + '/uso', { method: 'POST', body: JSON.stringify(data), headers: { 'cf-connecting-ip': '192.0.2.17' } }), env);

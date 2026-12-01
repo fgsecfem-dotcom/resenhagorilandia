@@ -65,7 +65,7 @@ const privateHeaders = {
 
 export async function usagePanel(req, env, fetchImpl = fetch) {
   if (req.method !== 'GET') return response(405, { ...privateHeaders, Allow: 'GET' });
-  if (!await authorized(req, env.ANALYTICS_TOKEN)) return response(401, { ...privateHeaders, 'WWW-Authenticate': 'Basic realm="Resenha Uso"' });
+  if (!await authorized(req, env.USO_PAINEL_SENHA)) return response(401, { ...privateHeaders, 'WWW-Authenticate': 'Basic realm="Resenha Uso"' });
   const days = recentDays(Date.now()), slots = events.map((_, i) => i + 1);
   const sql = `SELECT index1 AS dia, ${slots.map(i => `SUM(_sample_interval * double${i}) AS n${i}`).join(', ')}
 FROM ${dataset} WHERE timestamp >= NOW() - INTERVAL '31' DAY

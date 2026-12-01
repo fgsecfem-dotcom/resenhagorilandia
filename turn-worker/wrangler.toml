@@ -1,7 +1,8 @@
 # Repasse (TURN) do Resenha: só gera credenciais temporárias do TURN da Cloudflare. Conta do Felipe.
 # Segredos (painel: Workers & Pages > resenha-turn > Settings > Variables and Secrets):
 #   TURN_KEY_ID e TURN_KEY_API_TOKEN, da chave criada em Realtime > TURN Server;
-#   ANALYTICS_TOKEN, para o teto de gasto.
+#   ANALYTICS_TOKEN, para o teto de gasto e para ler as contagens (token de API; nunca é digitado no navegador);
+#   USO_PAINEL_SENHA, a senha do /uso/painel: `npx wrangler secret put USO_PAINEL_SENHA` (invente uma longa).
 name = "resenha-turn"
 main = "src/index.js"
 compatibility_date = "2026-09-01"

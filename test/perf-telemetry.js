@@ -55,7 +55,10 @@ const call = { peers: 2, sharing: true, quality: '720p30', viewers: 1, watching:
   assert.match(src, /renderAll\(\);\r?\n  perfStart\(\);\r?\n\}\r?\nfunction leaveVoice/, 'começa ao entrar na voz');
   assert.match(src, /function teardownVoice\(\) \{\r?\n  if \(perf\.startedAt\) perfStop\(\);/, 'envia ao sair da voz');
   assert.match(src, /'st-perf'/, 'opção para desligar');
-  assert.match(src, /LS\.get\('perfNotice', false\)/, 'aviso uma vez só');
+  assert.match(src, /Enviamos contagens anônimas de uso e desempenho para melhorar o Resenha\. Sem nome, sala, IP ou mensagens\./, 'texto do aviso');
+  assert.match(src, /data-ok>Tudo bem<[^]*data-off>Desativar</, 'botões do aviso');
+  assert.match(src, /enabled: \(\) => .*perfTelemetry !== false && LS\.get\('usoAviso', false\) === true/, 'nada conta antes do aviso');
+  assert.match(src, /LS\.get\('usoAviso', false\)/, 'aviso uma vez só');
   assert.match(src, /quality: V\.screen \? V\.screenQName \|\| null/, 'qualidade vai como nome (ex.: 720p30), não como objeto');
   assert.match(src, /observe\(\{ type: 'longtask' \}\)/, 'conta as travadinhas da call');
   assert.match(src, /longTasks: jank/, 'manda as travadinhas no resumo');

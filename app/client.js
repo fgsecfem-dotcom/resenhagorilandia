@@ -69,7 +69,8 @@ function noiseModeFromSettings(saved) { return saved.noiseMode === 'dfn' ? 'dfn'
 settings.noiseMode = noiseModeFromSettings(settings);
 const saveSettings = () => LS.set('settings', settings);
 const usage = createUsage({
-  enabled: () => LS.get('settings', {}).perfTelemetry !== false,
+  // Nada é contado nem enviado antes de a pessoa ver o aviso de consentimento (usoAviso).
+  enabled: () => LS.get('settings', {}).perfTelemetry !== false && LS.get('usoAviso', false) === true,
   storage: localStorage,
   // O Electron abre uma janela por perfil; no PWA a trava coordena as abas da mesma origem.
   locks: native ? { request: (_, update) => Promise.resolve().then(update) } : navigator.locks,
@@ -3789,7 +3790,7 @@ function perfWatchJank(on) {
     perf.obs.observe({ type: 'longtask' });
   } catch { perf.obs = null; }
 }
-const perfOn = () => !WEB_VIEWER && !!native?.performanceSample && settings.perfTelemetry !== false;
+const perfOn = () => !WEB_VIEWER && !!native?.performanceSample && settings.perfTelemetry !== false && LS.get('usoAviso', false) === true;
 function perfInstall() {
   let id = LS.get('perfId', '');
   if (!/^[0-9a-f]{32}$/.test(id)) { id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join(''); LS.set('perfId', id); }
@@ -3811,13 +3812,16 @@ async function perfTick() {
 // Continua fora do fluxo e some ao entrar na call.
 function renderPerfNotice() {
   const note = $('#perf-note');
-  if (V.joined || !perfOn() || window.ResenhaSkins?.has(settings.theme)) { note?.remove(); return; }
-  if (note || S.away || $('#main').classList.contains('hidden') || LS.get('perfNotice', false)) return;
-  const el = document.createElement('aside'); el.id = 'perf-note';
-  el.innerHTML = '<span>Enviamos dados anônimos de desempenho. Desative em Configurações › Voz.</span><button type="button" class="btn">Entendi</button>';
-  $('button', el).onclick = () => el.remove();
-  $('#call').append(el);
-  LS.set('perfNotice', true);
+  if (V.joined || settings.perfTelemetry === false) { note?.remove(); return; }
+  if (note || S.away || $('#main').classList.contains('hidden') || LS.get('usoAviso', false)) return;
+  // Aviso único de consentimento (contagem de uso e desempenho). Vale no PC e no celular/PWA.
+  const el = document.createElement('aside'); el.id = 'perf-note'; el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Dados de uso');
+  el.innerHTML = '<span>Enviamos contagens anônimas de uso e desempenho para melhorar o Resenha. Sem nome, sala, IP ou mensagens. Para mudar depois: Configurações › Dados de uso.</span><button type="button" class="btn" data-ok>Tudo bem</button><button type="button" class="btn" data-off>Desativar</button>';
+  $('[data-ok]', el).onclick = () => el.remove();
+  $('[data-off]', el).onclick = () => { settings.perfTelemetry = false; saveSettings(); usage.discard(); perfStop(false); el.remove(); };
+  if (WEB_VIEWER) el.classList.add('fixed');
+  (WEB_VIEWER ? document.body : $('#call')).append(el);
+  LS.set('usoAviso', true);
 }
 function perfStart() {
   perfStop(false);
