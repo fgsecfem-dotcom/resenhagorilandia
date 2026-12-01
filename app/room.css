@@ -104,7 +104,6 @@ html.light #sidebar #user-panel .icon-btn.off { color: #b91c1c; }
 #call .tile:not(.is-screen) .avatar { width: min(96px, 46cqh, 40cqw); height: min(96px, 46cqh, 40cqw); font-size: min(32px, 15cqh); font-weight: 800; box-shadow: none; }
 #call .tile .label, html.light #call .tile .label { left: 14px; bottom: 12px; padding: 6px 10px; border: 0; border-radius: 10px; background: rgba(8, 9, 12, .72); color: #fff; font-size: 13px; font-weight: 700; }
 #call .tile .label .ic { color: #fca5a5; }
-#call .tile:not(.is-screen) .tile-tools .live-join { min-height: 34px; padding: 6px 12px; border-radius: 10px; background: var(--blurple); color: #fff; font-size: 12px; font-weight: 700; }
 #call .tile.is-screen { background: #000; }
 #call .focus-strip .tile .avatar { width: 44px; height: 44px; font-size: 16px; }
 #call .stream-invite { background: var(--bg-side); }

@@ -113,6 +113,8 @@
 .ap-watch { display: flex; justify-content: center; min-width: 0; gap: 6px; flex-wrap: wrap; max-height: 90px; overflow: auto; padding: 3px 5px; }
 .ap-watch .ap-button { background: #2c2059; border-color: #614480; max-width: min(255px, 100%); }
 .ap-watch .ap-button:hover { background: #47316b; }
+.ap-watch .ap-button[data-ap-invitation] { --focus: var(--ap-ink); min-height: 42px; padding-inline: 14px; background: var(--ap-cream); color: var(--ap-ink); font-size: 14px; }
+.ap-watch .ap-button[data-ap-invitation]:hover { border-color: var(--ap-orange); }
 .ap-watch .ap-button > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Telão frontal. A proporção é da superfície interna, não da moldura. */

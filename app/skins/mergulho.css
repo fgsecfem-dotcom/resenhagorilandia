@@ -172,7 +172,7 @@ html:not(.bg-paused) .mg:not(.is-reduced) .mg-water { animation: mg-water-drift 
 .mg-live-invite { align-self: start; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px 16px; align-items: center; width: min(100%, 590px); padding: clamp(14px, 2.4vw, 34px); background: var(--mg-ink); clip-path: var(--mg-cut); }
 .mg-live-emblem { display: grid; place-items: center; width: clamp(54px, 6.8vw, 94px); aspect-ratio: 1.55; background: var(--mg-paper); color: var(--mg-ink); clip-path: polygon(15% 0, 100% 0, 85% 100%, 0 100%); }
 .mg-live-invite p { margin-top: 7px; color: var(--mg-dim); }
-.mg button.mg-watch { grid-column: 2; justify-self: start; padding: 8px 16px; font-weight: 700; background: var(--mg-paper); color: var(--mg-ink); }
+.mg button.mg-watch { grid-column: 2; justify-self: start; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 22px; font: 800 16px Barlow, sans-serif; background: var(--mg-paper); color: var(--mg-ink); }
 .mg-live-tools { display: flex; gap: 5px; flex-wrap: wrap; min-width: 0; margin-top: 12px; }
 .mg-live-tools:not(:has(button:not([hidden]))) { display: none; }
 .mg-live-tools button { display: flex; gap: 6px; align-items: center; min-height: 35px; padding: 6px 10px; color: var(--mg-paper); background: var(--mg-ink); font: 700 12px/1 Barlow, sans-serif; }

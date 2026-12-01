@@ -315,14 +315,14 @@
     const invites = lives.filter(l => !l.watching || l.me);
     hide(tune, !invites.length);
     list(tune, invites, l => l.uid, () => {
-      const el = element('button', 'sn-tune-button', `${liveChip}<span class="sn-ellipsis"></span><b></b>${I('play', 14)}`);
+      const el = element('button', 'sn-tune-button sn-watch', `${liveChip}<span class="sn-ellipsis"></span><b></b>${I('play', 14)}`);
       el.type = 'button'; el.dataset.sn = 'watch';
       return el;
     }, (el, live) => {
       el.snUid = live.uid;
       text(el.children[1], live.me ? 'Sua transmissão' : live.name);
-      text(el.children[2], live.me ? 'Ver prévia' : 'Assistir');
-      attr(el, 'aria-label', live.me ? 'Ver prévia da sua transmissão' : `Assistir à transmissão de ${live.name}${model.call.joined ? '' : ' (entra no canal de voz)'}`);
+      text(el.children[2], live.me ? 'Ver prévia' : 'Assistir à live');
+      attr(el, 'aria-label', live.me ? 'Ver prévia da sua transmissão' : `Assistir à live de ${live.name}${model.call.joined ? '' : ' (entra no canal de voz)'}`);
     });
   }
 

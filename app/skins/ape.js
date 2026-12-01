@@ -1042,7 +1042,7 @@
         tvTarget.toggleAttribute('hidden', !invitation);
         if (invitation) {
           setAttr(tvTarget, 'data-ap-watch', invitation.uid);
-          setAttr(tvTarget, 'aria-label', `Assistir à tela de ${invitation.name}`);
+          setAttr(tvTarget, 'aria-label', `Assistir à live de ${invitation.name}`);
         }
       }
       const k = JSON.stringify(visible.map(l => [l.uid, l.name, l.me, l.watching]));
@@ -1050,7 +1050,8 @@
         watchKey = k; ui.watch.hidden = !visible.length;
         ui.watch.innerHTML = visible.map(l => {
           const who = l.me ? 'Sua tela' : l.name;
-          return `<button type="button" class="ap-button" data-ap-watch="${e(l.uid)}" title="${e(l.watching ? 'Exibir ' + who : 'Assistir à tela de ' + who)}">${I(l.watching ? 'screen' : 'play', 16)}<span>${l.watching ? 'Exibir' : 'Assistir'} <strong>${e(who)}</strong></span></button>`;
+          const label = l.watching ? `Exibir ${who}` : `Assistir à live de ${who}`;
+          return `<button type="button" class="ap-button" data-ap-watch="${e(l.uid)}" aria-label="${e(label)}" title="${e(label)}"${l.watching ? '' : ' data-ap-invitation'}>${I(l.watching ? 'screen' : 'play', 16)}<span>${l.watching ? 'Exibir' : 'Assistir à live ·'} <strong>${e(who)}</strong></span></button>`;
         }).join('');
       }
       syncMotion();

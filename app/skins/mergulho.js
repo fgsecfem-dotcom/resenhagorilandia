@@ -189,7 +189,7 @@
       const el = node('div', 'mg-live-panel');
       el.innerHTML = `<div class="mg-onair"><b>Ao vivo</b><strong></strong><span></span></div>
         <div class="mg-live-fit"><div class="mg-frame" hidden><video autoplay playsinline muted></video></div>
-        <div class="mg-live-invite"><span class="mg-live-emblem">${glyph('screen', 35)}</span><div><h2></h2><p></p></div><button type="button" class="mg-watch">${glyph('play', 15)} Assistir</button></div>
+        <div class="mg-live-invite"><span class="mg-live-emblem">${glyph('screen', 35)}</span><div><h2></h2><p></p></div><button type="button" class="mg-watch">${glyph('play', 17)} Assistir à live</button></div>
         <div class="mg-live-tools"><button type="button" class="mg-size">${glyph('expand', 17)}<span></span></button>${btn('Tela cheia', 'maximize', 'mg-full')}<button type="button" class="mg-stop">${glyph('x', 17)}<span>Parar de assistir</span></button></div></div>`;
       const get = (s) => el.querySelector(s), video = get('video');
       video.muted = true;
@@ -220,6 +220,7 @@
     function renderLiveState(record) {
       show(record.frame, record.ready); show(record.invite, !record.ready);
       show(record.watch, !record.me && !record.watching);
+      attr(record.watch, 'aria-label', `Assistir à live de ${record.name}`);
       text(record.status, record.me ? 'Sua transmissão' : record.ready ? 'Assistindo' : record.watching ? 'Conectando' : 'Transmissão de tela');
       text(record.heading, record.me ? 'Preparando sua transmissão' : record.watching ? 'Conectando à transmissão' : 'Tela compartilhada');
       text(record.note, record.me || record.watching ? 'A imagem aparece assim que o vídeo estiver disponível.' : `Assista à tela de ${record.name} sem sair da sala.`);

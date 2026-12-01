@@ -111,7 +111,7 @@
         </div></header><div class="cd-empty"><div class="cd-empty-content">${engraving}<h2>Iluminuras</h2><p>Nenhuma tela ao vivo por enquanto.</p>${link('empty-action')}</div></div><small class="cd-folio">fl. II</small>
       </section><nav class="cd-ribbons cd-voice" aria-label="Canais de voz">${button('rib cd-home','Sumário',`${hand(16)}<span>Sumário</span>`)}</nav><nav class="cd-ribbons cd-text" aria-label="Canais de texto"></nav></div>
       <section class="cd-exhibit" aria-label="Transmissões da sala" hidden><div class="cd-mat">${amora()}<div class="cd-frame"><div class="cd-picture">
-        <video autoplay playsinline muted hidden></video><div class="cd-await">${engraving}${link('watch','Assistir à transmissão',32)}</div>
+        <video autoplay playsinline muted hidden></video><div class="cd-await">${engraving}${link('watch','Assistir à live',26)}</div>
         <span class="cd-tag">${seal('',16)}<span>Ao vivo</span></span>${button('full','Tela cheia',I('maximize',18),'hidden')}
       </div></div><div class="cd-caption"><div class="cd-live-meta"><strong></strong><i></i><select class="cd-live-list" aria-label="Escolher transmissão" hidden></select></div>
         ${link('view','Ver grande',30)}${link('back','Voltar ao caderno',28)}${button('stop','Parar de assistir','Parar de assistir')}<span class="cd-live-dock"></span>
@@ -296,7 +296,8 @@
     if (!next) { enlarge(false,false); return; }
     txt(e['live-meta'].querySelector('strong'),next.me ? 'Você está transmitindo' : `${next.name} está transmitindo`);
     const waiting = next.me || next.watching || !!next.stream;
-    txt(e.watch.lastElementChild,waiting ? 'Preparando a transmissão…' : 'Assistir à transmissão');
+    txt(e.watch.lastElementChild,waiting ? 'Preparando a transmissão…' : 'Assistir à live');
+    e.watch.setAttribute('aria-label', waiting ? 'Preparando a transmissão' : `Assistir à live de ${next.name}`);
     if (e.watch.disabled !== waiting) e.watch.disabled = waiting;
     hide(e.stop,next.me || !next.watching);
     if (!next.stream) txt(e['live-meta'].querySelector('i'),waiting ? 'Conectando…' : 'Iluminura disponível');

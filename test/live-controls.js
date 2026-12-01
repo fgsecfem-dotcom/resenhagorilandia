@@ -44,3 +44,49 @@ const code=source.slice(source.indexOf('function updateTile('),source.indexOf('f
  assert.equal(ctx.avatarGrid(1, 0, 400), null, 'não mede quadros enquanto a sala está escondida');
  console.log('PASS: grade de avatares maximiza os círculos e equilibra fileiras');
 }
+
+// Uma ação por pessoa: nome acessível, inscrição certa e selo sem ação após assistir.
+{
+ const users = [{id:'felipe',name:'Felipe',sharing:true}, {id:'bia',name:'Bia',sharing:true}];
+ const subscriptions = [];
+ const tiles = new Map(users.map(u => {
+   const body = {dataset:{}}, label = {}, tools = {dataset:{},addEventListener(event,fn){this.activate=fn}};
+   return ['user:' + u.id, {dataset:{},classList:{toggle(){}},firstElementChild:body,querySelector:s=>s==='.label'?label:tools,tools}];
+ }));
+ const V = {watching:new Map()};
+ const ctx = vm.createContext({V,S:{myId:'ana'},tileCache:tiles,isSpeaking:()=>false,DJ_ID:'dj',WEB_VIEWER:false,icon:n=>n,esc:s=>s,avatarHTML:u=>u.name,nameHTML:u=>u.name,setWatching:(id,on)=>subscriptions.push([id,on]),$: (selector,tools)=>tools.innerHTML.includes('data-watch') ? tools : null});
+ vm.runInContext(code,ctx);
+ for (const u of users) {
+   const {tools} = ctx.updateTile('user:'+u.id,u,false);
+   assert.match(tools.innerHTML, /<button[^>]+data-watch[^>]*>/);
+   assert.match(tools.innerHTML, /Assistir à live/);
+   assert(tools.innerHTML.includes(`aria-label="Assistir à live de ${u.name}"`));
+   tools.activate({stopPropagation(){}});
+ }
+ assert.deepEqual(subscriptions,[['felipe',true],['bia',true]]);
+ V.watching.set('felipe','stream');
+ const {tools} = ctx.updateTile('user:felipe',users[0],false);
+ assert.match(tools.innerHTML, /<span[^>]+watch-seal[^>]*>Assistindo<\/span>/);
+ assert.doesNotMatch(tools.innerHTML, /<button/);
+ console.log('PASS: CTA individual das lives e selo sem ação depois de assistir');
+}
+
+// O atalho do canal espera a entrada na call e não assina uma live encerrada na espera.
+(async()=>{
+ const start=source.indexOf('async function watchChannelLive('), end=source.indexOf('function renderChannels(',start);
+ const live={id:'felipe',voiceChannel:'lobby',sharing:true};
+ const watching=[];
+ const V={joined:false,channel:null,watching:new Map()};
+ let join;
+ const ctx=vm.createContext({V,S:{myId:'ana',users:new Map([[live.id,live]])},joinVoice:id=>new Promise(resolve=>{join=()=>{V.joined=true;V.channel=id;resolve()}}),setWatching:(...args)=>watching.push(args)});
+ vm.runInContext(source.slice(start,end),ctx);
+ const pending=ctx.watchChannelLive(live.id);
+ assert.deepEqual(watching,[]);
+ join();await pending;
+ assert.deepEqual(watching,[[live.id,true]]);
+ V.joined=false;
+ const ended=ctx.watchChannelLive(live.id);
+ live.sharing=false;join();await ended;
+ assert.equal(watching.length,1);
+ console.log('PASS: atalho da barra entra no canal antes de assistir e descarta live encerrada');
+})().catch(e=>{console.error(e);process.exitCode=1});

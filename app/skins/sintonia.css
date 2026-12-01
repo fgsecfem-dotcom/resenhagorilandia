@@ -168,7 +168,7 @@
 .sn .sn-tune { display: flex; grid-row: 2; gap: 7px; min-width: 0; overflow-x: auto; scrollbar-color: var(--sn-mint) var(--sn-blue-deep); }
 .sn .sn-studio { grid-row: 3; }
 .sn .sn-lower { grid-row: 4; }
-.sn .sn-tune-button { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 37px; max-width: 100%; padding: 3px 8px; border: 2px solid var(--sn-ink); border-radius: 3px; background: var(--sn-cream); color: var(--sn-ink); font-size: 13px; }
+.sn .sn-tune-button { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 44px; max-width: 100%; padding: 4px 12px; border: 2px solid var(--sn-ink); border-radius: 3px; background: var(--sn-mint); color: var(--sn-ink); font-size: 14px; transition: background-color 120ms var(--ease-out); }
 .sn .sn-tune-button b { margin-left: 6px; white-space: nowrap; }
 .sn .sn-tune-button:hover { background: var(--sn-yellow); }
 .sn .sn-tune-button:focus-visible { outline-offset: -3px; }
