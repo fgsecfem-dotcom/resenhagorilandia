@@ -17,3 +17,21 @@ S.sync('ape',{v:3},actions);assert.equal(S.active,'ape','erro no update não der
 S.sync('resenha',{v:4},actions);assert.equal(S.active,'');assert.equal(html.dataset.skin,undefined);assert.equal(kids.length,0);
 assert.deepEqual(log,['s:mount:skin-root:function','s:update:1','s:update:2','s:speak:2','s:unmount','a:mount:skin-root:function','a:unmount']);
 console.log('PASS: temas com sala própria montam, atualizam e desmontam no hospedeiro sem derrubar o app');
+
+const { orbit, projection } = require('../app/skins/ape.js');
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ≈ ${b}`);
+const base = projection(orbit());
+const [x, y] = base.point(3, 1, 2);
+near(x, 2 * Math.sqrt(3) * 15); near(y, 4 * 15 - 2 * 30);
+const left = projection(orbit(-30, -8)), right = projection(orbit(30, 8));
+assert.ok(left.point(1, 0, 0)[0] > right.point(1, 0, 0)[0], 'yaw muda a largura das paredes em sentidos opostos');
+assert.ok(left.point(1, 0, 0)[1] + left.point(0, 1, 0)[1] < right.point(1, 0, 0)[1] + right.point(0, 1, 0)[1], 'inclinar muda o plano do chão');
+assert.equal(orbit(1000, -1000).yaw, 32);
+assert.equal(orbit(-1000, 1000).pitch, 10);
+assert.equal(orbit(Infinity, NaN).yaw, 0);
+for (const p of [left, base, right]) {
+  assert.ok(p.point(1, 0, 0)[1] > 0 && p.point(0, 1, 0)[1] > 0, 'o interior das duas paredes continua visível');
+  const q = p.point(2, 3, 4), s = p.point(1, 5, 6), sum = p.point(3, 8, 10);
+  near(q[0] + s[0], sum[0]); near(q[1] + s[1], sum[1]);
+}
+console.log('PASS: câmera do Apê conserva o padrão e projeta a órbita dentro do corte');

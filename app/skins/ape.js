@@ -2,35 +2,45 @@
 (() => {
   'use strict';
 
+  const limit = (value, min, max, fallback = 0) => Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+  // O corte aberto da maquete só tem as faces voltadas para +X, +Y e +Z.
+  const orbit = (yaw = 0, pitch = 0) => ({ yaw: limit(yaw, -32, 32), pitch: limit(pitch, -10, 10) });
+  function projection({ yaw, pitch }) {
+    const deg = Math.PI / 180, a = (45 + yaw) * deg, b = Math.asin(1 / Math.sqrt(3)) + pitch * deg;
+    const scale = 30 * Math.sqrt(1.5), sin = Math.sin(a), cos = Math.cos(a), depth = scale * Math.sin(b);
+    const xx = scale * cos, xy = depth * sin, yx = -scale * sin, yy = depth * cos, zy = -scale * Math.cos(b);
+    return { xx, xy, yx, yy, zy, point: (x, y, z) => [xx * x + yx * y, xy * x + yy * y + zy * z] };
+  }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { orbit, projection }; return; }
+
+  let uid = 0;
   // Motor isométrico do tema Apê: caixas em coordenadas de mundo (x,y,z), ordenadas por separação real
   // (pintor topológico), decalques desenhados no plano de cada face, luz feita com gradientes estáticos.
-  const iso = (() => {
-    const s = 30, K = 0.8660254;
-    const P = (x, y, z) => [(x - y) * K * s, (x + y) * 0.5 * s - z * s];
+  function createIso(view = projection(orbit())) {
+    const { xx, xy, yx, yy, zy, point: P } = view;
     const pp = (a) => a.map((q) => P(...q).map((n) => n.toFixed(1)).join(',')).join(' ');
     const sh = (hex, k) => '#' + [1, 3, 5].map((i) => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * k))).toString(16).padStart(2, '0')).join('');
     // grupos no plano de cada superfície (unidades locais = unidades de mundo)
     const mat = (o, a, b, c, d) => `matrix(${a},${b},${c},${d},${o[0].toFixed(1)},${o[1].toFixed(1)})`;
-    const onX = (x, yMax, zTop, inner) => `<g transform="${mat(P(x, yMax, zTop), K * s, -0.5 * s, 0, s)}">${inner}</g>`; // parede esquerda / face voltada para +x
-    const onY = (y, xMin, zTop, inner) => `<g transform="${mat(P(xMin, y, zTop), K * s, 0.5 * s, 0, s)}">${inner}</g>`; // parede direita / face voltada para +y
-    const onZ = (z, x0, y0, inner) => `<g transform="${mat(P(x0, y0, z), K * s, 0.5 * s, -K * s, 0.5 * s)}">${inner}</g>`; // piso / tampo
-    let uid = 0;
-
+    const onX = (x, yMax, zTop, inner) => `<g transform="${mat(P(x, yMax, zTop), -yx, -yy, 0, -zy)}">${inner}</g>`; // parede esquerda / face voltada para +x
+    const onY = (y, xMin, zTop, inner) => `<g transform="${mat(P(xMin, y, zTop), xx, xy, 0, -zy)}">${inner}</g>`; // parede direita / face voltada para +y
+    const onZ = (z, x0, y0, inner) => `<g transform="${mat(P(x0, y0, z), xx, xy, yx, yy)}">${inner}</g>`; // piso / tampo
+    function faces(b) {
+      const { x, y, z, w, d, h, c } = b, x1 = x + w, y1 = y + d, z1 = z + h, out = [];
+      if (!b.noL) out.push([b.l || sh(c, 0.78), [[x, y1, z], [x1, y1, z], [x1, y1, z1], [x, y1, z1]]]);
+      if (!b.noR) out.push([b.r || sh(c, 0.62), [[x1, y, z], [x1, y1, z], [x1, y1, z1], [x1, y, z1]]]);
+      if (!b.noT) out.push([b.t || c, [[x, y, z1], [x1, y, z1], [x1, y1, z1], [x, y1, z1]]]);
+      return out;
+    }
     function Scene() {
-      const items = [], flats = [], post = [], defs = [];
+      const items = [], flats = [], post = [], defs = [], shellFaces = [], floorFaces = [];
       const box = (x, y, z, w, d, h, c, o = {}) => { items.push({ x, y, z, w, d, h, c, ...o }); };
-      const draw = (b) => {
-        const { x, y, z, w, d, h, c } = b;
-        const st = (f) => `fill="${f}" stroke="${f}" stroke-width="0.7" stroke-linejoin="round"`;
-        let o = '';
-        if (!b.noL) o += `<polygon points="${pp([[x, y + d, z], [x + w, y + d, z], [x + w, y + d, z + h], [x, y + d, z + h]])}" ${st(b.l || sh(c, 0.78))}/>`;
-        if (!b.noR) o += `<polygon points="${pp([[x + w, y, z], [x + w, y + d, z], [x + w, y + d, z + h], [x + w, y, z + h]])}" ${st(b.r || sh(c, 0.62))}/>`;
-        if (!b.noT) o += `<polygon points="${pp([[x, y, z + h], [x + w, y, z + h], [x + w, y + d, z + h], [x, y + d, z + h]])}" ${st(b.t || c)}/>`;
-        if (b.fx) o += b.fx(b);
-        return o;
-      };
+      const draw = (b) => faces(b).map(([c, points]) => `<polygon points="${pp(points)}" fill="${c}" stroke="${c}" stroke-width="0.7" stroke-linejoin="round"/>`).join('') + (b.fx?.(b) || '');
       const order = () => {
-        const bounds = items.map(({ x, y, z, w, d, h }) => [x - y - d, x + w - y, (x + y) * 0.5 - z - h, (x + w + y + d) * 0.5 - z]);
+        const bounds = items.map(({ x, y, z, w, d, h }) => [
+          xx * x + yx * (y + d), xx * (x + w) + yx * y,
+          xy * x + yy * y + zy * (z + h), xy * (x + w) + yy * (y + d) + zy * z,
+        ]);
         const e = 1e-6, n = items.length, sep = (A, B) => A.x + A.w <= B.x + e || A.y + A.d <= B.y + e || A.z + A.h <= B.z + e;
         const indeg = new Array(n).fill(0), adj = items.map(() => []);
         for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
@@ -49,7 +59,7 @@
         }
         return out;
       };
-      const self = { box, flats, post, defs, items, ordered: [], render: (wrap) => { const o = order(); self.ordered = o; return o.map((b) => wrap ? `<g class="ap-piece">${draw(b)}</g>` : draw(b)).join(''); } };
+      const self = { box, flats, post, defs, items, shellFaces, floorFaces, ordered: [], render: (wrap) => { const o = order(); self.ordered = o; return o.map((b) => wrap ? `<g class="ap-piece">${draw(b)}</g>` : draw(b)).join(''); } };
       return self;
     }
 
@@ -114,19 +124,20 @@
     const N = 12, H = 8.6, T = 0.4, SL = 0.7;
     const PAL = { wallL: '#2a2867', wallR: '#353384', cap: '#6d6bbd', floor: '#463d82', plank: '#3d3474', slabL: '#1c1a4b', slabR: '#25235e' };
     function shell(S, pal) {
+      const face = (paint, points) => { S.shellFaces.push([paint, points]); return `<polygon points="${pp(points)}" fill="${paint}"/>`; };
       let o = '';
-      o += `<polygon points="${pp([[-T, N, 0], [N, N, 0], [N, N, -SL], [-T, N, -SL]])}" fill="${pal.slabL}"/>`;
-      o += `<polygon points="${pp([[N, -T, 0], [N, N, 0], [N, N, -SL], [N, -T, -SL]])}" fill="${pal.slabR}"/>`;
-      o += `<polygon points="${pp([[0, 0, 0], [N, 0, 0], [N, N, 0], [0, N, 0]])}" fill="${pal.floor}"/>`;
+      o += face(pal.slabL, [[-T, N, 0], [N, N, 0], [N, N, -SL], [-T, N, -SL]]);
+      o += face(pal.slabR, [[N, -T, 0], [N, N, 0], [N, N, -SL], [N, -T, -SL]]);
+      o += face(pal.floor, [[0, 0, 0], [N, 0, 0], [N, N, 0], [0, N, 0]]);
       // tábuas do piso, com emendas desencontradas
       o += onZ(0, 0, 0, Array.from({ length: N - 1 }, (_, i) => `<line x1="0" y1="${i + 1}" x2="${N}" y2="${i + 1}" stroke="${pal.plank}" stroke-width="0.05"/>`).join('')
         + Array.from({ length: N }, (_, j) => [2.5, 6.2, 9.4].map((u) => `<line x1="${(u + j * 1.7) % N}" y1="${j}" x2="${(u + j * 1.7) % N}" y2="${j + 1}" stroke="${pal.plank}" stroke-width="0.05"/>`).join('')).join(''));
-      o += `<polygon points="${pp([[0, 0, 0], [0, N, 0], [0, N, H], [0, 0, H]])}" fill="${pal.wallL}"/>`;
-      o += `<polygon points="${pp([[0, 0, 0], [N, 0, 0], [N, 0, H], [0, 0, H]])}" fill="${pal.wallR}"/>`;
+      o += face(pal.wallL, [[0, 0, 0], [0, N, 0], [0, N, H], [0, 0, H]]);
+      o += face(pal.wallR, [[0, 0, 0], [N, 0, 0], [N, 0, H], [0, 0, H]]);
       o += onX(0, N, H, `<rect x="0" y="${H - 1.6}" width="${N}" height="1.6" fill="url(#aoV)"/>`) + onY(0, 0, H, `<rect x="0" y="${H - 1.6}" width="${N}" height="1.6" fill="url(#aoV)"/>`);
-      o += `<polygon points="${pp([[-T, -T, H], [N, -T, H], [N, 0, H], [0, 0, H], [0, N, H], [-T, N, H]])}" fill="${pal.cap}"/>`;
-      o += `<polygon points="${pp([[-T, N, 0], [0, N, 0], [0, N, H], [-T, N, H]])}" fill="${sh(pal.cap, 0.72)}"/>`;
-      o += `<polygon points="${pp([[N, -T, 0], [N, 0, 0], [N, 0, H], [N, -T, H]])}" fill="${sh(pal.cap, 0.86)}"/>`;
+      o += face(pal.cap, [[-T, -T, H], [N, -T, H], [N, 0, H], [0, 0, H], [0, N, H], [-T, N, H]]);
+      o += face(sh(pal.cap, 0.72), [[-T, N, 0], [0, N, 0], [0, N, H], [-T, N, H]]);
+      o += face(sh(pal.cap, 0.86), [[N, -T, 0], [N, 0, 0], [N, 0, H], [N, -T, H]]);
       // rodapé
       S.box(0, 0.12, 0, 0.12, N - 0.12, 0.32, sh(pal.wallL, 1.5));
       S.box(0.12, 0, 0, N - 0.12, 0.12, 0.32, sh(pal.wallR, 1.4));
@@ -196,6 +207,7 @@
         // pôster acima da mesa
         framePic(S, 'R', 9.0, 11.4, 4.6, 6.9, (w, h) => `<rect width="${w}" height="${h}" fill="#ff8a5c"/><rect y="${h * 0.55}" width="${w}" height="${h * 0.45}" fill="#e0352b"/><circle cx="${w * 0.5}" cy="${h * 0.55}" r="${w * 0.24}" fill="#ffd479"/>` + [0.2, 0.32, 0.44].map((t) => `<rect y="${h * (0.55 + t * 0.5)}" width="${w}" height="0.08" fill="#ff8a5c"/>`).join('') + `<text x="${w / 2}" y="${h * 0.3}" text-anchor="middle" font-family="Rubik" font-weight="800" font-size="0.5" fill="#1a0c05">GG</text>`, '#1d1b36');
         // tapete com padrão
+        S.floorFaces.push([sh(rc, 0.5), [[2.5, 1.6, 0], [8.5, 1.6, 0], [8.5, 9, 0], [2.5, 9, 0]]]);
         S.flats.push(onZ(0.004, 2.5, 1.6, `<rect width="6.0" height="7.4" fill="${sh(rc, 0.5)}"/><rect x="0.25" y="0.25" width="5.5" height="6.9" fill="none" stroke="#f2e6d0" stroke-width="0.08"/><rect x="0.45" y="0.45" width="5.1" height="6.5" fill="none" stroke="${sh(rc, 0.8)}" stroke-width="0.25"/>`
           + `<rect x="1.4" y="1.4" width="3.2" height="4.6" fill="none" stroke="#f2c14e" stroke-width="0.07"/><path d="M3 2.3 L4.1 3.7 L3 5.1 L1.9 3.7Z" fill="${sh(rc, 0.75)}" stroke="#f2c14e" stroke-width="0.07"/><path d="M3 3.2 L3.4 3.7 L3 4.2 L2.6 3.7Z" fill="#f2c14e"/>` + Array.from({ length: 12 }, (_, i) => `<line x1="${0.3 + i * 0.49}" y1="7.4" x2="${0.3 + i * 0.49}" y2="7.7" stroke="#f2e6d0" stroke-width="0.06"/>`).join('')));
         // luz da janela no chão
@@ -269,22 +281,21 @@
     function room(kind, o, detailed = true) {
       const S = Scene(), base = shell(S, PAL);
       const { seats, streamSeat } = furnish(S, kind, o);
-      const sil = silhouette().map((q) => P(...q));
-      const xs = sil.map((q) => q[0]), ys = sil.map((q) => q[1]);
-      const pad = detailed ? 18 : 8;
-      const vb = [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) - Math.min(...xs) + pad * 2, Math.max(...ys) - Math.min(...ys) + pad * 2];
+      const vb = framing(view);
       // IDs únicos: a miniatura e a maquete podem ter luzes e decalques diferentes.
       const prefix = 'ap-' + uid++ + '-';
       const svg = (`<defs>${glowDefs()}${S.defs.join('')}</defs>${base}${S.flats.join('')}${S.render(detailed && kind === 'lounge')}<g class="ap-post">${S.post.join('')}</g>`)
         .replace(/id="([\w-]+)"|url\(#([\w-]+)\)/g, (_, id, ref) => id ? `id="${prefix}${id}"` : `url(#${prefix}${ref})`);
-      return { svg, vb: vb.map((n) => n.toFixed(1)).join(' '), items: S.ordered, seats, streamSeat };
+      return { svg, vb, items: S.ordered, seats, streamSeat, engine: this,
+        mesh: () => [...S.shellFaces, ...S.floorFaces, ...S.ordered.flatMap(faces)],
+      };
     }
 
     function audience(count) {
       const S = Scene(), w = count * 72, colors = ['#4d9c9b', '#d6a242', '#8c6bd6', '#d9534f'];
       S.flats.push(`<path d="M10 5H${w - 10}L${w - 2} 30H2Z" fill="#782c63"/><path d="M17 9H${w - 17}L${w - 12} 26H12Z" stroke="#e7bf89" stroke-width="1" fill="none"/>`);
       for (let i = 0; i < count; i++) {
-        const x = (36 + 72 * i) / (K * s * 2), c = colors[i % colors.length];
+        const x = (36 + 72 * i) / (xx - yx), c = colors[i % colors.length];
         S.box(x - 0.53, -x - 0.53, -0.82, 1.06, 1.06, 0.82, c, { t: sh(c, 1.12) });
       }
       return '<g class="ap-audience-art">' + S.flats.join('') + S.render() + '</g>';
@@ -322,15 +333,40 @@
       const sil = silhouette().map(q => P(...q));
       return { svg: base + S.flats.join('') + S.render(), vb: '-332 -278 664 677', sil: sil.map(q => q.join(',')).join(' ') };
     }
-    return { room, miniature, audience, P, Scene };
-  })();
+    return { room, miniature, audience, P, Scene, view };
+  }
+  const iso = createIso();
+  // Todos os vértices extremos do corte; o enquadramento não depende do tamanho da janela.
+  const roomHull = [[-.4, -.4, 8.6], [12, -.4, 8.6], [-.4, 12, 8.6],
+    [-.4, 12, -.7], [12, -.4, -.7], [12, 12, -.7]];
+  function framing(view) {
+    const points = roomHull.map(q => view.point(...q));
+    const xs = points.map(q => q[0]), ys = points.map(q => q[1]), pad = 18;
+    const left = Math.min(...xs), top = Math.min(...ys);
+    return [left - pad, top - pad, Math.max(...xs) - left + 2 * pad, Math.max(...ys) - top + 2 * pad];
+  }
+  const boxString = (vb) => vb.map(n => n.toFixed(2)).join(' ');
+  function paintProxy(canvas, ctx, mesh, view, [x, y, w, h]) {
+    const { xx, xy, yx, yy, zy } = view;
+    const k = Math.min(canvas.width / w, canvas.height / h);
+    ctx.resetTransform(); ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(k, 0, 0, k, (canvas.width - w * k) / 2 - x * k, (canvas.height - h * k) / 2 - y * k);
+    ctx.lineWidth = 0.7; ctx.lineJoin = 'round';
+    for (const [color, polygon] of mesh) {
+      ctx.beginPath();
+      for (let i = 0; i < polygon.length; i++) {
+        const [a, b, z] = polygon[i], u = xx * a + yx * b, v = xy * a + yy * b + zy * z;
+        if (i) ctx.lineTo(u, v); else ctx.moveTo(u, v);
+      }
+      ctx.closePath(); ctx.fillStyle = color; ctx.strokeStyle = color; ctx.fill(); ctx.stroke();
+    }
+  }
 
   // Pipoca (cachorrinha branca, pelo enrolado, orelha creme, nariz marrom, língua de fora)
   // e Amora (gata preta, olho âmbar, bigode comprido, rabo peludo, dorme esticada no cesto de vime).
   // Modelos em caixas no mesmo motor isométrico da sala; andam por um grafo de caminhos livres
   // e entram na ordem de desenho certa (passam atrás do sofá, na frente da mesa etc.).
   const petArt = (() => {
-    const { Scene, P } = iso;
     const DOG = { c: '#f8f4ec', l: '#e6e0d4', r: '#cdc5b7' }, EAR = { c: '#f0dcc6', l: '#dfc6ad', r: '#c9ad93' };
     const CAT = { c: '#3a3648', l: '#22202b', r: '#16151c' };
     const B = (x0, x1, y0, y1, z0, z1, m, extra = {}) => ({ x0, x1, y0, y1, z0, z1, ...(typeof m === 'string' ? { c: m } : m), ...extra });
@@ -457,8 +493,11 @@
       }
       return bb;
     };
-    const cache = new Map();
-    const build = (kind, pose, d, o) => {
+    const caches = new WeakMap();
+    const build = (engine, kind, pose, d, o) => {
+      const { Scene, P, view } = engine;
+      let cache = caches.get(view);
+      if (!cache) caches.set(view, cache = new Map());
       const key = `${kind}|${pose}|${d}|${o.f || 0}|${o.w || 0}|${o.t || 0}|${o.out || 0}`;
       if (!cache.has(key)) {
         const S = Scene(), bb = into(S, M[kind][pose](o), d);
@@ -541,8 +580,12 @@
   }
 
   function animatePets(svg, art, tokens) {
-    const pieces = Array.from(svg.children).filter(el => el.classList.contains('ap-piece'));
-    const post = svg.querySelector('.ap-post');
+    let pieces, post;
+    const anchors = () => {
+      pieces = Array.from(svg.children).filter(el => el.classList.contains('ap-piece'));
+      post = svg.querySelector('.ap-post');
+    };
+    anchors();
     function make(kind, name) {
       const g = svgEl('g', { class: `ap-pet ap-pet-${kind}`, role: 'button', tabindex: 0, 'aria-label': `Fazer carinho em ${name}` });
       const body = svgEl('image'), fx = svgEl('g', { 'aria-hidden': true, 'pointer-events': 'none' });
@@ -552,7 +595,7 @@
     }
     const dog = make('dog', 'Pipoca'), cat = make('cat', 'Amora'), pets = [dog, cat];
     const PET_FRAME = 1000 / 15;
-    let raf = 0, nextFrame = 0, last = 0, depthAt = 0, listenAt = 0, reduced = false, started = false;
+    let timer = 0, last = 0, depthAt = 0, listenAt = 0, reduced = false, started = false;
     let routine = 0, speaker = '', heardAt = -6000;
 
     function place(pet) {
@@ -572,11 +615,12 @@
       const { pose, dir, f, w, t, out } = pet;
       const key = `${pose}|${dir}|${f}|${w}|${t}|${out}`;
       if (key !== pet.key) {
-        const model = petArt(pet.kind, pose, dir, pet);
-        pet.body.innerHTML = model.svg; pet.bb = model.bb; pet.key = key;
+        const sprite = petArt(art.engine, pet.kind, pose, dir, pet);
+        for (const attr of ['href', 'x', 'y', 'width', 'height']) pet.body.setAttribute(attr, sprite[attr]);
+        pet.bb = sprite.bb; pet.key = key;
         pet.g.dataset.apPose = pose;
       }
-      const [x, y] = iso.P(pet.x, pet.y, pet.z), xy = `translate(${x.toFixed(2)} ${y.toFixed(2)})`;
+      const [x, y] = art.engine.P(pet.x, pet.y, pet.z), xy = `translate(${x.toFixed(2)} ${y.toFixed(2)})`;
       if (xy !== pet.xy) { pet.g.setAttribute('transform', xy); pet.xy = xy; }
       if (pet.sleep !== pet.wasSleeping) {
         pet.zz?.remove(); pet.zz = null;
@@ -645,11 +689,9 @@
       p.z = z + (action.z - z) * k + (action.type === 'jump' ? 2.8 * k * (1 - k) : 0);
       if (k === 1) { p.node = action.node; p.route.shift(); }
     }
-    function tick(now) {
-      raf = requestAnimationFrame(tick);
-      if (now < nextFrame) return;
-      // Guarda a fase para respeitar o limite também em monitores de 120/144 Hz.
-      nextFrame = nextFrame ? Math.max(now, nextFrame + PET_FRAME) : now + PET_FRAME;
+    function tick() {
+      const now = performance.now();
+      timer = setTimeout(tick, Math.ceil(PET_FRAME));
       const dt = last ? Math.min(2 * PET_FRAME, now - last) : 0;
       last = now;
       if (now >= listenAt) { listen(); listenAt = now + 160; }
@@ -661,10 +703,14 @@
       motion(sleep, halt) {
         if (sleep && !reduced && started) reset();
         reduced = sleep; started = true;
-        if (sleep || halt) { cancelAnimationFrame(raf); raf = 0; last = nextFrame = 0; pets.forEach(p => p.clear()); }
-        else if (!raf) raf = requestAnimationFrame(tick);
+        if (sleep || halt) { clearTimeout(timer); timer = last = 0; pets.forEach(p => p.clear()); }
+        else if (!timer) timer = setTimeout(tick, Math.ceil(PET_FRAME));
       },
-      stop() { cancelAnimationFrame(raf); pets.forEach(p => p.clear()); },
+      rebind(layer, nextArt) {
+        svg = layer; art = nextArt; anchors();
+        for (const p of pets) { p.key = ''; paint(p); place(p); }
+      },
+      stop() { clearTimeout(timer); pets.forEach(p => p.clear()); },
     };
   }
 
@@ -779,7 +825,7 @@
       <div class="ap-workarea">
         <section class="ap-center" aria-label="Maquete e transmissão">
           <div class="ap-display">
-            <div class="ap-roomstage"><div class="ap-scene-holder"></div></div>
+            <div class="ap-roomstage"><div class="ap-scene-holder" tabindex="0" role="group" aria-label="Câmera da maquete" aria-describedby="ap-camera-help"><canvas class="ap-orbit-preview" aria-hidden="true" hidden></canvas></div><p class="ap-camera-help" id="ap-camera-help">Arraste ou use as setas para girar</p></div>
             <div class="ap-livestage" hidden>
               <div class="ap-screen-space"><div class="ap-screen">
                 <div class="ap-picture"><video autoplay playsinline muted aria-label="Transmissão de tela"></video><div class="ap-connect" role="status">Conectando à transmissão…</div></div>${theaterCat}
@@ -814,6 +860,8 @@
     video.muted = true;
     let model, currentRoom, currentLive, selectedLive = '', chatOpen = false, art, scene, pets, tokenLayer, audienceSVG, tvTarget;
     let artKey, watchKey, lobbyKey, profileKey, roomBadgeKey, chatKey, chatChannel, motionKey, streamState, audienceCount;
+    const holder = ui['scene-holder'], preview = $('.ap-orbit-preview');
+    let angle = orbit(), engine = iso, gesture, orbitFrame = 0, roomId, architecture;
     let bulbs = [], lit = -1, lightTimer = 0;
     const clearLight = () => { clearTimeout(lightTimer); lightTimer = 0; bulbs[lit]?.classList.remove('ap-bulb-lit'); };
     function twinkle() {
@@ -885,6 +933,75 @@
       const attr = el.getAttributeNames().find(k => k === 'data-room-menu' || k === 'data-uid' || (k.startsWith('data-ap-') && controls.includes(`[${k}]`)));
       activate(attr === 'data-room-menu' ? 'room-menu' : attr === 'data-uid' ? 'uid' : attr.slice(8), el, ev);
     }
+    const blocked = () => !document.hasFocus() || document.hidden || document.documentElement.classList.contains('bg-paused') || !ui.livestage.hidden;
+    const stillCamera = () => !!model?.reduceMotion || reducedSystem.matches;
+    const sameAngle = (a, b) => a.yaw === b.yaw && a.pitch === b.pitch;
+    function finishOrbit(commit = false) {
+      if (!gesture) return;
+      const g = gesture; gesture = null;
+      if (orbitFrame) cancelAnimationFrame(orbitFrame);
+      orbitFrame = 0;
+      if (holder.hasPointerCapture(g.id)) holder.releasePointerCapture(g.id);
+      if (!g.mesh) return;
+      preview.hidden = true; preview.width = preview.height = 1;
+      holder.classList.remove('ap-orbiting');
+      if (commit && setAngle(g.next)) return;
+      scene.setAttribute('viewBox', boxString(art.vb));
+      placeRoomTokens(engine.P);
+    }
+    function setAngle(next) {
+      if (sameAngle(angle, next)) return false;
+      angle = next; engine = (angle.yaw || angle.pitch) ? createIso(projection(angle)) : iso;
+      updateScene(roomKind(currentRoom?.name), currentRoom?.users || []);
+      updateLive();
+      return true;
+    }
+    function previewOrbit() {
+      orbitFrame = 0;
+      if (blocked() || stillCamera()) { finishOrbit(); return; }
+      const camera = projection(gesture.next), vb = framing(camera);
+      paintProxy(preview, gesture.ctx, gesture.mesh, camera, vb);
+      scene.setAttribute('viewBox', boxString(vb));
+      placeRoomTokens(camera.point);
+    }
+    on(holder, 'pointerdown', ev => {
+      if (gesture || blocked() || stillCamera() || !scene || !ev.isPrimary || ev.button !== 0 || ev.target.closest('[role="button"],button')) return;
+      gesture = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, next: angle };
+      // Não rouba o foco nem o clique dos avatares, pets e TV.
+      holder.setPointerCapture(ev.pointerId);
+    });
+    on(holder, 'pointermove', ev => {
+      const g = gesture;
+      if (g?.id !== ev.pointerId) return;
+      if (blocked() || stillCamera()) { finishOrbit(); return; }
+      const dx = ev.clientX - g.x, dy = ev.clientY - g.y;
+      const next = orbit(angle.yaw + dx * 0.24, angle.pitch - dy * 0.19);
+      if (!g.mesh) {
+        if (Math.hypot(dx, dy) < 5 || sameAngle(next, angle)) return;
+        const r = scene.getBoundingClientRect();
+        preview.width = Math.max(1, Math.round(r.width)); preview.height = Math.max(1, Math.round(r.height));
+        g.ctx = preview.getContext('2d');
+        if (!g.ctx) { finishOrbit(); return; }
+        g.mesh = art.mesh();
+        preview.hidden = false; holder.classList.add('ap-orbiting');
+      }
+      if (sameAngle(next, g.next)) return;
+      g.next = next;
+      if (!orbitFrame) orbitFrame = requestAnimationFrame(previewOrbit);
+    });
+    on(holder, 'pointerup', ev => { if (gesture?.id === ev.pointerId) finishOrbit(!blocked() && !stillCamera()); });
+    for (const type of ['pointercancel', 'lostpointercapture']) on(holder, type, ev => { if (gesture?.id === ev.pointerId) finishOrbit(); });
+    on(holder, 'keydown', ev => {
+      if (ev.target !== holder || blocked() || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      const deltas = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, 5], ArrowDown: [0, -5] }[ev.key];
+      if (!deltas) return;
+      ev.preventDefault();
+      if (ev.repeat) return; // na navegação por teclado cada tecla é uma vista estática
+      finishOrbit(); setAngle(orbit(angle.yaw + deltas[0], angle.pitch + deltas[1]));
+    });
+    on(window, 'blur', syncMotion);
+    on(window, 'focus', syncMotion);
+    on(window, 'resize', () => finishOrbit());
     on(view, 'click', click);
     on(view, 'contextmenu', (ev) => { if (ev.target.closest('[data-uid]')) { ev.preventDefault(); click(ev); } });
     on(view, 'keydown', (ev) => {
@@ -975,29 +1092,44 @@
         patchToken(t, p, compact);
         const [x, y, seat] = locate(p, i);
         setAttr(t.g, 'transform', `translate(${x.toFixed(2)} ${y.toFixed(2)})${compact ? ' scale(.87)' : ''}`);
-        if (!liveRow) setAttr(t.g, 'data-seat', seat);
+        if (!liveRow) { setAttr(t.g, 'data-seat', seat); t.compact = compact; }
       });
       for (const [uid, t] of pool) if (!present.has(uid)) { t.g.remove(); pool.delete(uid); }
     }
+    function placeRoomTokens(project) {
+      for (const t of roomTokens.values()) {
+        const [x, y] = project(...t.position);
+        setAttr(t.g, 'transform', `translate(${x.toFixed(2)} ${y.toFixed(2)})${t.compact ? ' scale(.87)' : ''}`);
+      }
+    }
     function updateScene(kind, people) {
-      const c = color(model.room.color, KIND[kind].color), ini = initials(model.room.name), key = `${kind}|${c}|${ini}`;
+      const c = color(model.room.color, KIND[kind].color), ini = initials(model.room.name), key = `${kind}|${c}|${ini}|${angle.yaw}|${angle.pitch}`;
       if (key !== artKey) {
-        artKey = key; pets?.stop(); pets = null; roomTokens.clear();
-        art = iso.room(kind, { color: c, ini: e(ini), ink: ink(c) });
-        scene = svgEl('svg', { class: 'ap-scene', viewBox: art.vb, 'aria-label': `Maquete: ${KIND[kind].name}` });
-        scene.innerHTML = art.svg;
+        artKey = key;
+        art = engine.room(kind, { color: c, ini: e(ini), ink: ink(c) });
+        if (!scene) {
+          scene = svgEl('svg', { class: 'ap-scene' });
+          architecture = svgEl('g', { class: 'ap-architecture' });
+          tokenLayer = svgEl('g', { class: 'ap-people' });
+          scene.append(architecture, tokenLayer); holder.append(scene);
+        }
+        scene.setAttribute('aria-label', `Maquete: ${KIND[kind].name}`);
+        scene.setAttribute('viewBox', boxString(art.vb));
+        architecture.innerHTML = art.svg;
+        tvTarget?.remove();
         tvTarget = null;
         if (kind === 'lounge' || kind === 'cinema') {
-          const [x, y] = iso.P(kind === 'lounge' ? 5.65 : 6.1, 0.23, kind === 'lounge' ? 4.05 : 5.17);
+          const [x, y] = engine.P(kind === 'lounge' ? 5.65 : 6.1, 0.23, kind === 'lounge' ? 4.05 : 5.17);
           tvTarget = svgEl('g', { class: 'ap-tv-watch', transform: `translate(${x} ${y})`, role: 'button', tabindex: 0, hidden: '' });
           tvTarget.innerHTML = '<rect x="-39" y="-12" width="78" height="24" rx="8"/><path d="M-29 -4l7 4-7 4z"/><text x="-17" y="4">Assistir</text>';
           scene.append(tvTarget);
         }
-        tokenLayer = svgEl('g', { class: 'ap-people' }); scene.append(tokenLayer);
         clearLight();
-        ui['scene-holder'].replaceChildren(scene);
-        bulbs = Array.from(scene.querySelectorAll('.ap-bulb')); lit = -1;
-        if (kind === 'lounge') pets = animatePets(scene, art, () => [...roomTokens.values()].map(t => t.g));
+        bulbs = Array.from(architecture.querySelectorAll('.ap-bulb')); lit = -1;
+        if (kind === 'lounge') {
+          if (pets) pets.rebind(architecture, art);
+          else pets = animatePets(architecture, art, () => [...roomTokens.values()].map(t => t.g));
+        } else { pets?.stop(); pets = null; }
         motionKey = '';
       }
       const streamer = art.streamSeat && people.find(p => p.sharing);
@@ -1006,7 +1138,8 @@
         const i = person === streamer ? -1 : nextSeat++;
         const area = STANDING[kind] || EXTRA_SEATS;
         const pos = i === -1 ? art.streamSeat : art.seats[i] || area[i - art.seats.length] || [3 + ((i - art.seats.length) % 5) * 1.48, 10.4, 0];
-        return [...iso.P(...pos), i];
+        roomTokens.get(String(person.id)).position = pos;
+        return [...(gesture?.mesh ? projection(gesture.next).point : engine.P)(...pos), i];
       });
     }
 
@@ -1095,13 +1228,14 @@
       }
     }
     function syncMotion() {
-      const reduced = !!model?.reduceMotion;
-      const paused = document.hidden || document.documentElement.classList.contains('bg-paused');
+      const reduced = stillCamera();
+      const paused = !document.hasFocus() || document.hidden || document.documentElement.classList.contains('bg-paused');
       const halt = paused || !ui.livestage.hidden;
       const next = `${reduced}|${paused}|${halt}`;
       if (motionKey === next) return;
       motionKey = next;
       view.classList.toggle('ap-no-motion', reduced || paused);
+      if (halt || reduced) finishOrbit();
       if (paused) catClear();
       // Um ponto por vez, em vez de dezenas de animações repintando o SVG em paralelo.
       if (reduced || halt) clearLight();
@@ -1118,6 +1252,9 @@
         model = next;
         const { call, voice } = model;
         currentRoom = voice.find(ch => ch.here || (call.joined && ch.id === call.channel)) || voice[0];
+        if (roomId !== currentRoom?.id) {
+          finishOrbit(); roomId = currentRoom?.id; angle = orbit(); engine = iso;
+        }
         const people = currentRoom?.users || [], kind = roomKind(currentRoom?.name);
         const title = currentRoom?.name || 'Sala de estar';
         setText(ui['heading-copy'].firstElementChild, title);
@@ -1141,7 +1278,7 @@
         for (const pool of [roomTokens, liveTokens]) for (const [id, token] of pool) token.g.classList.toggle('ap-is-speaking', ids.has(id));
       },
       stop() {
-        poll.abort(); observer.disconnect(); pets?.stop(); clearLight(); catClear(); video.srcObject = null;
+        poll.abort(); observer.disconnect(); finishOrbit(); pets?.stop(); clearLight(); catClear(); video.srcObject = null;
         roomTokens.clear(); liveTokens.clear(); view.remove();
       },
     };
