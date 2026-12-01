@@ -1,6 +1,7 @@
 // Resenha: leitor do Windows. Sem DLL injetada, hook de teclado ou acesso à memória do jogo.
 // Compilar pelo script tools/build-island-helper.ps1. O executável GUI usa apenas os pipes herdados.
 using System;
+using System.Reflection;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -8,6 +9,13 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+
+[assembly: AssemblyTitle("Resenha - leitor de janela em foco")]
+[assembly: AssemblyProduct("Resenha")]
+[assembly: AssemblyCompany("Resenha")]
+[assembly: AssemblyDescription("Informa ao Resenha qual janela esta em primeiro plano. Nao injeta codigo, nao le a memoria de outros programas.")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
 
 static class Foreground {
     const uint Focus = 3, Location = 0x800B, Command = 0x8001, Timer = 0x113;

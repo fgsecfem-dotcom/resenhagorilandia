@@ -47,6 +47,8 @@ def main():
     if git('status', '--porcelain'):
         print('Atenção: a prévia inclui o conteúdo atual de uma worktree com alterações.', flush=True)
     out.mkdir(parents=True, exist_ok=True)
+    # O leitor do Windows não vai no git: compila aqui e confere o SHA-256 esperado (falha o build se divergir).
+    subprocess.run(['node', str(ROOT / 'tools/build-island-helper.js')], cwd=ROOT, check=True)
     env = dict(os.environ, CSC_IDENTITY_AUTO_DISCOVERY='false', RESENHA_MAKENSIS=compiler)
     env.pop('ELECTRON_RUN_AS_NODE', None)
     env.setdefault('ELECTRON_BUILDER_CACHE', str(WORK / 'builder-cache'))
