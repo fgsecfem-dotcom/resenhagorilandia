@@ -54,6 +54,11 @@ contextBridge.exposeInMainWorld('resenhaNative', {
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   version: () => ipcRenderer.invoke('app:version'),
   launchIntent: () => ipcRenderer.invoke('launch:intent'),
+  onInvite(fn) {
+    const receive = () => ipcRenderer.invoke('invite:take').then(code => { if (code) fn(code); }).catch(() => {});
+    ipcRenderer.on('invite:queued', receive);
+    receive();
+  },
   tun: {
     guestStart: (code) => ipcRenderer.invoke('tun:guest-start', code),
     guestOffer: (sdp, ms, quick) => ipcRenderer.invoke('tun:guest-offer', sdp, ms, quick),

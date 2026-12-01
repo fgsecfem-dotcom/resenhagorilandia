@@ -5,8 +5,7 @@ const read = file => fs.readFileSync(require.resolve('../pwa/' + file), 'utf8');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 (async () => {
-  const source = fs.readFileSync(require.resolve('../app/mobile.js'));
-  const { inviteCode } = await import('data:text/javascript;base64,' + source.toString('base64'));
+  const { inviteCode } = await import('../app/invite.mjs');
   assert.equal(inviteCode('k7p4qx9m'), 'K7P4-QX9M');
   assert.equal(inviteCode('https://example.test/resenha/#k7p4-qx9m'), 'K7P4-QX9M');
   assert.equal(inviteCode('https://example.test/resenha/?c=k7p4-qx9m#%xy'), 'K7P4-QX9M');

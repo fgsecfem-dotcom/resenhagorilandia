@@ -1,6 +1,7 @@
 import { createDMStorage } from './dm-storage.js';
 import { createCommandController } from './command-controller.js';
 import { esc, clamp, fmtCode } from './format-utils.js';
+import { inviteCode, roomCode, shareInvite } from './invite.mjs';
 import { setScreenRemoteDescription } from './screen-startup.js';
 import { createRoomUI } from './room-ui.js';
 import { createOverlayClient } from './overlay-client.js';
@@ -263,7 +264,7 @@ function sfx(kind) {
 const presenceCache = new Map(), presenceRequests = new Map();
 const PRESENCE_TTL = 20000;
 const previewVisible = () => document.visibilityState === 'visible' && !$('#home').classList.contains('hidden');
-const validPreviewCode = (raw) => /^[a-z0-9]{4}-?[a-z0-9]{4}$/i.test(String(raw || '').trim());
+const validPreviewCode = raw => !!roomCode(String(raw || '').trim());
 function inspectRoom(code) {
   if (!native?.rooms?.inspect || !previewVisible() || !validPreviewCode(code)) return Promise.resolve(null);
   const key = normCode(code);
@@ -563,10 +564,22 @@ function rememberRoomCard(){
 function endBoot(){document.documentElement.classList.remove('booting');}
 let startTried=false;
 let pendingLaunchJoin = null;
+async function enterInvite(code) {
+  code = roomCode(code);
+  if (!code) return;
+  if (S.myId && normCode(code) === normCode(S.code)) { backToRoom(); return; }
+  await goHome();
+  $('#join-addr').value = code;
+  $('#join-pass').value = '';
+  if (!me.name.trim()) { pendingLaunchJoin = code; refreshJoinPreview(); checkName(); return; }
+  return joinRoom(code, '');
+}
 async function openStartServer(){
   if(startTried)return;startTried=true;
   if(!native?.rooms||WEB_VIEWER)return endBoot();
   const intent=await native.launchIntent?.().catch(()=>null);
+  native.onInvite?.(code => enterInvite(code).catch(() => {}));
+  if (intent?.invite) { endBoot(); return enterInvite(intent.code); }
   if(intent?.type==='join'&&intent.code){
     const code=fmtCode(intent.code);
     $('#join-addr').value=code;
@@ -827,7 +840,9 @@ async function joinRoom(addrText, password) {
   pendingCodeJoin?.();
   pendingRoomOpen?.cancel();
   pendingLaunchJoin = null;
-  if (addrText && !looksLikeAddr(addrText)) return joinByCode(addrText, password);
+  const code = inviteCode(addrText);
+  if (code) { $('#join-addr').value = code; return joinByCode(code, password); }
+  if (addrText && !looksLikeAddr(addrText)) return setHomeStatus('Cole o link do convite ou um código como K7P4-QX9M.');
   const a = parseAddr(addrText);
   if (!a) { $('#home-error').textContent = 'Código ou endereço inválido. Exemplo: K7P4-QX9M'; return; }
   $('#btn-join').disabled = true; $('#home-error').textContent = 'Conectando...';
@@ -3774,17 +3789,18 @@ function openPerformance() {
 
 // ---------------- Convite ----------------
 async function openInvite() {
-  const code = S.code;
-  const m = openModal(`<header><div><h2>Convidar pessoas para ${esc(S.roomName)}</h2><p>Mande o código ou o link. Quem receber abre o Resenha, cola o código em Código da sala e entra.</p></div><button class="icon-btn" data-close aria-label="Fechar convite">${icon('x')}</button></header>
-    <div class="body">${code ? `<div class="code-box"><div class="muted small">Código da sala</div><div class="code">${esc(code)}</div><button class="btn primary invite-primary" id="inv-copy">${icon('copy', 16)} Copiar código</button></div><div id="inv-pwa"></div>` : '<p>Esta sala não tem código. Peça um convite a quem abriu a sala.</p>'}</div>`, { cls: 'invite-dialog' });
+  const code = roomCode(S.code), link = shareInvite(code);
+  const m = openModal(`<header><div><h2>Convidar pessoas para ${esc(S.roomName)}</h2><p>Mande o link para abrir a sala no Resenha ou entrar pelo navegador.</p></div><button class="icon-btn" data-close aria-label="Fechar convite">${icon('x')}</button></header>
+    <div class="body">${code ? `<div class="code-box"><div class="muted small">Código da sala</div><div class="code">${esc(code)}</div><button class="btn primary invite-primary" id="inv-copy">${icon('copy', 16)} Copiar link do convite</button><button class="btn" id="inv-code">Copiar só o código</button></div><div id="inv-pwa"></div>` : '<p>Esta sala não tem código. Peça um convite a quem abriu a sala.</p>'}</div>`, { cls: 'invite-dialog' });
   if (!code) return;
-  $('#inv-copy', m.el).onclick = () => copy(code);
+  $('#inv-copy', m.el).onclick = () => copy(link);
+  $('#inv-code', m.el).onclick = () => copy(code);
   if (!native?.pwaInvite) return;
   try {
     const p = await native.pwaInvite(code);
     if (!p?.url || !m.el.isConnected || m.el.inert) return;
     const box = $('#inv-pwa', m.el);
-    box.innerHTML = `<div class="invite-phone">${p.qr ? `<img width="104" height="104" src="${esc(p.qr)}" alt="QR code para entrar pelo celular">` : ''}<div><b>Pelo celular</b><p class="muted small">Escaneie o código ou mande o link.</p><button class="btn" id="inv-link">Copiar link</button></div></div>`;
+    box.innerHTML = `<div class="invite-phone">${p.qr ? `<img width="104" height="104" src="${esc(p.qr)}" alt="QR code para entrar pelo celular">` : ''}<div><b>Pelo celular</b><p class="muted small">Escaneie o código ou mande o link.</p><button class="btn" id="inv-link">Copiar link para navegador</button></div></div>`;
     $('#inv-link', m.el).onclick = () => copy(p.url);
   } catch { /* O código continua disponível se o link não puder ser gerado. */ }
 }
@@ -4702,7 +4718,6 @@ if (WEB_VIEWER) {
   const field = $('#join-addr');
   const button = $('#btn-join');
   if (pwa) {
-    field.labels[0].textContent = 'Código ou link da sala';
     field.autocapitalize = 'characters';
     field.setAttribute('enterkeyhint', 'go');
     $('#join-hint').textContent = 'A sala precisa estar aberta no PC de alguém da galera.';
@@ -4717,9 +4732,9 @@ if (WEB_VIEWER) {
   import('./mobile.js').then(m => {
     mobileUI = m.initMobile(window.__resenha);
     if (!pwa) return;
-    if (!field.value) field.value = m.inviteCode(location.href) || LS.get('pwaLastCode', '');
+    if (!field.value) field.value = inviteCode(location.href) || LS.get('pwaLastCode', '');
     const enter = () => {
-      const code = m.inviteCode(field.value);
+      const code = inviteCode(field.value);
       if (code) { field.value = code; joinByCode(code, $('#join-pass').value); }
       else $('#home-error').textContent = 'Cole o link do convite ou um código como K7P4-QX9M.';
     };

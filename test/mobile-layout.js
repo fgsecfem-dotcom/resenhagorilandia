@@ -39,7 +39,7 @@ let win, server, web;
 const invite = 'K7P4-QX9M';
 const themes = ['resenha', 'vidro', 'sintonia', 'ape', 'caderno', 'mergulho'];
 const regression = process.argv.includes('--regressao-local');
-const types = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json',
+const types = { '.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.css':'text/css', '.json':'application/json',
   '.webmanifest':'application/manifest+json', '.wasm':'application/wasm', '.png':'image/png', '.woff2':'font/woff2' };
 let mobileResponse = null, clientFailure = null, clientResponse;
 

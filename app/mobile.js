@@ -49,20 +49,6 @@ function mobileViewport() {
  update();
 }
 
-export function inviteCode(value) {
- const raw = String(value || '').trim();
- const code = (s) => /^[a-z0-9]{4}-?[a-z0-9]{4}$/i.test(s) ? s.toUpperCase().replace(/^(....)-?/, '$1-') : '';
- if (code(raw)) return code(raw);
- try {
-  const url = new URL(raw);
-  if (!['http:', 'https:'].includes(url.protocol)) return '';
-  const hash = url.hash.slice(1);
-  let decoded = '';
-  try { decoded = decodeURIComponent(hash); } catch {}
-  return code(decoded) || code(url.searchParams.get('c') || '');
- } catch { return ''; }
-}
-
 // Web-only adaptation. Desktop capture and playback paths are not changed here.
 export function initMobile(R) {
  const {S,V,settings}=R, $=s=>document.querySelector(s);

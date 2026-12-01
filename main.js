@@ -1,5 +1,6 @@
 const { createAttachmentCache } = require('./server/attachment-cache');
 const { createMobileInvite } = require('./server/mobile-invite');
+const { protocolCode, registerInvite } = require('./server/invite');
 const { createRoomHandlers } = require('./server/room-handlers');
 const { app, BrowserWindow, ipcMain, desktopCapturer, session, shell, globalShortcut, Notification, nativeImage, Menu, Tray, systemPreferences, dialog } = require('electron');
 const IS_MAC = process.platform === 'darwin';
@@ -101,8 +102,21 @@ app.setAppUserModelId(APP_ID);
 let win = null;
 let tray = null, unreadTotal = 0;
 let startupLauncher = null, startupOpenedCurrent = false, launchIntent = null;
-// O Hub do launcher guarda o que a pessoa escolheu; o app pega uma vez ao iniciar.
-ipcMain.handle('launch:intent', () => { const intent = launchIntent; launchIntent = null; return intent; });
+// O Hub e os convites chegam antes de o cliente estar pronto; ele consome a intenção uma vez.
+let queuedInvite = process.argv.map(protocolCode).find(Boolean) || '';
+function takeInvite(e) {
+  if (e.sender !== win?.webContents) return '';
+  const code = queuedInvite;
+  queuedInvite = '';
+  return code;
+}
+ipcMain.handle('invite:take', takeInvite);
+ipcMain.handle('launch:intent', (e) => {
+  if (e.sender !== win?.webContents) return null;
+  const code = takeInvite(e), intent = launchIntent;
+  launchIntent = null;
+  return code ? { type: 'join', code, invite: true } : intent;
+});
 let quitting = false;
 let updateVoice={}, updateQuitSafe=true;
 const updateManager=new UpdateManager({userData:DATA_DIR,appDir:path.dirname(process.execPath),version:app.getVersion(),log:recordCapture,progress:status=>{win?.webContents.send('update:progress',status);startupLauncher?.progress(status);}});
@@ -244,7 +258,15 @@ function unreadImage(base) {
   return nativeImage.createFromBitmap(bitmap, { width, height: width });
 }
 
-app.on('second-instance', showWindow);
+app.on('second-instance', (event, argv) => {
+  const code = argv.map(protocolCode).find(Boolean);
+  if (code) {
+    queuedInvite = code;
+    if (win) win.webContents.send('invite:queued');
+    else if (startupLauncher && !quitting) { startupOpenedCurrent = true; createWindow(); return; }
+  }
+  showWindow();
+});
 // Mac: clicar no ícone do Dock traz a janela de volta
 app.on('activate', showWindow);
 
@@ -266,6 +288,7 @@ function refreshShortcutIcons() {
 }
 
 app.whenReady().then(async () => {
+  if (!TEST_MODE) registerInvite(app, process.platform, process.execPath, process.env.PORTABLE_EXECUTABLE_FILE);
   overlay = createOverlay({ app, BrowserWindow, globalShortcut, screen: require('electron').screen, ipcMain, getMain: () => win, isTest: TEST_MODE && !process.env.RESENHA_TEST_OVERLAY }); // ilha por cima do jogo (opcional)
   setTimeout(refreshShortcutIcons, 5000);
   const ses = session.defaultSession;
@@ -292,7 +315,7 @@ app.whenReady().then(async () => {
   // Downloads de anexos: pergunta onde salvar
   ses.on('will-download', (e, item) => { item.setSaveDialogOptions({ title: 'Salvar arquivo', defaultPath: path.join(app.getPath('downloads'), item.getFilename()) }); });
 
-  if ((app.isPackaged || process.env.RESENHA_LAUNCHER) && process.platform === 'win32') {
+  if (!queuedInvite && (app.isPackaged || process.env.RESENHA_LAUNCHER) && process.platform === 'win32') {
     inspector().warm(); // prepara a consulta do Hub antes da primeira digitação
     startupLauncher = createStartupWindow({ BrowserWindow, ipcMain, manager:updateManager, hub:true, rooms:()=>roomHandlers.list(), inspect:inspectLauncherRoom,
       version:app.getVersion(), icon:ICON, log:recordCapture, isQuitting:()=>quitting,
