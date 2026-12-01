@@ -207,7 +207,7 @@ input, textarea, select { font: inherit; color: var(--text); }
 .att-file { display: flex; align-items: center; gap: 10px; background: var(--bg-side); border: 1px solid var(--line2); border-radius: 8px; padding: 12px; width: min(100%, 400px); }
 .att-file .ic { color: var(--icon); }
 .att-file .fi { flex: 1; min-width: 0; }
-.att-file .fn { color: var(--link); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.att-file .fn { max-width: 100%; padding: 0; border: 0; background: transparent; font: inherit; text-align: left; color: var(--link); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .att-file .fn:hover { text-decoration: underline; }
 .att-file .fs { font-size: 12px; color: var(--muted); }
 .att-file audio { width: 100%; margin-top: 6px; height: 36px; }
@@ -299,4 +299,5 @@ details.more summary { cursor: pointer; color: var(--muted); font-size: 13px; fo
 .toast.err { border-left: 4px solid var(--red); } .toast.ok { border-left: 4px solid var(--green); }
 .lightbox { position: fixed; inset: 0; background: #000e; z-index: 250; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; cursor: zoom-out; }
 .lightbox img { max-width: 92vw; max-height: 86vh; border-radius: 4px; }
-.lightbox a { color: #fff; opacity: .7; font-size: 14px; cursor: pointer; } .lightbox a:hover { opacity: 1; text-decoration: underline; }
+.lightbox-download { border: 0; padding: 0; background: transparent; color: #fff; opacity: .7; font-size: 14px; cursor: pointer; }
+.lightbox-download:hover { opacity: 1; text-decoration: underline; }

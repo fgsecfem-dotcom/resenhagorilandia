@@ -11,12 +11,12 @@ if (!process.versions.electron) {
   const dir = fs.mkdtempSync(path.join(temp, 'resenha-layout-'));
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
   const run = (...args) => {
-    const child = spawnSync(require('electron'), [`--user-data-dir=${path.join(dir, 'chromium')}`, ...args], { env, stdio: 'inherit', timeout: 60_000 });
+    const child = spawnSync(require('electron'), [`--user-data-dir=${path.join(dir, 'chromium')}`, ...args], { env, stdio: 'inherit', timeout: 120_000 });
     if (child.error) throw child.error;
     return child.status ?? 1;
   };
   try {
-    process.exitCode = run(path.resolve(__dirname, '../pwa/build-pwa.js'), path.join(dir, 'pwa')) || run(__filename, dir);
+    process.exitCode = run(path.resolve(__dirname, '../pwa/build-pwa.js'), path.join(dir, 'pwa')) || run(__filename, ...process.argv.slice(2), dir);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
@@ -24,6 +24,8 @@ if (!process.versions.electron) {
 }
 const { app, BrowserWindow } = require('electron');
 const { createServer } = require('../server');
+// O Electron não pode encerrar com código 0 enquanto finish() aguarda o servidor.
+app.on('window-all-closed', () => {});
 const delay = ms => new Promise(r => setTimeout(r, ms));
 const dir = process.argv[process.argv.length - 1];
 if (!fs.existsSync(path.join(dir, 'pwa'))) throw Error('Rode com npm run test:mobile-layout');
@@ -35,6 +37,7 @@ const ios = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/
 const sizes = [[360,740,android], [390,844,ios], [430,932,ios], [844,390,ios], [820,1180,android]];
 let win, server, web;
 const invite = 'K7P4-QX9M';
+const themes = ['resenha', 'vidro', 'sintonia', 'ape', 'caderno', 'mergulho'];
 const types = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json',
   '.webmanifest':'application/manifest+json', '.wasm':'application/wasm', '.png':'image/png', '.woff2':'font/woff2' };
 let mobileResponse = null, clientFailure = null, clientResponse;
@@ -111,6 +114,11 @@ app.whenReady().then(async () => {
   };
   const issues = [];
   const samples = [];
+  const shot = async name => {
+    if (!process.env.RESENHA_MOBILE_SHOTS) return;
+    const image = await cdp('Page.captureScreenshot', {format:'png'});
+    fs.writeFileSync(path.join(process.env.RESENHA_MOBILE_SHOTS, name + '.png'), Buffer.from(image.data, 'base64'));
+  };
   async function measure(screen, selectors, scope = '') {
     const report = await ev(`(${function(selectors, scope){
       const root = document.documentElement;
@@ -128,14 +136,43 @@ app.whenReady().then(async () => {
         const label = el.id || el.getAttribute('aria-label') || el.textContent.trim().slice(0,45) || el.tagName;
         targets.set(label + ':' + targets.size, el);
       }
-      return {theme:root.dataset.tk, width: innerWidth, height: innerHeight, overflow: Math.max(root.scrollWidth, document.body.scrollWidth),
+      const body = document.body;
+      const widths = () => [root.scrollWidth, body.scrollWidth];
+      const raw = widths();
+      const ambient = document.querySelector('canvas#ambient[aria-hidden=true]');
+      const isClipped = el => ['hidden', 'clip'].includes(getComputedStyle(el).overflowX);
+      let decoration = null;
+      if (Math.max(...raw) > innerWidth && ambient && getComputedStyle(ambient).pointerEvents === 'none'
+        && !ambient.getAttribute('tabindex') && isClipped(root) && isClipped(body)) {
+        const style = ambient.getAttribute('style');
+        try {
+          ambient.style.setProperty('display', 'none', 'important');
+          const adjusted = widths();
+          if (adjusted.some((n, i) => n < raw[i])) decoration = {element: 'canvas#ambient', adjusted};
+        } finally {
+          if (style === null) ambient.removeAttribute('style'); else ambient.setAttribute('style', style);
+        }
+      }
+      const wideControls = [...targets].filter(([, el]) => {
+        if (!el) return false;
+        const {left, right} = el.getBoundingClientRect();
+        return left < -1 || right > innerWidth + 1;
+      }).map(([label]) => label);
+      const scrollable = [rootEl, ...(rootEl?.querySelectorAll('*') || [])].filter(el => el && visible(el)
+        && el.clientWidth && el.scrollWidth > el.clientWidth + 1
+        && ['auto', 'scroll'].includes(getComputedStyle(el).overflowX)).map(el => el.id || el.className || el.tagName);
+      return {theme:root.dataset.tk, width: innerWidth, height: innerHeight, raw, decoration,
+        overflow: Math.max(...(decoration?.adjusted || raw)), wideControls, scrollable,
         controls: [...targets].map(([selector, el]) => {
           const r = el?.getBoundingClientRect();
           return [selector, r?.width || 0, r?.height || 0,
             el?.matches('input:not([type=color],[type=range],[type=checkbox]),textarea,select') ? parseFloat(getComputedStyle(el).fontSize) : null];
         }) };
     }})(${JSON.stringify(selectors)},${JSON.stringify(scope)})`);
-    if(report.overflow !== report.width) issues.push(`${screen} @${report.width}: overflow ${report.overflow}`);
+    const label = `${report.theme} ${screen} @${report.width}×${report.height}`;
+    if (report.overflow > report.width) issues.push(`${label}: overflow real ${report.overflow}px`);
+    if (report.wideControls.length) issues.push(`${label}: controle fora da tela: ${report.wideControls.join(', ')}`);
+    if (report.scrollable.length) issues.push(`${label}: rolagem horizontal: ${report.scrollable.join(', ')}`);
     for(const [sel, w, h, font] of report.controls) {
       const label = `${report.theme} ${screen} @${report.width}×${report.height}: ${sel}`;
       if(w < 43.95 || h < 43.95) issues.push(`${label} ${w.toFixed(1)}×${h.toFixed(1)} <44`);
@@ -151,6 +188,7 @@ app.whenReady().then(async () => {
   await cdp('Network.setBypassServiceWorker', { bypass: true });
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
     localStorage.setItem('resenha.profile', JSON.stringify({name:'Layout',color:'#935536'}));
+    localStorage.setItem('resenha.settings', JSON.stringify({reduceMotion:true}));
     window.qaInviteTouches = 0;
     document.addEventListener('touchend', e => { if (e.isTrusted && e.target.id === 'btn-join') window.qaInviteTouches++; }, true);
     Object.defineProperty(window, 'RESENHA_PWA', { configurable:true, set(pwa) {
@@ -273,7 +311,7 @@ app.whenReady().then(async () => {
   await enter('??');
   assert.match((await readJoin()).status, /cole o link do convite/i, 'só um convite malformado recebe erro de formato');
   await click('#home-profile-d summary');
-  for (const theme of ['resenha', 'caderno']) {
+  for (const theme of themes) {
     await ev(`applyTheme('${theme}')`);
     for (const viewport of theme === 'resenha' ? sizes : [sizes[1], sizes[3]]) {
       await size(...viewport);
@@ -287,6 +325,12 @@ app.whenReady().then(async () => {
   await joinedInvite();
   await ev(`document.querySelectorAll('.first-tip button').forEach(b => b.click())`);
   const modal = '#modal-root .overlay:not([inert]) .modal';
+  if (process.argv.includes('--alvo-reduzido')) await ev(`(() => {
+    const el = document.querySelector('#btn-invite');
+    for (const prop of ['height', 'min-height', 'max-height']) el.style.setProperty(prop, '40px', 'important');
+  })()`);
+  if (process.argv.includes('--overflow-real')) await ev(`document.body.insertAdjacentHTML('beforeend',
+    '<button style="position:absolute;left:0;top:0;width:calc(100% + 60px)">Regressão de overflow intencional</button>')`);
   const pane = name => click(`#web-nav [data-mobile-pane=${name}]`);
   const back = async selector => {
     await wait(`history.state?.resenhaMobileLayer === true`);
@@ -325,11 +369,31 @@ app.whenReady().then(async () => {
   await wait('window.__resenha.V.joined');
   const peer = new (require('ws'))(`ws://127.0.0.1:${port}`);
   await new Promise((resolve,reject) => { peer.once('open',resolve); peer.once('error',reject); });
+  const welcomed = new Promise(resolve => peer.on('message', data => {
+    const m = JSON.parse(data);
+    if (m.t === 'welcome') resolve(m.id);
+  }));
   peer.send(JSON.stringify({t:'hello', cid:'layout-peer', name:'Outra pessoa'}));
-  await wait(`document.querySelector('#online-users .ou')?.textContent.includes('Outra pessoa')`);
+  const peerId = await Promise.race([welcomed, delay(3000).then(() => { throw Error('Pessoa de QA não entrou'); })]);
+  peer.send(JSON.stringify({t:'state', voiceChannel: await ev('window.__resenha.V.channel')}));
+  const peerRow = `#voice-channels .vu[data-uid="${peerId}"]`;
+  const peerTile = `#call-stage [data-key="user:${peerId}"]`;
+  await wait(`!!document.querySelector(${JSON.stringify(peerRow)})`);
   await pane('chat');
   await ev(`document.querySelector('#input').value = 'Texto comprido para conferir o botão de opções sem ficar em cima das palavras.'; window.__resenha.sendMessage()`);
   await wait(`!!document.querySelector('.msg.mine .msg-web-menu')`);
+  const png = path.join(dir, 'Imagem QA.png');
+  const doc = path.join(dir, 'Documento de teste com nome bem comprido para o chat.txt');
+  fs.copyFileSync(path.join(dir, 'pwa', 'pwa-icon-192.png'), png);
+  fs.writeFileSync(doc, 'Anexo de teste do layout.');
+  await cdp('DOM.enable');
+  const {root: {nodeId: documentId}} = await cdp('DOM.getDocument');
+  const {nodeId: picker} = await cdp('DOM.querySelector', {nodeId: documentId, selector: '#file-input'});
+  const chooseFiles = (...files) => cdp('DOM.setFileInputFiles', {nodeId: picker, files});
+  await chooseFiles(png, doc);
+  await wait(`document.querySelectorAll('#pending-files .pf').length === 2`);
+  await click('#btn-send');
+  await wait(`!!document.querySelector('.msg.mine .att-file') && document.querySelector('.msg.mine .att-img')?.naturalWidth === 192`);
   await pane('call');
   await click('#btn-dj');
   await wait(`!!document.querySelector('#dj-in')`);
@@ -345,17 +409,21 @@ app.whenReady().then(async () => {
     r.renderCall();
   })()`);
   await wait(`!!document.querySelector('#call [data-full]')`);
-  for (const theme of ['resenha', 'caderno']) {
+  for (const theme of themes) {
     if (theme !== 'resenha') await setTheme(theme);
     for (const viewport of [sizes[1], sizes[3]]) {
       await size(...viewport);
       await pane('sidebar');
-      await measure('sala', ['#btn-invite', '#text-channels [data-ch]', '#voice-channels [data-vch]', '#voice-channels .vu[data-uid]', '#online-users .ou[data-uid]'], '#sidebar');
+      await measure('sala', ['#btn-invite', '#text-channels [data-ch]', '#voice-channels [data-vch]', '#voice-channels .vu[data-uid]'], '#sidebar');
       await measure('navegação', ['#web-nav [data-mobile-pane]']);
       await click('#room-header');
-      await delay(180);
+      await wait(`document.querySelector('#room-header').classList.contains('open')`);
       await measure('menu da sala', ['#room-menu [role=menuitem]'], '#room-menu');
       await back('#room-header.open');
+      await click(peerRow);
+      await wait(`!!document.querySelector('#ctx-menu:not(.hidden) #cdm')`);
+      await measure('cartão de pessoa (Sala)', ['#cv', '#ctx-menu .ctx-item.check', '#cdm'], '#ctx-menu');
+      await back('#ctx-menu:not(.hidden):not([inert])');
       await settings();
       await measure('temas', ['#web-name', '#web-color', '#web-motion', '[data-web-theme]', `${modal} [data-close]`], modal);
       await back(modal);
@@ -367,26 +435,54 @@ app.whenReady().then(async () => {
       })()`);
       if(overlap) issues.push(`opções da mensagem sobrepõem o texto @${viewport[0]}`);
       await click('.msg.mine .msg-web-menu');
-      await delay(450);
+      await wait(`!!document.querySelector('#ctx-menu:not(.hidden) .ctx-item')`);
       await measure('opções da mensagem', ['#ctx-menu .ctx-item'], '#ctx-menu');
       await back('#ctx-menu:not(.hidden):not([inert])');
+      await chooseFiles(doc);
+      await wait(`!!document.querySelector('#pending-files .rm')`);
+      await measure('anexo pendente', ['#btn-attach', '#pending-files .rm', '#btn-send'], '#composer');
+      if (theme === 'resenha') await shot(`anexo-pendente-${viewport[0]}`);
+      await click('#pending-files .rm');
+      await measure('anexos enviados', ['.att-img', '.att-file .att-dl'], '.atts');
+      await click('.att-img');
+      await wait(`document.querySelector('.lightbox img')?.naturalWidth === 192`);
+      await measure('visualização do anexo', ['.lightbox-download'], '.lightbox');
+      if (theme === 'resenha') await shot(`anexo-aberto-${viewport[0]}`);
+      await click('.lightbox img');
       const keyboardHeight = viewport[1] === 844 ? 510 : 220;
       await ev(`(() => {
-        document.querySelector('#input').focus();
-        Object.defineProperty(visualViewport, 'height', { configurable:true, value:${keyboardHeight} });
+        document.querySelector('#input').focus({preventScroll:true});
+        Object.defineProperties(visualViewport, {
+          height: { configurable:true, value:${keyboardHeight} },
+          offsetTop: { configurable:true, value:0 },
+        });
         visualViewport.dispatchEvent(new Event('resize'));
       })()`);
-      await wait(`document.body.hasAttribute('data-web-keyboard')`);
+      // Espere o rAF que consome a altura da VisualViewport, não apenas o atributo do modo teclado.
+      const applied = `document.documentElement.style.getPropertyValue('--web-height')`;
+      await wait(`document.body.hasAttribute('data-web-keyboard') && ${applied} === '${keyboardHeight}px' && document.documentElement.style.getPropertyValue('--web-top') === '0px'`);
+      const composerBottom = await ev(`new Promise(resolve => requestAnimationFrame(() => {
+        resolve(document.querySelector('#composer').getBoundingClientRect().bottom);
+      }))`);
       await measure('teclado simulado', ['#input', '#btn-send', '#btn-attach']);
-      const composerBottom = await ev(`document.querySelector('#composer').getBoundingClientRect().bottom`);
-      if(composerBottom > keyboardHeight || composerBottom < keyboardHeight - 40) issues.push(`compositor fora da área útil: ${composerBottom}/${keyboardHeight}`);
+      if (composerBottom > keyboardHeight || composerBottom < keyboardHeight - 40) issues.push(`${theme}: compositor fora da área útil: ${composerBottom}/${keyboardHeight}`);
       keyboards.push({theme, width: viewport[0], simulatedHeight:keyboardHeight, composerBottom});
-      await ev(`delete visualViewport.height; document.querySelector('#input').blur(); visualViewport.dispatchEvent(new Event('resize'))`);
-      await wait(`!document.body.hasAttribute('data-web-keyboard')`);
+      await ev(`delete visualViewport.height; delete visualViewport.offsetTop; document.querySelector('#input').blur(); visualViewport.dispatchEvent(new Event('resize'))`);
+      await wait(`!document.body.hasAttribute('data-web-keyboard') && ${applied} === innerHeight + 'px'`);
       await pane('call');
+      await wait(`!!document.querySelector(${JSON.stringify(peerTile)})`);
+      await click(peerTile);
+      await wait(`!!document.querySelector('.person-dialog .m-person button')`);
+      await measure('cartão de pessoa (Call)', ['.m-person input[type=range]', '.m-person button', '.person-dialog [data-close]'], '.person-dialog');
+      if (theme === 'resenha') await shot(`pessoa-${viewport[0]}`);
+      await click('.m-person button');
+      await wait(`!!document.querySelector('.dm-panel #dm-input')`);
+      await measure('DM', ['#dm-input', '#dm-compose button', '#dm-favorite', '.dm-panel [data-close]'], '.dm-panel');
+      if (theme === 'resenha') await shot(`dm-${viewport[0]}`);
+      await back('.dm-panel');
       await measure('call / miniatura da live', ['#cc-mute', '#cc-deafen', '#cc-leave', '#web-audio-options', '#btn-dj', '#pips [data-full]'], '#call');
       await click('#pips .tile.is-screen');
-      await measure('live em foco', [], '.focus-main .tile-tools');
+      await measure('live em foco', ['.focus-main .tile-tools [data-full]'], '.focus-main .tile-tools');
       await click('.focus-main .tile.is-screen');
       await click('#btn-dj');
       await wait(`!!document.querySelector('#dj-in')`);
@@ -398,19 +494,33 @@ app.whenReady().then(async () => {
   await size(...sizes[1]);
   await cdp('Emulation.setSafeAreaInsetsOverride', {insets:{top:47,right:22,bottom:34,left:22}});
   await pane('sidebar');
-  const safe = await ev(`(() => { const main = document.querySelector('#main'); const nav = document.querySelector('#web-nav');
+  const readSafe = `(() => { const main = document.querySelector('#main'); const nav = document.querySelector('#web-nav');
     return [parseFloat(getComputedStyle(main).paddingTop), parseFloat(getComputedStyle(main).paddingLeft),
-      parseFloat(getComputedStyle(main).paddingRight), parseFloat(getComputedStyle(nav).paddingBottom)]; })()`);
+      parseFloat(getComputedStyle(main).paddingRight), parseFloat(getComputedStyle(nav).paddingBottom)]; })()`;
+  // A emulação atualiza env(safe-area-inset-*) no próximo ciclo do renderer.
+  await wait(`${readSafe}.every((n, i) => n >= [47,22,22,34][i])`).catch(() => {});
+  const safe = await ev(readSafe);
   if(safe.some((n, i) => n < [47,22,22,34][i])) issues.push(`reservas para recortes/barras: ${safe}`);
   if (process.env.RESENHA_MOBILE_EVIDENCE) fs.writeFileSync(process.env.RESENHA_MOBILE_EVIDENCE, JSON.stringify({samples, keyboards, safe, issues}, null, 2));
-  assert.deepEqual(issues, []);
-  console.log('PASS: build PWA, toque no convite, sala/chat/call/live/temas/DJ, alvos ≥44, campos ≥16, teclado e bordas simulados, Voltar');
+  const controls = samples.flatMap(s => s.controls);
+  const fields = controls.filter(([, , , font]) => font !== null);
+  console.log(`Layout: ${samples.length} telas, ${controls.length} alvos (mín. ${Math.min(...controls.map(([, w, h]) => Math.min(w, h))).toFixed(3)} px), ${fields.length} campos (mín. ${Math.min(...fields.map(([, , , font]) => font))} px), ${samples.filter(s => s.decoration).length} recortes decorativos`);
+  assert.equal(issues.length, 0, '\n' + issues.join('\n'));
+  assert.ok(samples.some(s => s.theme === 'vidro' && s.decoration), 'a varredura deve conferir o canvas recortado do Vidro');
+  console.log('PASS: 6 temas, Sala/Call/Chat/DM/pessoa/anexos/Live/DJ, alvos ≥44, campos ≥16, teclado e bordas simulados, Voltar');
 }).then(() => finish(0), e => { console.error(e); return finish(1); });
 
 async function finish(code) {
-  win?.destroy();
-  web?.closeAllConnections();
-  web?.close();
-  await server?.close();
-  app.exit(code);
+  try {
+    win?.destroy();
+    if (web?.listening) {
+      const closed = new Promise((resolve, reject) => web.close(err => err ? reject(err) : resolve()));
+      web.closeAllConnections();
+      await closed;
+    }
+    await server?.close();
+  } catch (error) {
+    console.error('Falha ao limpar o teste:', error);
+    code = 1;
+  } finally { app.exit(code); }
 }

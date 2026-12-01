@@ -3052,7 +3052,8 @@ function attHTML(a) {
   if (/^image\/(png|jpeg|gif|webp|bmp|avif|x-icon)$/i.test(t)) return `<img class="att-img" src="${url}" data-full="${url}" data-name="${esc(a.name)}" data-dl="${fileUrl(a, 1)}" loading="lazy" alt="${esc(a.name)}">`;
   if (t.startsWith('video/')) return `<video class="att-video" src="${url}" controls preload="metadata"></video>`;
   const audio = t.startsWith('audio/') ? `<audio controls preload="none" src="${url}"></audio>` : '';
-  return `<div class="att-file">${icon('file', 30)}<div class="fi"><div class="fn att-dl" data-dl="${fileUrl(a, 1)}" title="${esc(a.name)} · clique para baixar">${esc(a.name)}</div><div class="fs">${fmtSize(a.size)}</div>${audio}</div><span class="icon-btn att-dl" data-dl="${fileUrl(a, 1)}" title="Baixar">${icon('download', 20)}</span></div>`;
+  const dl = fileUrl(a, 1);
+  return `<div class="att-file">${icon('file', 30)}<div class="fi"><button type="button" class="fn att-dl" data-dl="${dl}" title="${esc(a.name)} · clique para baixar">${esc(a.name)}</button><div class="fs">${fmtSize(a.size)}</div>${audio}</div><button type="button" class="icon-btn att-dl" data-dl="${dl}" aria-label="Baixar ${esc(a.name)}" title="Baixar">${icon('download', 20)}</button></div>`;
 }
 const curMessages = () => S.history[S.textChannel] || [];
 function msgHTML(m, prev) {
@@ -3181,8 +3182,8 @@ $('#msg-list').addEventListener('click', (e) => {
   const img = e.target.closest('.att-img');
   if (img) {
     const lb = document.createElement('div'); lb.className = 'lightbox';
-    lb.innerHTML = `<img src="${img.dataset.full}"><a>Baixar ${esc(img.dataset.name)}</a>`;
-    lb.onclick = (ev) => { if (ev.target.tagName === 'A') { if (native) native.download(img.dataset.dl); else window.open(img.dataset.dl); } lb.remove(); };
+    lb.innerHTML = `<img src="${img.dataset.full}" alt="${esc(img.dataset.name)}"><button type="button" class="lightbox-download">Baixar ${esc(img.dataset.name)}</button>`;
+    lb.onclick = (ev) => { if (ev.target.closest('.lightbox-download')) { if (native) native.download(img.dataset.dl); else window.open(img.dataset.dl); } lb.remove(); };
     document.body.appendChild(lb);
     return;
   }
