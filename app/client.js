@@ -733,9 +733,7 @@ function initHome() {
   renderRecent();
   if(native?.rooms){
     native.rooms.import(LS.get('roomCodes',{})).then(()=>{renderMyRooms(true);openStartServer();}).catch(e=>{endBoot();throw e;}).catch(e=>toast('Não consegui ler as cópias de salas: '+e.message,'err'));
-    native.hostBackground().then(p=>{$('#host-background').checked=p.keepHostOnline;});
-    $('#host-background').onchange=e=>native.hostBackground(e.target.checked);
-  } else {$('#my-rooms').classList.add('hidden');$('#host-background').closest('label').classList.add('hidden');}
+  } else $('#my-rooms').classList.add('hidden');
 }
 function renderRecent() {
   const list = LS.get('recent', []);
@@ -1812,7 +1810,10 @@ addEventListener('resenha-reduce-motion', () => syncSkinSoon());
 addEventListener('resenha-theme', () => {
   for (const el of $$('[data-person-color]')) el.style.color = window.readableColor(el.dataset.personColor, el.dataset.personSurface);
 });
-function pushTray() { if (native) native.voiceState({ inVoice: V.joined, muted: micMuted(), deafened: V.deafened }); }
+function pushTray() {
+  if (native) native.voiceState({ inVoice: V.joined, muted: micMuted(), deafened: V.deafened,
+    roomWithPeople: !!S.myId && [...S.users.values()].some(u => u.id !== S.myId && u.id !== DJ_ID) });
+}
 
 function refreshSpeaking() {
   overlayClient?.syncSpeaking();
@@ -3711,7 +3712,7 @@ async function openSettings(tab = 'voz') {
   const fxBtns = Object.entries(FX).map(([k, f]) => `<button class="fx-btn ${settings.voiceFx === k ? 'sel' : ''}" data-fx="${k}">${esc(f.name)}${f.semis ? `<span>${f.semis > 0 ? '+' : ''}${f.semis}</span>` : ''}</button>`).join('');
   if ($('.overlay:not([inert]) > .settings-dialog')) return;
   const tabButton = ([id, name]) => `<button type="button" class="tab" data-t="${id}" id="st-tab-${id}" role="tab" aria-controls="st-panel-${id}" tabindex="-1">${name}</button>`;
-  const tabs = [['voz', 'Voz'], ['filtros', 'Filtros de voz'], ['aparencia', 'Aparência'], ['perfil', 'Perfil'], ...(native ? [['atalhos', 'Atalhos']] : [])];
+  const tabs = [['voz', 'Voz'], ['filtros', 'Filtros de voz'], ['aparencia', 'Aparência'], ['perfil', 'Perfil'], ...(native ? [['atalhos', 'Atalhos'], ['janela', 'Janela']] : [])];
   let cancelAppearance, cancelShortcutRecording;
   const closeSettingsMic = () => { if (!V.joined && V.src) { V.raw.getTracks().forEach((t) => t.stop()); V.src.disconnect(); V.src = null; V.raw = null; } };
   const m = openModal(`<header><h2 id="st-title">Configurações</h2><button class="icon-btn" data-close aria-label="Fechar configurações">${icon('x')}</button></header>
@@ -3787,6 +3788,10 @@ async function openSettings(tab = 'voz') {
         <div class="field" id="st-semis-box"><label>Tom personalizado <span id="st-semis-v">${settings.pitchSemis > 0 ? '+' : ''}${settings.pitchSemis}</span> semitons</label><input type="range" id="st-semis" min="-12" max="12" step="1" value="${settings.pitchSemis}"></div>
         <button class="btn" id="st-monitor">${icon('headphones', 16)} Testar: ouvir minha voz</button>
       </div>
+      ${native ? `<div class="tp" data-p="janela">
+        <label class="check"><input type="checkbox" id="st-quit-on-close" aria-describedby="st-quit-on-close-note" disabled> Sair de verdade ao fechar</label>
+        <p class="muted small" id="st-quit-on-close-note">Por padrão, em uma sala em uso, fechar a janela mantém o Resenha aberto na bandeja. Para sair sem mudar essa opção, use o menu da bandeja.</p>
+      </div>` : ''}
       <div class="tp" data-p="atalhos">
         <p class="muted small">Escolha uma combinação para usar mesmo com o jogo aberto. Esc limpa a tecla.</p>
         <div class="settings-shortcuts">${Object.entries(SHORTCUTS).map(([a, [k, title]]) => `<div class="settings-key-row"><label for="st-key-${a}">${title}</label><button type="button" class="kbd" id="st-key-${a}" data-key="${a}">${esc(settings[k] || 'Nenhum')}</button></div>`).join('')}</div>
@@ -3870,6 +3875,16 @@ async function openSettings(tab = 'voz') {
     if (native?.setAppIcon) { const r = await native.setAppIcon(settings.appIcon, await PIPOCA.rasterize(settings.appIcon)); toast(r?.ok ? 'Ícone trocado. A barra de tarefas pode levar alguns segundos para atualizar.' : 'Não consegui trocar o ícone da janela.', r?.ok ? 'ok' : '', 3500); }
   });
   if ($('#st-music', el)) $('#st-music', el).onchange = (e) => music?.setEnabled(e.target.checked);
+  const quitOption = $('#st-quit-on-close', el);
+  if (quitOption && native?.quitOnClose) {
+    native.quitOnClose().then(value => { quitOption.checked = value; quitOption.disabled = false; }).catch(() => {});
+    quitOption.onchange = async () => {
+      quitOption.disabled = true;
+      try { quitOption.checked = await native.quitOnClose(quitOption.checked); }
+      catch { quitOption.checked = !quitOption.checked; toast('Não consegui salvar a opção de fechar a janela.', 'err'); }
+      finally { quitOption.disabled = false; }
+    };
+  }
   if ($('#st-glass', el)) $('#st-glass', el).onchange = (e) => { settings.translucent = e.target.checked; saveSettings(); applyWindowMaterial(); };
   if ($('#st-perf', el)) $('#st-perf', el).onchange = (e) => { settings.perfTelemetry = e.target.checked; saveSettings(); if (!e.target.checked) perfStop(false); else if (V.joined) perfStart(); };
   $('#st-motion', el).onchange = (e) => { const v = e.target.value; settings.reduceMotion = v === 'auto' ? v : v === 'true'; saveSettings(); applyReduceMotion(); syncSkinSoon(); };
