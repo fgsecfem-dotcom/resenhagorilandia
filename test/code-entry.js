@@ -5,7 +5,7 @@ const flush = () => new Promise(setImmediate);
 function fixture({ mobile = false, saved = false, opens = false, error = 'notfound' } = {}) {
   const button = { disabled: false }, addr = '127.0.0.1:9464', timers = new Map();
   const info = { app: 'resenha', name: 'Teste' };
-  let calls = 0, status, restored, connection, next = 0;
+  let calls = 0, status, restored, connection, next = 0, previewsHidden = 0;
   const enter = async () => {
     calls++;
     if (opens && calls > 1) return { addr };
@@ -19,13 +19,13 @@ function fixture({ mobile = false, saved = false, opens = false, error = 'notfou
     window: { Tun: tun }, Tun: tun, RESENHA_PWA: mobile ? pwa : null, pendingRoomOpen: null,
     native: mobile ? null : { rooms: { list: async () => saved ? [room] : [] } },
     openStoredRoom: async (r, options) => { restored = [r, options]; }, confirmModal: async () => false,
-    S: {}, LS: {set() {}}, setHomeStatus: (text, opts = {}) => { status = { text, ...opts }; },
+    S: {}, LS: {set() {}}, clearJoinPreview: () => { previewsHidden++; }, setHomeStatus: (text, opts = {}) => { status = { text, ...opts }; },
     parseAddr: text => ({text}), fetch: async () => ({ json: async () => info }), addRecent() {},
     connect: (a, password) => { connection = [a, password]; },
     setTimeout(fn, ms) { timers.set(++next, { fn, ms }); return next; }, clearTimeout(id) { timers.delete(id); },
   });
   vm.runInContext(source.slice(source.indexOf('async function joinByCode('), source.indexOf('// Conexão caiu no PWA:')), context);
-  return { begin: () => context.joinByCode(code, 'original'), status: () => status, restored: () => restored, connection: () => connection, count: () => calls, button, timers, tick() { const [id, t] = timers.entries().next().value; timers.delete(id); t.fn(); return t.ms; } };
+  return { begin: () => context.joinByCode(code, 'original'), status: () => status, restored: () => restored, connection: () => connection, count: () => calls, previewsHidden: () => previewsHidden, button, timers, tick() { const [id, t] = timers.entries().next().value; timers.delete(id); t.fn(); return t.ms; } };
 }
 (async () => {
   const saved = fixture({ saved: true });
@@ -40,7 +40,10 @@ function fixture({ mobile = false, saved = false, opens = false, error = 'notfou
     const attempt = waiting.begin(); await flush();
     assert.match(waiting.status().text, /TEST-1234 está fechada agora/);
     assert.equal(/celular/.test(waiting.status().text), mobile);
+    assert.equal(waiting.previewsHidden(), 1, 'a prévia antiga não contradiz a espera');
+    const status = waiting.status();
     assert.equal(waiting.tick(), 2000); await flush();
+    assert.strictEqual(waiting.status(), status, 'retry não desmonta o botão Cancelar focado');
     assert.equal(waiting.tick(), 4000); await flush();
     waiting.status().actions.find(a => a.label === 'Cancelar').fn();
     await attempt;

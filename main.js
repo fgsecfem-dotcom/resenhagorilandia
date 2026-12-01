@@ -57,7 +57,7 @@ try {
   quitOnClose = prefs.quitOnClose === true; // a preferência antiga era só para quem hospedava
   trayHintShown = prefs.trayHintShown === true;
 } catch {}
-function saveWindowPrefs() { atomic(windowPrefsFile, { quitOnClose, trayHintShown }); }
+function saveWindowPrefs(value = quitOnClose) { atomic(windowPrefsFile, { quitOnClose: value, trayHintShown }); }
 
 const capturePrefsFile = path.join(DATA_DIR, 'capture-preferences.json');
 const captureStateFile = path.join(DATA_DIR, 'capture-state.json');
@@ -443,8 +443,8 @@ ipcMain.handle('rooms:import',(e,codes)=>{
 });
 ipcMain.handle('window:quit-on-close', (e, value) => {
   if (e.sender === win?.webContents && typeof value === 'boolean') {
+    saveWindowPrefs(value);
     quitOnClose = value;
-    saveWindowPrefs();
   }
   return quitOnClose;
 });

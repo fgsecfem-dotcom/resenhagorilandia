@@ -381,10 +381,16 @@ function startPresenceWatch() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - lastPresenceCheck > PRESENCE_TTL) refreshPresenceNow(); });
 }
 // Cartão de quem digitou um código válido: nome, capa e quem está lá, antes de clicar em Entrar.
-let joinPreviewToken = 0;
+let joinPreviewToken = 0, previewDebounce;
+function clearJoinPreview() {
+  joinPreviewToken++;
+  clearTimeout(previewDebounce);
+  const box = $('#join-preview');
+  if (box) { box.hidden = true; box.replaceChildren(); }
+}
 async function refreshJoinPreview() {
   const box = $('#join-preview'), field = $('#join-addr');
-  if (!box || !field || !native?.rooms || !previewVisible() || !validPreviewCode(field.value)) return;
+  if (!box || !field || !native?.rooms || pendingCodeJoin || pendingRoomOpen || !previewVisible() || !validPreviewCode(field.value)) return;
   const code = normCode(field.value), token = ++joinPreviewToken;
   const entry = await inspectRoom(code);
   if (token !== joinPreviewToken || normCode(field.value) !== code || !previewVisible()) return;
@@ -717,12 +723,9 @@ function initHome() {
   // Popover do perfil (quando já existe nome): Esc e clique fora fecham.
   document.addEventListener('keydown', (e) => { const d = $('#home-profile-d'); if (e.key === 'Escape' && d?.open && !d.classList.contains('first-run') && !$('#home').classList.contains('hidden')) { d.open = false; d.querySelector('summary')?.focus(); } });
   document.addEventListener('pointerdown', (e) => { const d = $('#home-profile-d'); if (d?.open && !d.classList.contains('first-run') && !d.contains(e.target)) d.open = false; });
-  let previewDebounce;
   $('#join-addr').addEventListener('input', () => {
     pendingCodeJoin?.();
-    joinPreviewToken++;
-    const box = $('#join-preview'); box.hidden = true; box.replaceChildren();
-    clearTimeout(previewDebounce);
+    clearJoinPreview();
     if (validPreviewCode($('#join-addr').value)) previewDebounce = setTimeout(refreshJoinPreview, 350);
   });
   startPresenceWatch();
@@ -840,18 +843,22 @@ async function joinByCode(codeText, password, { signal, onStatus } = {}) {
   const cancel = () => { controller.abort(); setHomeStatus(''); $('#join-addr')?.focus?.(); };
   const actions = [{ label: 'Cancelar', fn: cancel }];
   const abort = () => { close(); button.disabled = false; };
-  if (manual) pendingCodeJoin = cancel;
+  if (manual) { pendingCodeJoin = cancel; clearJoinPreview(); }
   signal.addEventListener('abort', abort, { once: true });
   button.disabled = true;
   const status = onStatus || (text => setHomeStatus(text, { busy: true, actions }));
   status('Procurando a sala…');
-  let waiting = false, backoff = 2000;
+  let waiting = false, waitingVisible = false, backoff = 2000;
   try {
     while (!signal.aborted) {
       let addr, info;
       try {
         const options = { signal, quick: manual };
-        const update = text => { if (!signal.aborted && (!waiting || text.startsWith('Sala encontrada'))) status(text); };
+        const update = text => {
+          if (signal.aborted || (waiting && !text.startsWith('Sala encontrada'))) return;
+          waitingVisible = false;
+          status(text);
+        };
         if (P) {
           await P.connect(code, update, options);
           const response = await P.http({ path: '/api/info', signal });
@@ -880,7 +887,10 @@ async function joinByCode(codeText, password, { signal, onStatus } = {}) {
         }
         waiting = true;
         const note = P ? ' O celular não pode abrir a sala.' : '';
-        setHomeStatus(`A sala ${code} está fechada agora. Você entra sozinho assim que alguém do grupo abrir.${note}`, { note: true, actions });
+        if (!waitingVisible) {
+          waitingVisible = true;
+          setHomeStatus(`A sala ${code} está fechada agora. Você entra sozinho assim que alguém do grupo abrir.${note}`, { note: true, actions });
+        }
         await waitForRoom(backoff, signal);
         backoff = Math.min(backoff * 2, 20000);
         continue;
