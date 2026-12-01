@@ -84,7 +84,9 @@ def package_windows(src, out, version, *, preview, qa_profile=None, qa_port=None
         print('== Montagem do Setup e ganchos Authenticode configurados', flush=True)
         make_setup(src, tmp / names[0], version, meta, makensis=makensis, signtool=signtool,
                    qa_profile=qa_profile, qa_port=qa_port)
-        with zipfile.ZipFile(tmp / zip_name, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        # O Electron pode chegar com data 01/01/1980 UTC, ainda 1979 no Brasil.
+        with zipfile.ZipFile(tmp / zip_name, 'w', zipfile.ZIP_DEFLATED, compresslevel=6,
+                             strict_timestamps=False) as archive:
             for file in sorted(src.rglob('*')):
                 if file.is_file():
                     archive.write(file, 'Resenha/' + file.relative_to(src).as_posix())
