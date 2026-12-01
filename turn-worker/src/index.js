@@ -1,3 +1,5 @@
+import { ingestUsage, usagePanel } from './usage.js';
+
 // Repasse (TURN) da Cloudflare: credenciais temporárias para quando a ligação direta entre dois PCs não fura o NAT.
 // O app (app/turn.js) pede ao abrir e renova de hora em hora. Sem os segredos, responde lista vazia e o app segue só com STUN.
 export const TURN_TTL = 12 * 60 * 60; // uma call longa não pode perder o repasse no meio
@@ -42,7 +44,10 @@ export async function turnServers(req, env, fetchImpl = fetch) {
 }
 export default {
   async fetch(req, env) {
-    if (new URL(req.url).pathname !== '/turn') return new Response('Resenha turn', { status: 200 });
+    const route = new URL(req.url).pathname;
+    if (route === '/uso') return ingestUsage(req, env).catch(() => new Response(null, { status: 503, headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } }));
+    if (route === '/uso/painel') return usagePanel(req, env);
+    if (route !== '/turn') return new Response('Resenha turn', { status: 200 });
     return turnServers(req, env).catch(() => empty(502));
   },
 };
