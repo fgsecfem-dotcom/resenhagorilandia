@@ -1335,12 +1335,25 @@ function renderHeader() {
 }
 function statusIcons(u) {
   let h = '';
-  if (u.sharing) h += '<span class="live">AO VIVO</span>';
+  if (u.sharing) h += !WEB_VIEWER && u.id !== S.myId
+    ? `<button type="button" class="live" data-live-watch="${esc(u.id)}" aria-label="AO VIVO: assistir à live de ${esc(u.name)}">${icon('play', 12)}<span>AO VIVO</span></button>`
+    : '<span class="live">AO VIVO</span>';
   if (u.id === DJ_ID && S.dj && S.dj.current) h += `<span class="st-note">${icon('music', 14)}</span>`;
   if (u.deafened) h += icon('headphonesOff', 16, 'red');
   else if (u.muted) h += icon('micOff', 16, 'red');
   if (u.id !== S.myId && settings.userMuted[u.name]) h += icon('volume', 16, 'red');
   return h;
+}
+async function watchChannelLive(uid) {
+  const u = S.users.get(uid), channel = u?.voiceChannel;
+  if (!u?.sharing || !channel || uid === S.myId) return;
+  if (!V.joined || V.channel !== channel) await joinVoice(channel);
+  const live = S.users.get(uid);
+  if (!V.joined || V.channel !== channel || live?.voiceChannel !== channel || !live.sharing) return;
+  if (V.watching.get(uid) === live.screenStreamId && V.watching.has(uid)) {
+    V.focus = 'screen:' + uid;
+    renderCall();
+  } else setWatching(uid, true);
 }
 function renderChannels() {
   $('#text-channels').innerHTML = textChannels().map((c) => {
@@ -1450,7 +1463,7 @@ function updateTile(key, u, isScreen) {
       if (v.srcObject !== stream) { v.srcObject = stream; v.play().catch(() => {}); }
     } else {
       if (v) { v.pause(); v.srcObject = null; }
-      body.innerHTML = `<div class="stream-invite">${icon('screen', 28)}<strong>${self ? 'Você está transmitindo' : esc(u.name) + ' está ao vivo'}</strong><span class="muted small">${self ? 'A prévia está pausada. Seus amigos continuam assistindo.' : watching ? 'Conectando à transmissão…' : 'Assista quando quiser.'}</span>${watching ? '' : `<button class="btn primary" data-watch>${self ? 'Mostrar prévia' : 'Assistir'}</button>`}</div>`;
+      body.innerHTML = `<div class="stream-invite">${icon('screen', 28)}<strong>${self ? 'Você está transmitindo' : esc(u.name) + ' está ao vivo'}</strong><span class="muted small">${self ? 'A prévia está pausada. Seus amigos continuam assistindo.' : watching ? 'Conectando à transmissão…' : 'Assista quando quiser.'}</span>${watching ? '' : `<button type="button" class="btn primary" data-watch aria-label="${self ? 'Mostrar prévia' : `Assistir à live de ${esc(u.name)}`}">${self ? 'Mostrar prévia' : WEB_VIEWER ? 'Assistir' : 'Assistir à live'}</button>`}</div>`;
       const watchButton = $('[data-watch]', body);
       if (watchButton) watchButton.onclick = (e) => { e.stopPropagation(); if (self) { V.previewHidden = false; renderCall(); } else setWatching(u.id, !watching); };
     }
@@ -1490,13 +1503,14 @@ function updateTile(key, u, isScreen) {
     t.querySelector('.label').innerHTML = (self && muted ? '<span class="mute-tag">mudo</span>' : u.deafened ? icon('headphonesOff', 14) : u.muted ? icon('micOff', 14) : '') + `<span>${nameHTML(u)}</span>`;
     const watching = self ? !V.previewHidden : V.watching.has(u.id);
     const tools = t.querySelector('.tile-tools');
-    // Quem está ao vivo: "Assistir" (botão) antes de entrar; "Assistindo" (selo, sem ação) depois. Sair é só na barra da live.
+    // O selo não é uma ação; sair continua na barra da live.
     const liveSig = [live, watching, self, u.name].join();
     if (tools.dataset.sig !== liveSig) {
       tools.dataset.sig = liveSig;
       tools.innerHTML = !live ? '' : watching ? `<span class="watch-chip watch-seal">${self ? 'Ao vivo' : 'Assistindo'}</span>`
-        : `<button class="watch-chip" title="${self ? 'Mostrar prévia' : 'Assistir — ' + esc(u.name) + ' ao vivo'}"><span>${self ? 'Mostrar prévia' : 'Assistir'}</span></button>`;
-      $('button.watch-chip', tools)?.addEventListener('click', (e) => { e.stopPropagation(); if (self) { V.previewHidden = !V.previewHidden; V.focus = null; renderCall(); } else setWatching(u.id, !watching); });
+        : self || WEB_VIEWER ? `<button type="button" class="watch-chip" title="${self ? 'Mostrar prévia' : 'Assistir — ' + esc(u.name) + ' ao vivo'}"><span>${self ? 'Mostrar prévia' : 'Assistir'}</span></button>`
+        : `<button type="button" class="live-join" data-watch aria-label="Assistir à live de ${esc(u.name)}">${icon('play', 16)}<span>Assistir à live</span></button>`;
+      $('button:is(.watch-chip,[data-watch])', tools)?.addEventListener('click', (e) => { e.stopPropagation(); if (self) { V.previewHidden = false; V.focus = null; renderCall(); } else setWatching(u.id, true); });
     }
   }
   return t;
@@ -1707,7 +1721,7 @@ const skinActions = {
   joinVoice: (id) => joinVoice(id), leaveVoice: () => leaveVoice(),
   toggleMute: () => setMuted(!(V.muted || V.deafened)), toggleDeafen: () => setDeafened(!V.deafened),
   toggleShare: () => toggleShare(), openDJ: () => openDJPanel(),
-  watch: (uid, on = true) => { setWatching(uid, on); renderAll(); },
+  watch: (uid, on = true) => { if (on && !V.joined && !WEB_VIEWER) return watchChannelLive(uid); setWatching(uid, on); renderAll(); },
   selectText: (id) => selectTextChannel(id),
   send: (text) => { text = String(text || '').trim(); if (!text) return false; input.value = text; sendMessage(); return true; },
   invite: () => openInvite(), roomMenu: (anchor) => roomMenu(anchor) /* botão com data-room-menu */, settings: (tab) => openSettings(tab), profile: () => openSettings('perfil'),
@@ -4238,6 +4252,7 @@ function bind() {
     const ch = e.target.closest('[data-ch]'); if (ch) selectTextChannel(ch.dataset.ch);
   };
   $('#voice-channels').onclick = (e) => {
+    const watch = e.target.closest('[data-live-watch]'); if (watch) return watchChannelLive(watch.dataset.liveWatch);
     const ed = e.target.closest('[data-edit]'); if (ed) { e.stopPropagation(); return channelMenu(e, ed.dataset.edit); }
     const u = e.target.closest('[data-uid]'); if (u) { if (u.dataset.uid === DJ_ID) return openDJPanel(); return userMenu(e, u.dataset.uid); }
     const ch = e.target.closest('[data-vch]'); if (ch) joinVoice(ch.dataset.vch);

@@ -38,6 +38,29 @@ html #call #call-stage .tile.is-voice .label { position: static; max-width: calc
   #call #call-stage .focus-strip > .tile.is-voice { --voice-size: 32px; }
 }
 
+/* A ação acompanha o nome, sem cobrir o círculo nem criar uma moldura para a pessoa. */
+html #call #call-stage .tile.is-voice:has(.live-join) { padding: 4px; }
+html #call #call-stage .grid:has(.live-join) > .tile.is-voice { --voice-size: clamp(24px, var(--cell-h, 112px) - 84px, var(--av, 56px)); }
+html #call #call-stage .grid:has(.live-join) > .tile.is-voice:not(:has(.live-join)) { padding-block: 4px 52px; }
+#call #call-stage .tile.is-voice .tile-tools:has(.live-join) { position: static; justify-content: center; width: 100%; }
+#call #call-stage .tile.is-voice button.live-join {
+  flex: 0 1 156px; width: auto; height: auto; min-height: 44px; padding: 4px 12px; gap: 7px;
+  border: 1px solid var(--link); border-radius: 12px; background: var(--accent); color: var(--on-accent);
+  font-size: 14px; font-weight: 700; line-height: 1.15;
+  transition: scale 120ms var(--ease-out);
+}
+#call #call-stage .tile.is-voice button.live-join .ic { flex: none; fill: currentColor; }
+#call #call-stage .tile.is-voice button.live-join:hover { box-shadow: inset 0 0 0 1px var(--on-accent); }
+#call #call-stage .tile.is-voice button.live-join:active { scale: .97; }
+html.reduce-motion #call #call-stage .tile.is-voice button.live-join { transition: none; scale: none; }
+#call #call-stage .focus-strip > .tile.is-voice:has(.live-join) { flex-basis: 128px; --voice-size: 32px; }
+#call #call-stage .focus-strip .tile.is-voice button.live-join { min-height: 32px; gap: 5px; padding-inline: 7px; font-size: 13px; }
+#call #call-stage .focus-strip .tile.is-voice button.live-join:active { scale: none; }
+#call #call-stage .focus-strip .tile.is-voice button.live-join .ic { width: 13px; height: 13px; }
+@media (height < 720px) {
+  #call #call-stage .focus-strip > .tile.is-voice:has(.live-join) { --voice-size: 24px; gap: 2px; padding-block: 2px; }
+}
+
 /* Nota única e não modal; não participa da altura do palco. */
 #perf-note { position: absolute; z-index: 4; right: 16px; bottom: 16px; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 32px); padding: 4px 4px 4px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-float); color: var(--text); font-size: 12px; }
 #perf-note span { line-height: 1.3; }
@@ -55,6 +78,9 @@ html[data-tk] #main #sidebar #channels { padding-bottom: 16px; mask-image: linea
 html[data-tk] #main #sidebar :is(.channel, .vu, .ou) { gap: 8px; height: 28px; min-height: 28px; padding: 0 8px; margin-bottom: 0; }
 html[data-tk] #main #sidebar .channel > .ic { width: 20px; padding-inline: 2px; box-sizing: border-box; }
 html[data-tk] #main #sidebar .nsb-who { margin: 0 0 4px; padding: 0; border: 0; }
+html[data-tk] #sidebar .vu button[data-live-watch] { --focus: var(--on-accent); display: inline-flex; align-items: center; gap: 4px; border: 0; min-height: 24px; padding-inline: 7px; background: var(--accent); color: var(--on-accent); white-space: nowrap; cursor: pointer; transition: none; }
+html[data-tk] #sidebar .vu button[data-live-watch] .ic { flex: none; fill: currentColor; }
+html[data-tk] #sidebar .vu button[data-live-watch]:hover { text-decoration: underline; text-underline-offset: 2px; }
 #sidebar .ou .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sidebar .ou .st-text { margin-left: auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
 #sidebar .ou .you { color: var(--muted); font-size: 11px; }
@@ -81,8 +107,13 @@ body:not(.web-viewer) #main[data-sidebar-compact=true] #sidebar :is(.nsb-ib, #si
 #chat .dm-contact.unread .dm-preview { color: var(--text-hi); font-weight: 600; }
 
 /* Em janela estreita a conversa não modifica a largura do palco. */
+#main[data-chat-float=true] { --chat-float-w: 320px; --chat-float-gap: 16px; }
+/* A gaveta não pode cobrir convites, mas nunca reduz a tela que já está tocando. */
+#main[data-chat-float=true][data-right-open=true] #call #call-stage :is(.grid, .focus-wrap:not(:has(.focus-main > .is-screen))):has(.live-join),
+#main[data-chat-float=true][data-right-open=true] #call #call-stage .focus-wrap:has(.focus-main > .is-screen) .focus-strip:has(.live-join) { margin-inline-end: calc(var(--chat-float-w) + var(--chat-float-gap)); }
+#main[data-chat-float=true][data-right-open=true] #call #call-stage .focus-wrap:has(.focus-main > .is-screen) .focus-strip:has(.live-join) { max-width: calc(100% - var(--chat-float-w) - var(--chat-float-gap)); }
 #main[data-chat-float=true] > .splitter:is([data-left=chat], [data-right=chat]) { display: none; }
-#main[data-chat-float=true] > #chat { display: flex; position: absolute; z-index: 15; top: 72px; right: 16px; bottom: 92px; width: min(320px, calc(100% - 32px)); min-width: 0; height: auto; margin: 0; background: var(--bg-float); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 12px 32px #0004; transition: transform 250ms var(--ease-out), opacity 250ms var(--ease-out), visibility 250ms; }
+#main[data-chat-float=true] > #chat { display: flex; position: absolute; z-index: 15; top: 72px; right: var(--chat-float-gap); bottom: 92px; width: min(var(--chat-float-w), calc(100% - 32px)); min-width: 0; height: auto; margin: 0; background: var(--bg-float); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 12px 32px #0004; transition: transform 250ms var(--ease-out), opacity 250ms var(--ease-out), visibility 250ms; }
 #main[data-chat-float=true][data-right-open=false] > #chat { display: flex; visibility: hidden; pointer-events: none; opacity: 0; transform: translateX(12px); }
 :is(.os-win32,.os-linux) #main[data-chat-float=true] #chat .right-nav { padding-inline: 12px; }
 :is(.os-win32,.os-linux) #main[data-chat-float=true] #call .pane-header { padding-right: 112px; }

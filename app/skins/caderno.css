@@ -137,7 +137,9 @@
 .cd-picture video { height: auto; object-fit: contain; }
 .cd-await { display: grid; align-content: center; justify-items: center; gap: 0; text-align: center; background: radial-gradient(ellipse,#f5ecd8,#e8d9b8); }
 .cd-await svg.cd-engraving { width: 55%; max-width: 270px; }
-.cd-await .cd-watch { margin-bottom: 6px; }
+.cd .cd-await button.cd-watch { --focus: var(--cd-paper); min-height: 40px; margin-bottom: 6px; padding: 4px 14px; border: 1px solid var(--cd-ink); border-radius: 3px; background: var(--cd-red); color: var(--cd-paper); font-weight: 700; }
+.cd .cd-await button.cd-watch:hover:not(:disabled) { background: var(--cd-blue); }
+.cd .cd-watch:hover:not(:disabled) .cd-hand { translate: none; }
 .cd-tag, .cd button.cd-full { position: absolute; top: 10px; border: 1px solid var(--cd-ink); border-radius: 2px; background: #fbf6ea; }
 .cd-tag { left: 10px; display: inline-flex; align-items: center; padding: 2px 8px 2px 4px; gap: 5px; color: var(--cd-red); font: 700 13px/1 var(--cd-sc); letter-spacing: .04em; pointer-events: none; }
 .cd button.cd-full { right: 10px; display: grid; place-items: center; width: 34px; height: 31px; }

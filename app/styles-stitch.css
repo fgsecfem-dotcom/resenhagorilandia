@@ -55,7 +55,6 @@ button { transition: background-color 140ms var(--ease-out), border-color 140ms 
 .tile .avatar { width: 72px; height: 72px; font-size: 26px; box-shadow: 0 0 0 1px var(--line); }
 .tile .label, html.light .tile .label { background: var(--bg-input); color: var(--text-hi); border: 1px solid var(--line); border-radius: 20px; padding: 5px 9px; font-size: 11px; bottom: 10px; left: 10px; }
 .tile:not(.is-screen) .tile-tools { opacity: 1; top: 10px; right: 8px; }
-.tile .tile-tools .live-join { display: flex; align-items: center; gap: 5px; width: auto; height: auto; min-height: 30px; max-width: 170px; padding: 6px 8px; border-radius: 16px; background: var(--active); color: var(--link); font-size: 11px; }
 .tile.is-screen { background: #000; border-color: var(--line); }
 .tile.is-screen .label, html.light .tile.is-screen .label { background: #12141de8; color: #fff; border-color: #ffffff24; }
 .tile-tools button { border-radius: 10px; }
@@ -64,7 +63,6 @@ button { transition: background-color 140ms var(--ease-out), border-color 140ms 
 .focus-strip .tile { flex: 1; min-width: 0; max-width: 180px; aspect-ratio: auto; }
 .focus-strip .tile .avatar { width: 42px; height: 42px; font-size: 18px; transform: translateY(12px); }
 .focus-strip .tile .label { max-width: calc(100% - 16px); left: 8px; bottom: 7px; font-size: 11px; padding: 4px 6px; }
-.focus-strip .tile .tile-tools .live-join { max-width: 130px; font-size: 11px; padding: 5px 6px; }
 .stream-invite { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 30px 16px; text-align: center; color: var(--text-hi); background: var(--bg-panel); }
 .stream-invite strong { font-size: 16px; font-weight: 600; }
 .stream-invite .muted { font-size: 12px; }
