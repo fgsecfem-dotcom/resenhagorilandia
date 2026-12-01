@@ -15,11 +15,11 @@ tag = "v1"
 new_sqlite_classes = ["Hub"]
 
 # Desempenho anônimo (rota /perf). O banco antigo era de outra conta e NÃO existe na conta do Felipe.
-# Antes do primeiro deploy: `sh tools/wrangler.sh d1 create resenha-perf`, troque o database_id abaixo pelo que ele
+# Banco criado e migrado na conta do Felipe em 01/12 (id abaixo).
 # imprimir e rode `sh tools/wrangler.sh d1 migrations apply resenha-perf --remote`.
 # Com o id de exemplo, `wrangler dev` (banco local) funciona, mas `deploy` falha de propósito.
 [[d1_databases]]
 binding = "PERF"
 database_name = "resenha-perf"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "861d896a-ff22-4671-a9bc-5fac1c15ce55"
 migrations_dir = "migrations"
