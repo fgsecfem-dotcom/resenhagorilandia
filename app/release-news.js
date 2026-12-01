@@ -23,7 +23,7 @@ export function releaseNews(platform) {
       text: (web ? 'Teste o microfone antes da primeira call.' : 'Teste o microfone antes da primeira call ou em Configurações › Voz.') + ' Na call, use “Não estão me ouvindo?” se precisar de ajuda.', ...(!web && { tab: 'voz', action: 'Experimentar em Voz' }) },
     { id: 'conexao', title: 'O que está rolando com a conexão', image: 'skins/news-conexao.webp',
       text: 'Na call, veja ao lado de cada pessoa se a conexão é direta, passa pelo repasse ou está ruim.' },
-    ...(windows ? [{ id: 'jogo', title: 'Modo jogo no Windows', image: 'skins/news-jogo.webp',
-      text: 'Ao focar um jogo, o Resenha pausa os efeitos visuais para ficar mais leve. Voz, live e DJ continuam.' }] : []),
+    ...(windows ? [{ id: 'jogo', title: 'Modo jogo, se você quiser', image: 'skins/news-jogo.webp',
+      text: 'Vem desligado. Para jogar com o Resenha mais leve, ative em Configurações › Desempenho: ao focar um jogo, os efeitos visuais pausam. Voz, live e DJ continuam.'}] : []),
   ];
 }
