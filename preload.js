@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('resenhaNative', {
   notify: (n) => ipcRenderer.invoke('notify', n),
   download: (url) => ipcRenderer.invoke('download', url),
   voiceState: (st) => ipcRenderer.send('voice-state', st),
+  chatBadge: (count) => ipcRenderer.send('chat:badge', count),
   updateStatus:()=>ipcRenderer.invoke('update:status'),
   updateChannel:channel=>ipcRenderer.invoke('update:channel',channel),
   updateReady:()=>ipcRenderer.invoke('update:ready'),

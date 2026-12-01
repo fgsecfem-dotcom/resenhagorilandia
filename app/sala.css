@@ -89,7 +89,7 @@ body:not(.web-viewer) #main[data-sidebar-compact=true] #sidebar .nsb-sec { font-
 body:not(.web-viewer) #main[data-sidebar-compact=true] #sidebar .nsb-sec.hidden { display: none; }
 body:not(.web-viewer) #main[data-sidebar-compact=true] #sidebar .nsb-sec::before { content: ''; width: 20px; height: 1px; background: var(--line); }
 body:not(.web-viewer) #main[data-sidebar-compact=true] #sidebar :is(.channel, .ou, .vu) { justify-content: center; margin-inline: auto; padding: 0; width: var(--rail-item); height: var(--rail-item); min-height: var(--rail-item); }
-body:not(.web-viewer) #main[data-sidebar-compact=true] #sidebar :is(.cat-add, .vu .st, .channel .ch-edit, .channel .n-dot) { display: none; }
+body:not(.web-viewer) #main[data-sidebar-compact=true] #sidebar :is(.cat-add, .vu .st, .channel .ch-edit) { display: none; }
 body:not(.web-viewer) #main[data-sidebar-compact=true] #sidebar :is(.nsb-ib, #sidebar-toggle, #btn-invite, #up-user, #btn-settings) { width: var(--rail-item); min-width: var(--rail-item); height: var(--rail-item); min-height: var(--rail-item); padding: 0; justify-content: center; box-sizing: border-box; }
 
 /* Contatos e histórico privado só na aba DMs. */
@@ -151,3 +151,5 @@ html #call #call-stage .tile.is-voice .label { background: transparent !importan
 html #call #call-stage .tile.is-voice .label .ic { color: var(--muted); }
 html #call #call-stage .tile.is-voice .mute-tag { color: #b91c1c; }
 html:not(.light) #call #call-stage .tile.is-voice .mute-tag { color: #fca5a5; }
+
+body:not(.web-viewer) #main[data-sidebar-compact=true] #sidebar .channel-badge { position: absolute; inset: 0 0 auto auto; padding: 1px 3px; }

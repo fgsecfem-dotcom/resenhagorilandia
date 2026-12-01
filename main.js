@@ -105,7 +105,7 @@ const APP_ID = app.isPackaged ? 'com.lucas.resenha' : 'com.lucas.resenha.dev';
 app.setAppUserModelId(APP_ID);
 
 let win = null;
-let tray = null;
+let tray = null, unreadTotal = 0;
 let startupLauncher = null, startupOpenedCurrent = false, launchIntent = null;
 // O Hub do launcher guarda o que a pessoa escolheu; o app pega uma vez ao iniciar.
 ipcMain.handle('launch:intent', () => { const intent = launchIntent; launchIntent = null; return intent; });
@@ -201,8 +201,8 @@ function createWindow() {
 }
 
 function createTray() {
-  if (TEST_MODE) return;
-  tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: IS_MAC ? 18 : 16, height: IS_MAC ? 18 : 16 }));
+  if (TEST_MODE && !process.env.RESENHA_TEST_CHAT_TRAY) return;
+  tray = new Tray(trayImage());
   tray.setToolTip('Resenha');
   tray.on('click', showWindow);
   updateTrayMenu({});
@@ -219,7 +219,31 @@ function updateTrayMenu(st) {
     { label: 'Sair do Resenha', click: () => { quitting = true; app.quit(); } },
   ]);
   tray.setContextMenu(menu);
-  tray.setToolTip(st.inVoice ? `Resenha: na call${st.muted ? ' (mutado)' : ''}` : 'Resenha');
+  updateTrayTooltip(st);
+}
+function updateTrayTooltip(st) {
+  const status = st.inVoice ? `Resenha: na call${st.muted ? ' (mutado)' : ''}` : 'Resenha';
+  tray?.setToolTip(unreadTotal ? `${status} · ${unreadLabel()}` : status);
+}
+const unreadLabel = () => `${unreadTotal} ${unreadTotal === 1 ? 'mensagem não lida' : 'mensagens não lidas'}`;
+const trayImage = () => nativeImage.createFromPath(ICON).resize({ width: IS_MAC ? 18 : 16, height: IS_MAC ? 18 : 16 });
+// 3×5: legível no overlay de 16 px e sem fonte/dependência no processo principal.
+const badgeGlyphs = ['75557', '26227', '71747', '71717', '55711', '74717', '74757', '71111', '75757', '75717'];
+function unreadImage(base) {
+  const width = base?.getSize().width || 16;
+  const bitmap = base?.toBitmap() || Buffer.alloc(width * width * 4);
+  const text = unreadTotal > 99 ? '99+' : String(unreadTotal);
+  const top = base ? width - 9 : 4;
+  const left = Math.floor((width - text.length * 4 - 2) / 2);
+  const put = (x, y, color) => bitmap.writeUInt32LE(color, (y * width + x) * 4);
+  for (let y = 0; y < 9; y++) for (let x = 0; x < text.length * 4 + 2; x++) {
+    if ((y === 0 || y === 8) && (x === 0 || x === text.length * 4 + 1)) continue;
+    put(left + x, top + y, 0xffa52d19);
+  }
+  [...text].forEach((digit, i) => [...(digit === '+' ? '02720' : badgeGlyphs[digit])].forEach((row, y) => {
+    for (let x = 0; x < 3; x++) if (row & (4 >> x)) put(left + 2 + i * 4 + x, top + 2 + y, 0xffffffff);
+  }));
+  return nativeImage.createFromBitmap(bitmap, { width, height: width });
 }
 
 app.on('second-instance', showWindow);
@@ -540,6 +564,14 @@ ipcMain.handle('shortcuts:set', (e, map) => {
 });
 
 ipcMain.on('voice-state', (e, st) => { if (e.sender !== win?.webContents) return; updateVoice = st || {}; if (!updateVoice.inVoice) talkKey.cancel(); updateTrayMenu(updateVoice); });
+
+ipcMain.on('chat:badge', (e, count) => {
+  if (!win || e.sender !== win.webContents || !Number.isSafeInteger(count) || count < 0 || count === unreadTotal) return;
+  unreadTotal = count;
+  if (process.platform === 'win32') win.setOverlayIcon(count ? unreadImage() : null, count ? unreadLabel() : '');
+  else app.setBadgeCount(count);
+  if (tray) { const base = trayImage(); tray.setImage(count ? unreadImage(base) : base); updateTrayTooltip(updateVoice); }
+});
 
 ipcMain.handle('notify', (e, { title, body }) => {
   if (!win || (win.isFocused() && win.isVisible())) return;
