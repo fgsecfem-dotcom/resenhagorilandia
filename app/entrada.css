@@ -37,7 +37,7 @@
 }
 
 /* ---- Linha de status: altura reservada, spinner de 14 px, vermelho só em falha confirmada ---- */
-#home #home-error { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 28px; margin: -6px 4px 0; font-size: 14px; line-height: 24px; white-space: pre-line; }
+#home #home-error { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 28px; margin: 4px 4px 0; font-size: 14px; line-height: 24px; white-space: pre-line; }
 #home #home-error:empty { display: flex; }
 html.reduce-motion #home #home-error.busy::before { animation: none; }
 @media (prefers-reduced-motion: reduce) { #home #home-error.busy::before { animation: none; } }
