@@ -38,6 +38,7 @@ app.whenReady().then(async () => {
     '<link rel="icon" type="image/png" href="icon.png">\n<link rel="manifest" href="manifest.webmanifest">\n<meta name="theme-color" content="#0e0f13">\n<meta name="mobile-web-app-capable" content="yes">\n<meta name="apple-mobile-web-app-capable" content="yes">\n<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">\n<meta name="apple-mobile-web-app-title" content="Resenha">\n<link rel="apple-touch-icon" href="pwa-icon-180.png">');
   html = html.replace('<script src="tunnel.js"></script>', '<script src="tunnel.js"></script>\n<script src="mqtt.min.js"></script>\n<script src="pwa.js"></script>\n<script src="pwa-boot.js"></script>');
   if (!html.includes('pwa.js')) throw new Error('não achei onde pôr os scripts do PWA no index.html');
+  html = html.replace('</head>', `<meta name="resenha-version" content=${JSON.stringify(version)}>\n</head>`);
   html = html.replace('</head>', splash.map(({w,h,dpr,orientation,file}) =>
     `<link rel="apple-touch-startup-image" href="${file}" media="(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${dpr}) and (orientation: ${orientation})">`).join('\n') + '\n</head>');
   fs.writeFileSync(path.join(out, 'index.html'), html);
