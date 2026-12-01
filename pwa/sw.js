@@ -7,8 +7,8 @@ const FILES = __FILES__;
 const BASE = new URL('./', self.location).pathname;
 
 self.addEventListener('install', (e) => {
-  // Guardar para abrir offline é "melhor esforço": se falhar, a ponte com o túnel continua funcionando.
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => BASE + f))).catch((err) => console.warn('[sw] cache', err)));
+  // Uma versão só fica disponível se a interface inteira puder abrir offline.
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => BASE + f))));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
@@ -56,11 +56,19 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith(BASE + 'tun/')) return event.respondWith(viaTunnel(event));
-  // App: primeiro o que está guardado; páginas caem no index.html.
+  if (event.request.method !== 'GET' || !url.pathname.startsWith(BASE)) return;
+  // Só os arquivos desta versão, nunca uma versão que ainda está esperando.
   event.respondWith((async () => {
-    const hit = await caches.match(event.request, { ignoreSearch: event.request.mode === 'navigate' }).catch(() => null);
+    const options = { cacheName: CACHE, ignoreSearch: event.request.mode === 'navigate' };
+    const hit = await caches.match(event.request, options).catch(() => null);
     if (hit) return hit;
     try { return await fetch(event.request); }
-    catch { if (event.request.mode === 'navigate') return caches.match(BASE + 'index.html'); throw new Error('offline'); }
+    catch {
+      if (event.request.mode !== 'navigate') return Response.error();
+      const app = await caches.match(BASE + 'index.html', options).catch(() => null);
+      if (app) return app;
+      // O sistema pode liberar o cache quando o armazenamento estiver cheio.
+      return new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Resenha · Sem internet</title><style>body{background:#0e0f13;color:#f5f4f2;font:16px system-ui;margin:3rem max(1.25rem,env(safe-area-inset-left))}a{color:#ffb36b;display:inline-grid;align-items:center;min-height:44px}</style><main><h1>Sem internet</h1><p>Conecte-se à rede para voltar à sala.</p><a href="./">Tentar novamente</a></main></html>`, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    }
   })());
 });

@@ -135,7 +135,7 @@
     const rootEl = document.getElementById('modal-root'); if (!rootEl) return;
     new MutationObserver((list) => {
       for (const m of list) for (const ov of m.addedNodes) {
-        if (!ov.classList?.contains('overlay')) continue;
+        if (document.body.classList.contains('web-viewer') || !ov.classList?.contains('overlay')) continue;
         const modal = ov.querySelector(':scope > .modal'); if (!modal) continue;
         if (!calm()) ov.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DUR.modal, easing: EASE });
         popEnter(modal, DUR.modal);
