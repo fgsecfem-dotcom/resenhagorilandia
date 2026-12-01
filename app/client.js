@@ -3125,8 +3125,8 @@ document.addEventListener('visibilitychange', markVisibleChatRead);
 
 let sentUnreadTotal = 0;
 function updateChatBadge() {
-  if (sentUnreadTotal !== S.unread.total) { sentUnreadTotal = S.unread.total; native?.chatBadge?.(sentUnreadTotal); }
-  const n = S.unread.total + dmUnread.size;
+  const n = S.unread.total + dmUnread.size; // salas + conversas privadas, igual na bandeja e na barra de tarefas
+  if (sentUnreadTotal !== n) { sentUnreadTotal = n; native?.chatBadge?.(n); }
   for (const [b, label] of [[$('#btn-chat-toggle'), 'Mostrar ou esconder a conversa'], [$('#web-nav [data-mobile-pane=chat]'), 'Chat']]) {
     if (!b) continue;
     let el = $('.chat-badge', b);
@@ -3324,7 +3324,7 @@ function openChatSearch() {
   const modal = chatSearchModal = openModal(`<header><h2 id="chat-search-title">Buscar na sala</h2><button type="button" class="icon-btn" data-close aria-label="Fechar busca">${icon('x', 18)}</button></header>
     <div class="body chat-search-body"><div class="field"><label for="chat-search-input">Palavra ou trecho da mensagem</label>
     <input type="search" id="chat-search-input" maxlength="120" autocomplete="off" placeholder="Ex.: café com pão"></div>
-    <p class="muted small chat-search-status" role="status">A busca usa as mensagens disponíveis neste aparelho.</p>
+    <p class="muted small chat-search-hint">Buscar nesta sala · conversas privadas não entram</p><p class="muted small chat-search-status" role="status">Só mensagens desta sala que estão neste aparelho.</p>
     <ul class="chat-search-results" aria-label="Resultados da busca"></ul></div>`,
     { cls: 'chat-search-dialog', label: 'chat-search-title', onClose: () => { clearTimeout(timer); chatSearchModal = null; } });
   const field = $('#chat-search-input', modal.el), resultsEl = $('.chat-search-results', modal.el), status = $('.chat-search-status', modal.el);
@@ -3334,7 +3334,7 @@ function openChatSearch() {
     const query = field.value.trim();
     const found = searchChat(S.history, query);
     results = found.results;
-    status.textContent = !query ? 'A busca usa as mensagens disponíveis neste aparelho.' : !found.total ? 'Nenhuma mensagem encontrada.' :
+    status.textContent = !query ? 'Só mensagens desta sala que estão neste aparelho.' : !found.total ? 'Nenhuma mensagem encontrada.' :
       found.total > results.length ? `Mostrando ${results.length} de ${found.total} resultados. Refine a busca para ver outros.` :
       found.total === 1 ? '1 mensagem encontrada' : `${found.total} mensagens encontradas`;
     resultsEl.innerHTML = results.map(({ msg, channelId, excerpt }, i) => `<li><button type="button" data-result="${i}">
