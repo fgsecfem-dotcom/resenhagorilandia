@@ -68,50 +68,105 @@
   });
 
   // ---------- Túnel até o anfitrião ----------
-  let tunnel = null; // { pc, ctl, seq, code }
-  async function connectTunnel(code, onStatus = () => {}, { attempts = 3, timeoutMs = 20000 } = {}) {
+  let tunnel = null, connecting = null;
+  async function connectTunnel(code, onStatus = () => {}, { attempts = 3, timeoutMs = 20000, signal: external, quick = false } = {}) {
+    external?.throwIfAborted();
     closeTunnel();
-    const peerId = rnd(6); let pending = null;
-    const signal = await makeSignal(code, (m) => { if (m.t === 'answer' && m.to === peerId && pending && m.nonce === pending.nonce) { const p = pending; pending = null; p.resolve(m.sdp); } });
+    const controller = new AbortController(), cancellation = controller.signal;
+    connecting = controller;
+    const abort = () => controller.abort();
+    external?.addEventListener('abort', abort, { once: true });
+    const peerId = rnd(6); let pending, signal, pc;
     try {
+      signal = await makeSignal(code, (m) => {
+        if (!pending) return;
+        if (m.t === 'host' && m.hostId) pending.heardHost = true;
+        if (m.t === 'answer' && m.to === peerId && m.nonce === pending.nonce) pending.finish({ sdp: m.sdp });
+      });
       for (let attempt = 1; attempt <= attempts; attempt++) {
+        cancellation.throwIfAborted();
         onStatus(attempt === 1 ? 'Procurando a sala...' : `Tentando de novo (${attempt}/${attempts})...`);
-        // repasse da Cloudflare (app/turn.js) junto com o STUN: no 4G a ligação direta costuma falhar e o repasse segura sem nova tentativa
         const turn = (await window.ResenhaTurn?.load(1500)) || [];
-        const pc = new RTCPeerConnection({ iceServers: [...ICE, ...turn] });
+        cancellation.throwIfAborted();
+        pc = new RTCPeerConnection({ iceServers: [...ICE, ...turn] });
         const ctl = pc.createDataChannel('ctl');
         await pc.setLocalDescription(await pc.createOffer());
-        await gatherDone(pc, turn.length ? 2500 : 4000);
-        const nonce = rnd(6), t0 = Date.now();
-        while (!signal.connected() && Date.now() - t0 < timeoutMs) await sleep(200);
-        if (!signal.connected()) { pc.close(); throw new Error('nobroker'); }
+        await abortable(cancellation, gatherDone(pc, turn.length ? 2500 : 4000));
+        const nonce = rnd(6), t0 = Date.now(), fast = quick && attempt === 1;
         const answer = await new Promise((resolve) => {
-          pending = { nonce, resolve };
+          let timer, quietSince = null;
+          const offer = { nonce, heardHost: false, finish(result) {
+            clearTimeout(timer); cancellation.removeEventListener('abort', cancelled);
+            if (pending === offer) pending = null;
+            resolve(result);
+          } };
+          function cancelled() { offer.finish({ error: 'cancelado' }); }
+          pending = offer;
+          cancellation.addEventListener('abort', cancelled, { once: true });
           const tick = () => {
-            if (!pending || pending.nonce !== nonce) return;
-            if (Date.now() - t0 > timeoutMs) { pending = null; return resolve(null); }
-            signal.send({ t: 'join', from: peerId, nonce, sdp: { type: 'offer', sdp: pc.localDescription.sdp } });
-            setTimeout(tick, 1200);
+            if (cancellation.aborted) return cancelled();
+            const now = Date.now(), connected = signal.connected();
+            if (now - t0 >= timeoutMs) return offer.finish({ error: !connected ? 'nobroker' : offer.heardHost ? 'p2p' : 'notfound' });
+            if (connected) {
+              quietSince ??= now;
+              if (fast && !offer.heardHost && now - quietSince >= 3000) return offer.finish({ error: 'notfound' });
+              if (fast && !offer.heardHost) void signal.send({ t: 'probe' }).catch(() => {});
+              void signal.send({ t: 'join', from: peerId, nonce, sdp: { type: 'offer', sdp: pc.localDescription.sdp } }).catch(() => {});
+            } else quietSince = null;
+            timer = setTimeout(tick, connected ? (fast ? 500 : 1200) : 200);
           };
           tick();
         });
-        if (!answer) { pc.close(); if (attempt === attempts) throw new Error('notfound'); continue; }
+        cancellation.throwIfAborted();
+        if (!answer.sdp) {
+          pc.close(); pc = null;
+          if (answer.error === 'nobroker' || (fast && answer.error === 'notfound') || attempt === attempts) throw new Error(answer.error);
+          continue;
+        }
         onStatus('Sala encontrada, conectando...');
-        await pc.setRemoteDescription(answer);
-        const ok = await new Promise((res) => {
-          const t = setTimeout(() => res(false), 15000);
-          const chk = () => { if (ctl.readyState === 'open') { clearTimeout(t); res(true); } else if (pc.connectionState === 'failed') { clearTimeout(t); res(false); } };
-          ctl.onopen = chk; pc.onconnectionstatechange = chk; chk();
+        await pc.setRemoteDescription(answer.sdp);
+        const ok = await new Promise(resolve => {
+          const t = setTimeout(() => finish(false), 15000);
+          const stop = () => finish(false);
+          const chk = () => {
+            if (ctl.readyState === 'open') finish(true);
+            else if (pc.connectionState === 'failed') finish(false);
+          };
+          function finish(value) {
+            clearTimeout(t); cancellation.removeEventListener('abort', stop);
+            ctl.onopen = null; pc.onconnectionstatechange = null; resolve(value);
+          }
+          cancellation.addEventListener('abort', stop, { once: true });
+          ctl.onopen = chk; pc.onconnectionstatechange = chk;
+          if (cancellation.aborted) stop(); else chk();
         });
-        if (!ok) { pc.close(); if (attempt === attempts) throw new Error('p2p'); continue; }
-        tunnel = { pc, ctl, seq: 0, code: norm(code) };
-        pc.onconnectionstatechange = () => log('túnel', pc.connectionState);
+        cancellation.throwIfAborted();
+        if (!ok) { pc.close(); pc = null; if (attempt === attempts) throw new Error('p2p'); continue; }
+        const connectedPC = pc;
+        tunnel = { pc: connectedPC, ctl, seq: 0, code: norm(code) };
+        pc = null;
+        connectedPC.onconnectionstatechange = () => log('túnel', connectedPC.connectionState);
         log('túnel pronto');
         return tunnel;
       }
-    } finally { signal.close(); }
+    } finally {
+      external?.removeEventListener('abort', abort);
+      pc?.close(); signal?.close();
+      if (connecting === controller) connecting = null;
+    }
   }
-  function closeTunnel() { if (tunnel) { try { tunnel.pc.close(); } catch {} tunnel = null; } }
+  function abortable(signal, operation) {
+    return new Promise((resolve, reject) => {
+      const abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+      operation.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+      if (signal.aborted) abort();
+    });
+  }
+  function closeTunnel() {
+    connecting?.abort();
+    if (tunnel) { try { tunnel.pc.close(); } catch {} tunnel = null; }
+  }
   const alive = () => !!tunnel && tunnel.ctl.readyState === 'open' && tunnel.pc.connectionState !== 'failed';
 
   // Um canal = uma conexão TCP com o servidor da sala, no PC do anfitrião.
@@ -146,12 +201,18 @@
     }
     return concat(out);
   }
-  function http({ method = 'GET', path = '/', headers = [], body = null }) {
+  function http({ method = 'GET', path = '/', headers = [], body = null, signal }) {
     return new Promise((resolve, reject) => {
+      signal?.throwIfAborted();
       let s; try { s = openStream('h'); } catch (e) { return reject(e); }
       const parts = []; let got = 0, head = null, done = false;
+      const abort = () => fail(signal.reason);
+      const timer = setTimeout(() => fail(new Error('tempo esgotado')), signal ? 7000 : 120000);
+      signal?.addEventListener('abort', abort, { once: true });
+      const cleanup = () => { done = true; clearTimeout(timer); signal?.removeEventListener('abort', abort); s.close(); };
+      function fail(err) { if (!done) { cleanup(); reject(err); } }
       const finish = () => {
-        if (done) return; done = true; s.close();
+        if (done) return; cleanup();
         const all = concat(parts); head = head || parseHead(all);
         if (!head) return reject(new Error('resposta inválida'));
         let b = all.subarray(head.bodyStart);
@@ -167,8 +228,8 @@
       s.onClose = finish;
       const lines = [`${method} ${path} HTTP/1.1`, 'Host: resenha', 'Connection: close', ...headers.filter(([k]) => !/^(host|connection|content-length)$/i.test(k)).map(([k, v]) => `${k}: ${v}`)];
       if (body) lines.push('Content-Length: ' + body.byteLength);
-      s.write(concat([enc.encode(lines.join('\r\n') + '\r\n\r\n'), ...(body ? [new Uint8Array(body)] : [])])).catch(reject);
-      setTimeout(() => { if (!done) { done = true; s.close(); reject(new Error('tempo esgotado')); } }, 120000);
+      const crlf = String.fromCharCode(13, 10);
+      s.write(concat([enc.encode(lines.join(crlf) + crlf + crlf), ...(body ? [new Uint8Array(body)] : [])])).catch(fail);
     });
   }
 

@@ -27,7 +27,7 @@ const part=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
   const src = require('node:fs').readFileSync(require.resolve('../app/client.js'), 'utf8');
   const active = new Map(); let next = 0;
   const V = { joined: false, testing: false };
-  const ctx = vm.createContext({ V, window: {}, MIC_TICK: 40, SPEAK_TICK: 120, tickMic() {}, tickSpeaking() {}, checkStuckPeers() {}, checkRelayQuality() {},
+  const ctx = vm.createContext({ V, window: {}, syncVoiceQuality() {}, MIC_TICK: 40, SPEAK_TICK: 120, tickMic() {}, tickSpeaking() {}, checkStuckPeers() {}, checkRelayQuality() {},
     setInterval(fn, ms) { active.set(++next, ms); return next; }, clearInterval(id) { active.delete(id); } });
   vm.runInContext(declaration(src, 'syncVoiceTimers'), ctx);
   const sync = () => ctx.syncVoiceTimers();

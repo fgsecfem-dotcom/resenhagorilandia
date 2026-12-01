@@ -31,6 +31,7 @@ let tunnel = null;
 const profileArg = process.argv.find((a) => a.startsWith('--profile='));
 if (profileArg) app.setPath('userData', path.join(app.getPath('appData'), 'Resenha-' + profileArg.split('=')[1]));
 const TEST_MODE = !!profileArg;
+const ENABLE_TEST_TRAY = TEST_MODE && process.env.RESENHA_TEST_TRAY === '1';
 let overlay = null;
 // Pasta de dados do Resenha (salas, configurações, logs): continua no AppData de sempre.
 const DATA_DIR = app.getPath('userData');
@@ -49,8 +50,14 @@ if (process.platform === 'win32') {
 const roomStore=new RoomStore(DATA_DIR);
 const roomFoldersFile=path.join(DATA_DIR,'room-folders.json');
 let roomFolders={};try{roomFolders=JSON.parse(fs.readFileSync(roomFoldersFile,'utf8'))}catch{}
-const windowPrefsFile=path.join(DATA_DIR,'window-preferences.json');
-let keepHostOnline=false;try{keepHostOnline=!!JSON.parse(fs.readFileSync(windowPrefsFile,'utf8')).keepHostOnline}catch{}
+const windowPrefsFile = path.join(DATA_DIR, 'window-preferences.json');
+let quitOnClose = false, trayHintShown = false;
+try {
+  const prefs = JSON.parse(fs.readFileSync(windowPrefsFile, 'utf8'));
+  quitOnClose = prefs.quitOnClose === true; // a preferência antiga era só para quem hospedava
+  trayHintShown = prefs.trayHintShown === true;
+} catch {}
+function saveWindowPrefs(value = quitOnClose) { atomic(windowPrefsFile, { quitOnClose: value, trayHintShown }); }
 
 const capturePrefsFile = path.join(DATA_DIR, 'capture-preferences.json');
 const captureStateFile = path.join(DATA_DIR, 'capture-state.json');
@@ -185,15 +192,17 @@ function createWindow() {
     if (captureActive) { captureFailed = true; setCaptureState(true, { interrupted: true }); }
     // Do not automatically restart a capture that may be crashing a driver.
   });
-  // X = vai pra bandeja (segundo plano). Sair de verdade: menu da bandeja.
+  // O X mantém uma sala em uso. A opção explícita e o menu da bandeja encerram de verdade.
   win.on('close', (e) => {
-    if (quitting || TEST_MODE) return;
-    if(host && !keepHostOnline){quitting=true;app.quit();return;}
+    if (quitting || (TEST_MODE && !ENABLE_TEST_TRAY)) return;
     e.preventDefault();
+    const roomInUse = host ? host.server.clientCount() > 0 : updateVoice.roomWithPeople === true;
+    if (quitOnClose || !roomInUse) { quitting = true; app.quit(); return; }
     win.hide();
-    if (!app._trayHintShown && Notification.isSupported()) {
-      app._trayHintShown = true;
+    if (!trayHintShown && Notification.isSupported()) {
+      trayHintShown = true;
       new Notification({ title: 'Resenha continua aberto', body: IS_MAC ? 'Ele está no ícone da barra de menus, lá em cima. Pra sair: Cmd+Q ou clique no ícone.' : 'Ele está na bandeja, perto do relógio. Clique direito no ícone pra sair.', silent: true, icon: ICON }).show();
+      try { saveWindowPrefs(); } catch (e) { console.warn('[janela]', e.message); }
     }
   });
   tunnel = new Tunnel(win);
@@ -201,7 +210,7 @@ function createWindow() {
 }
 
 function createTray() {
-  if (TEST_MODE) return;
+  if (TEST_MODE && !ENABLE_TEST_TRAY) return;
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: IS_MAC ? 18 : 16, height: IS_MAC ? 18 : 16 }));
   tray.setToolTip('Resenha');
   tray.on('click', showWindow);
@@ -432,11 +441,17 @@ ipcMain.handle('rooms:import',(e,codes)=>{
  }
  return imported;
 });
-ipcMain.handle('window:host-background',(e,value)=>{if(typeof value==='boolean'){keepHostOnline=value;atomic(windowPrefsFile,{keepHostOnline});}return {keepHostOnline};});
+ipcMain.handle('window:quit-on-close', (e, value) => {
+  if (e.sender === win?.webContents && typeof value === 'boolean') {
+    saveWindowPrefs(value);
+    quitOnClose = value;
+  }
+  return quitOnClose;
+});
 
 // ---------- Túnel (código da sala) ----------
 ipcMain.handle('tun:guest-start', (e, code) => tunnel.guestStart(code));
-ipcMain.handle('tun:guest-offer', (e, sdp, ms) => tunnel.guestOffer(sdp, Math.max(3000, Math.min(60000, Number(ms) || 20000))));
+ipcMain.handle('tun:guest-offer', (e, sdp, ms, quick) => tunnel.guestOffer(sdp, Math.max(3000, Math.min(60000, Number(ms) || 20000)), quick === true));
 ipcMain.handle('tun:host-answer', (e, a) => tunnel.hostAnswer(a.peerId, a.nonce, a.sdp));
 ipcMain.handle('tun:stop', () => { if (tunnel.role === 'guest') tunnel.stop(); });
 ipcMain.on('tun:ready', (e, v) => tunnel.setReady(!!v));
