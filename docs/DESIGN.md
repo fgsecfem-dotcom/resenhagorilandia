@@ -49,4 +49,6 @@ Leia antes de mexer em qualquer coisa visual (label `visual`, CSS, temas, anima�
   - Antes de entregar, compare o print com o que foi pedido. "Ficou só cor" já foi motivo de retrabalho.
 - **Ofereça de 2 a 3 opções** quando a direção estiver em aberto e deixe o Felipe escolher. Depois de aprovada, mantenha a opção como está e mude só o que ele pedir.
 - **Trabalhe em lotes pequenos, uma tela por vez,** com aprovação antes do próximo.
+- **Primeira abertura:** o visual é opcional e fica no mesmo passo de nome e cor, com recortes reais. No celular, a escolha inicial é só Resenha ou Vidro; as salas inteiras não aparecem como prévia de celular.
+- **Novidades da versão:** para quem atualiza, use um cartão na home, depois da entrada e das salas favoritas. Um clique fecha, sem modal nem mudança de foco ao aparecer. O aviso de update pode mostrar as mesmas notas quando aberto pela pessoa.
 - **Ícones:** use os do `app/icons.js` (estilo Lucide). Ícones de marca (Spotify etc.) seguem a referência oficial, sem adaptar.

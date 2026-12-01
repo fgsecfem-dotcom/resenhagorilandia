@@ -9,6 +9,7 @@ import { badgeText, createUnread } from './chat-state.js';
 import { mentionMatches, mentionContext, mentionSuggestions } from './chat-mentions.js';
 import { createChatSearch } from './chat-search.js';
 import { clientIdentitySecret } from './client-identity.js';
+import { consumeReleaseNews, isRelease30, releaseNews } from './release-news.js';
 import { readVoiceStats, classifyVoice, patchVoiceQuality, micCaptureIssue, micTrackIssue, micLevelIssue, micHint, diagnoseVoice } from './voice-check.js';
 // Resenha: cliente (UI + voz WebRTC + chat + DJ). Módulo ES.
 let RnnoiseWorkletNode;
@@ -685,18 +686,34 @@ const looksLikeAddr = (s) => /[.:[]/.test(String(s || '').trim());
 // Home: "Criar sala" abre o bloco de criar (fechado por padrão, como no Hub); a senha de entrada só aparece se a sala pedir.
 function showCreate(open) { const box = $('#home-create'); if (!box) return; box.hidden = !open; $('#btn-create-toggle')?.setAttribute('aria-expanded', String(open)); if (open) $('#host-name')?.focus(); }
 function showJoinPass() { const d = $('#join-more'); if (d) d.open = true; $('#join-pass').focus(); }
+// A escolha usa os mesmos botões da Aparência, sem prévia por hover nem toast durante a primeira abertura.
+function prepareWelcomeVisual(el) {
+  const grid = $('.welcome-theme-grid', el);
+  if (grid.childElementCount) return;
+  const themes = WEB_VIEWER ? ['resenha', 'vidro'] : ['resenha', 'vidro', 'ape'];
+  grid.innerHTML = themes.map((key) => themeCardHTML(key)).join('');
+  bindAppearance(el, 'data-theme', { animate: false });
+  $('#welcome-more', el).onclick = () => openSettings('aparencia');
+  el.addEventListener('focusin', () => {
+    for (const card of $$('[data-theme]', grid)) {
+      const selected = card.dataset.theme === settings.theme;
+      card.classList.toggle('sel', selected);
+      card.setAttribute('aria-pressed', String(selected));
+    }
+  });
+}
 // Primeira vez: sem nome, o perfil vira um passo claro acima do código ('Como a galera te chama?'). Com nome, é só um popover.
 function setupWelcome() {
   const d = $('#home-profile-d'); if (!d) return;
-  const first = !me.name.trim();
+  const first = !me.name.trim(), visual = $('#welcome-visual');
   d.classList.toggle('first-run', first); d.closest('.home-top')?.classList.toggle('first-run', first);
-  $('#welcome-ask').hidden = $('#welcome-go').hidden = !first;
+  $('#welcome-ask').hidden = $('#welcome-go').hidden = visual.hidden = !first;
   d.open = first;
-  if (first) window.FirstTips?.prepare();
+  if (first) { prepareWelcomeVisual(visual); window.FirstTips?.prepare(); }
 }
 function closeWelcome() {
   const d = $('#home-profile-d'); d.classList.remove('first-run'); d.closest('.home-top')?.classList.remove('first-run');
-  $('#welcome-ask').hidden = $('#welcome-go').hidden = true; d.open = false;
+  $('#welcome-ask').hidden = $('#welcome-go').hidden = $('#welcome-visual').hidden = true; d.open = false;
 }
 function finishWelcome() {
   if (!checkName()) return;
@@ -1217,7 +1234,6 @@ function handle(m) {
       S.peerSweep = V.joined && V.peers.size ? setTimeout(() => { for (const id of [...V.peers.keys()]) { const u = S.users.get(id); if (!u || u.voiceChannel !== V.channel) closePeer(id); } renderCall(); }, 20000) : null;
       for (const list of Object.values(S.history)) for (const msg of list) cacheAttachments(msg);
       showMain();
-      if (LS.get('musicIntro', false)) { LS.set('musicIntro', false); setTimeout(() => roomUI?.open('music'), 700); } // 2.2: primeira sala depois de atualizar
       renderMessages();
       renderAll();
       refreshStoredRooms();
@@ -3940,7 +3956,7 @@ function displayAppearance(theme, color) {
     if (appearanceTransition === transition) { appearanceTransition = null; root.classList.remove('settings-crossfade'); }
   }).catch(() => {});
 }
-function bindAppearance(el, attr = 'data-theme') {
+function bindAppearance(el, attr = 'data-theme', { animate = true } = {}) {
   const themes = $$(`[${attr}]`, el), palettes = $$('[data-palette]', el), block = $('.pal-block', el);
   let preview = null, hoverTimer, hovered, undoTimer;
   const refresh = () => {
@@ -3957,7 +3973,9 @@ function bindAppearance(el, attr = 'data-theme') {
   const assign = (theme, color) => {
     const alreadyShowing = preview?.theme === theme && preview?.color === color;
     stopHover(); preview = null; settings.theme = theme; settings.themeColor = color;
-    saveSettings(); if (!alreadyShowing) displayAppearance(theme, color); refresh();
+    saveSettings();
+    if (!alreadyShowing) (animate ? displayAppearance : applyTheme)(theme, color);
+    refresh();
   };
   const choice = (b) => ({ theme: b.getAttribute(attr) || 'resenha', color: b.dataset.palette || settings.themeColor });
   const updatePreview = (e) => {
@@ -3998,7 +4016,7 @@ function bindAppearance(el, attr = 'data-theme') {
   }
   return () => { cancel(); if (el.inert) clearTimeout(undoTimer); };
 }
-function openViewerSettings() {
+function openViewerSettings(tab) {
   const install = window.ResenhaInstall && !window.ResenhaInstall.standalone();
   const m = openModal(`<header><div><h2>Configurações</h2><p>Perfil e aparência neste aparelho</p></div><button class="icon-btn" data-close>${icon('x')}</button></header><div class="body"><div class="web-profile-fields"><div class="field"><label for="web-name">Seu nome</label><input id="web-name" maxlength="32" value="${esc(me.name)}"></div><div class="field"><label for="web-color">Cor</label><input id="web-color" type="color" value="${esc(me.color)}"></div></div><div class="field"><label for="web-motion">Reduzir animações</label><select id="web-motion"><option value="auto">Seguir o aparelho</option><option value="yes">Sempre</option><option value="no">Nunca</option></select></div>${WEB_VOICE ? '<button type="button" class="btn" id="web-mic-test">Testar microfone</button>' : ''}${appearanceHTML('data-web-theme')}${install ? '<button class="btn" id="web-install">Instalar na tela inicial</button>' : ''}</div><footer><p class="web-appearance-status" role="status" aria-atomic="true"></p><button class="btn primary" data-close>Pronto</button></footer>`, {cls:'web-settings'});
   $('#web-name', m.el).onchange = (e) => { const name = e.target.value.trim(); if (name) { me.name = name; LS.set('profile',me); $('#home-name').value = name; sendProfile(); renderAll(); } };
@@ -4009,9 +4027,10 @@ function openViewerSettings() {
   if (WEB_VOICE) $('#web-mic-test', m.el).onclick = () => openMicCheck();
   if (install) $('#web-install', m.el).onclick = () => mobileUI?.openInstall();
   bindAppearance(m.el, 'data-web-theme');
+  if (tab === 'aparencia') $('.settings-theme-grid .theme-card', m.el)?.focus();
 }
 async function openSettings(tab = 'voz') {
-  if (WEB_VIEWER) return openViewerSettings();
+  if (WEB_VIEWER) return openViewerSettings(tab);
   const opener = document.activeElement;
   if ($('.overlay:not([inert]) > .settings-dialog')) return;
   clearTimeout(pttTimer); setPttPressed(false);
@@ -4450,7 +4469,12 @@ function showUpdateState(state){
  bar.innerHTML=(glass?`<div class="up-ico">${icon(state.phase==='error'?'refresh':'download',20)}</div><div class="up-text"><b>Resenha ${esc(info.version)} chegou</b><span>${esc(state.error||labels[state.phase]||'Uma versão nova está disponível.')}</span></div>${busyPhase?`<div class="up-progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${state.phase==='downloading'?pct:100}%" class="${state.phase==='downloading'?'':'indeterminate'}"></i></div>`:''}<div class="up-actions">`:`<span>Nova versão ${esc(info.version)} disponível. ${esc(state.error||labels[state.phase]||'')}</span>`)+`<button class="btn small-btn" id="up-notes">Novidades</button>${['downloading','verifying','extracting'].includes(state.phase)?'':`<button class="btn primary small-btn" id="up-go">${info.manual||state.phase==='error'?'Baixar pelo site':state.phase==='ready'?'Reiniciar e atualizar':'Preparar atualização'}</button>`}<button class="btn small-btn" id="up-later">Depois</button>`+(glass?'</div>':'');
  bar.classList.remove('up-leave');if(glass&&wasHidden){bar.classList.remove('up-enter');void bar.offsetWidth;bar.classList.add('up-enter');}
  $('#up-later').onclick=hideUpdateBar;
- $('#up-notes').onclick=()=>openModal(`<header><h2>Novidades da ${esc(info.version)}</h2><button class="icon-btn" data-close>${icon('x')}</button></header><div class="body"><div class="notes" style="max-height:40vh;overflow:auto;white-space:pre-wrap">${esc(info.notes||'Sem notas publicadas.')}</div></div>`);
+ $('#up-notes').onclick=()=>{
+  const notes = isRelease30(info.version)
+    ? `<ul class="release-notes">${releaseNews(native.platform).map(({ title, text }) => `<li><b>${esc(title)}</b><p>${esc(text)}</p></li>`).join('')}</ul>`
+    : `<div class="notes" style="max-height:40vh;overflow:auto;white-space:pre-wrap">${esc(info.notes||'Sem notas publicadas.')}</div>`;
+  openModal(`<header><h2 id="release-notes-title">Novidades da ${esc(info.version)}</h2><button class="icon-btn" data-close aria-label="Fechar notas da versão">${icon('x')}</button></header><div class="body">${notes}</div>`, { label: 'release-notes-title' });
+ };
  const go=$('#up-go');if(go)go.onclick=async()=>{
   if(info.manual||state.phase==='error'){await native.openExternal(info.page);toast('Baixe o ZIP completo, encerre pela bandeja e extraia em uma pasta nova. Seus dados ficam preservados.');return;}
   go.disabled=true;const result=state.phase==='ready'?await native.restartUpdate():await native.installUpdate();
@@ -4687,7 +4711,7 @@ function watchDevices() {
   navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (V.joined && settings.inputDevice === 'default') openMic().catch(() => {}); });
 }
 
-window.__resenha = { icon, openModal, toggleLiveFullscreen, showUpdateState, openWhatsNew, openSettings, WEB_VOICE, ensureAudio, openMic, volumeGain, saveSettings, userMenu, toast, connect, parseAddr, setWatching, openDM, toggleFriend, getPeer, onSignal, renderCall, failover, successionOrder, applyLayout, resetLayout, joinByCode, S, V, settings, joinVoice, leaveVoice, setMuted, setDeafened, sendMessage, hostRoom, joinRoom, toggleShare, startShareWithStream, applyUserVolume, applyVoiceFx, applyNoiseMode, selectTextChannel, openDJPanel, summonDJ, startEdit, msgAction, deviceMenu, wsSend, openSettings, openLiveAudioTest, runLiveAudioTest };
+window.__resenha = { icon, openModal, toggleLiveFullscreen, showUpdateState, openSettings, WEB_VOICE, ensureAudio, openMic, volumeGain, saveSettings, userMenu, toast, connect, parseAddr, setWatching, openDM, toggleFriend, getPeer, onSignal, renderCall, failover, successionOrder, applyLayout, resetLayout, joinByCode, S, V, settings, joinVoice, leaveVoice, setMuted, setDeafened, sendMessage, hostRoom, joinRoom, toggleShare, startShareWithStream, applyUserVolume, applyVoiceFx, applyNoiseMode, selectTextChannel, openDJPanel, summonDJ, startEdit, msgAction, deviceMenu, wsSend, openSettings, openLiveAudioTest, runLiveAudioTest };
 // 2.6: seis temas. Quem usava um tema antigo vai para o mais parecido; no Resenha, a paleta também vem dele.
 { const now = window.savedTheme(settings.theme, settings.themeColor);
   if (now.theme !== settings.theme || now.color !== settings.themeColor) { settings.theme = now.theme; settings.themeColor = now.color; saveSettings(); } }
@@ -4699,79 +4723,25 @@ async function applyWindowMaterial() {
   try { const r = await native.setWindowMaterial(settings.translucent !== false); document.documentElement.classList.toggle('acrylic', !!r?.on); } catch {}
 }
 applyWindowMaterial();
-// "O que há de novo": aparece uma vez, na primeira abertura de uma versão com novidades, só para quem já usava o app.
-const WHATS_NEW = {
-  '2.2.0': {
-    hero: 'spotify',
-    items: [
-      ['music', 'Spotify dentro do Resenha', 'Conecte uma vez e toque com a sua conta Premium, sem abrir o app do Spotify. Busca, suas playlists, fila que dá pra arrastar e a música segue sozinha quando a fila acaba. (Windows)'],
-      ['userPlus', 'Ouvir junto', 'Chame quem está na sala pra ouvir a mesma música, cada um na própria conta. Sair não tira ninguém da call.'],
-      ['image', 'Temas com personalidade', 'Líquido (preto e translúcido), Holofoil (cristal com reflexo de arco-íris), Vision e Vision · noite com física, Cosmos, Neon, Brasa, Bento e Cinema: cada um com material, movimento e arranjo próprios.'],
-      ['screen', 'A call se arruma sozinha', 'No Bento e no Cinema, quem está falando ganha o destaque.'],
-      ['sparkles', 'Detalhes redesenhados', 'Interruptores em gota, abas com um traço só, campos sem brilho neon e volumes em pílula, com rodinha do mouse.'],
-      ['music', 'Ícone do Spotify em cada tema', 'A aba de música troca o desenho do ícone conforme o tema: cromado, iridescente, pintado, globo de discoteca.'],
-    ],
-  },
-  '2.1.6': {
-    items: [
-      ['screen', 'Janela arredondada', 'No Windows, os cantos da janela acompanham os painéis. Maximizada, fica reta.'],
-      ['hash', 'Menu da sala e chat mais limpos', 'Menu sem misturar com os canais, seletor e campo de mensagem com um contorno só.'],
-      ['edit', 'Efeito do nome no chat', 'Quando alguém troca o efeito, o chat atualiza na hora.'],
-      ['image', 'Ícone da sala', 'O ícone da sala aparece ao lado do nome dela.'],
-    ],
-  },
-  '2.1.5': {
-    items: [
-      ['sparkles', 'Identidade nova', 'Grafite fosco, vidro esfumaçado e um laranja só nos detalhes.'],
-      ['image', 'Temas caprichados', 'Âmbar, Noturno, Ametista, Fúcsia, Horizonte e Titânio: cada um com fundo, movimento e cores próprios.'],
-      ['screen', 'Janela de vidro', 'No Windows 11 com transparência ligada, o papel de parede aparece desfocado atrás do Resenha.'],
-      ['hash', 'Menu da sala e chat novos', 'Menu para todos (silenciar, quem está ao vivo) e chat em bolhas.'],
-      ['edit', 'Nome com efeito', 'Escolha um efeito discreto em Configurações > Perfil.'],
-      ['download', 'Atualização mais leve', 'A atualização não deixa mais arquivos para trás.'],
-    ],
-  },
-};
-const WN_STYLE = '3'; // 1 Cromado · 2 Bolha Aqua · 3 Adesivo holográfico
-function openWhatsNew(version) {
-  const info = WHATS_NEW[version]; if (!info) return;
-  const pipoca = 'icon.png';
-  // Destaque da 2.2: Resenha + Spotify. Marca do Spotify nas cores oficiais e aviso de que não há afiliação.
-  const hero = info.hero === 'spotify' ? `<section class="wn-hero" aria-label="Resenha × Spotify">
-      <div class="wn-sparks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-      <span class="wn-kicker" aria-hidden="true">Resenha × Spotify</span>
-      <div class="wn-duo"><span class="wn-logo wn-resenha">${pipoca ? `<img src="${esc(pipoca)}" alt="Resenha">` : 'R'}</span><span class="wn-plus" aria-hidden="true">×</span>
-        <span class="wn-logo wn-spotify"><svg viewBox="0 0 24 24" width="46" height="46" aria-label="Spotify"><circle cx="12" cy="12" r="11" fill="#1ed760"/><g fill="none" stroke="#000" stroke-linecap="round" stroke-width="1.8"><path d="M6.4 9.3c3.6-1.1 7.9-.85 11.3 1.2"/><path d="M7 12.4c3-.88 6.6-.64 9.4 1.05"/><path d="M7.6 15.3c2.4-.65 5-.45 7.1.83"/></g></svg></span></div>
-      <h3>Agora tem Spotify no Resenha</h3><p>Sua música, na sua call: com a sua conta, sem abrir outro app.</p>
-      <div class="wn-chips"><span>${icon('music', 14)}Sua conta Premium</span><span>${icon('music', 14)}Suas playlists</span><span>${icon('userPlus', 14)}Ouvir junto</span></div>
-      </section>` : '';
-  const m = openModal(`<header><div><span class="wn-tag">Novidades</span><h2>O que há de novo na ${esc(version)}</h2><p>Dá uma olhada e experimenta um tema novo.</p></div><button class="icon-btn" data-close>${icon('x')}</button></header>
-    <div class="body whats-new">${hero}
-      <ul class="wn-list">${info.items.map(([ic, t, d]) => `<li><span class="wn-ic">${icon(ic, 18)}</span><div><b>${esc(t)}</b><span>${esc(d)}</span></div></li>`).join('')}</ul>
-      <div class="section-title">Experimente os temas</div>
-      <div class="theme-grid wn-themes">${VISIBLE_THEMES.map((k) => themeCardHTML(k)).join('')}</div>
-    </div>
-    <footer><button class="btn" id="wn-more">Mais opções de aparência</button><span class="grow"></span>${info.hero === 'spotify' && native?.spotify ? '<button class="btn wn-spotify-btn" id="wn-spotify">Ir para a música</button>' : ''}<button class="btn primary" data-close>Bora!</button></footer>${info.hero === 'spotify' ? '<p class="wn-legal">O Resenha não é afiliado, patrocinado ou endossado pelo Spotify. Spotify é marca registrada da Spotify AB.</p>' : ''}`,
-    { wide: true, cls: 'whats-new-modal wn-y2k', onClose: info.hero === 'spotify' && native?.spotify ? showMusicIntro : undefined });
-  $('.whats-new-modal', m.el)?.setAttribute('data-wn', WN_STYLE); // estilo Y2K do destaque (glass.css)
-  $('#wn-spotify', m.el)?.addEventListener('click', () => { music?.setEnabled(true); m.close(); });
-  bindAppearance(m.el);
-  $('#wn-more', m.el).onclick = () => { m.close(); openSettings('aparencia'); };
-}
-// Mostra a aba de música agora, se já estiver numa sala; senão, na próxima vez que entrar numa.
-function showMusicIntro() { if (S.myId && $('#main') && !$('#main').classList.contains('hidden')) { LS.set('musicIntro', false); roomUI?.open('music'); } }
+
+// O cartão é conteúdo da home: não muda o foco nem bloqueia a entrada na sala.
 async function maybeWhatsNew() {
-  if (!native?.version) return;
-  let v = ''; try { v = await native.version(); } catch { return; }
-  const seen = LS.get('whatsNewSeen', null); LS.set('whatsNewSeen', v);
-  if (seen === v) return;
-  // 2.2: na primeira abertura o Spotify já vem ligado e a aba de música aparece (quando o app suporta).
-  const spotifyIntro = native?.spotify && /^2\.2\./.test(v) && !/^2\.2\./.test(seen || '');
-  // 2.2.x: quem chega de antes da 2.2 vê as novidades da 2.2 (correções 2.2.1+ não têm tela própria)
-  const wn = WHATS_NEW[v] ? v : (/^2\.2\./.test(v) && !/^2\.2\./.test(seen || '') ? '2.2.0' : null);
-  if (spotifyIntro) { LS.set('musicIntro', true); setTimeout(() => { music.setEnabled(true); if (!wn || (!seen && !me.name)) showMusicIntro(); }, 600); }
-  if (!wn) return;
-  if (!seen && !me.name) return; // instalação nova: começa sem pop-up
-  setTimeout(() => openWhatsNew(wn), 900);
+  const hadProfile = !!me.name.trim();
+  const version = native ? await native.version().catch(() => null)
+    : window.RESENHA_PWA && $('meta[name="resenha-version"]')?.content;
+  if (!consumeReleaseNews(LS, version, hadProfile)) return;
+  const card = $('#release-news');
+  card.innerHTML = `<header class="release-head"><div><h2 id="release-title">O que há de novo na 3.0</h2>
+    <p>Da entrada na sala à call, veja o que mudou.</p></div>
+    <button type="button" class="release-dismiss" aria-label="Fechar novidades" title="Fechar novidades">${icon('x', 18)}</button></header>
+    <ul class="release-grid">${releaseNews(native?.platform || 'web').map(({ title, image, text, tab, action }) => `<li>
+      <img src="${image}" alt="" width="288" height="150" decoding="async">
+      <div class="release-copy"><h3>${esc(title)}</h3><p>${esc(text)}</p>
+      ${tab ? `<button type="button" class="release-action" data-release-tab="${tab}">${esc(action)}</button>` : ''}</div>
+    </li>`).join('')}</ul>`;
+  $('.release-dismiss', card).onclick = () => { card.hidden = true; $('#join-addr').focus(); };
+  for (const button of $$('[data-release-tab]', card)) button.onclick = () => openSettings(button.dataset.releaseTab);
+  card.hidden = false;
 }
 maybeWhatsNew();
 native?.onCaptureFailure?.((message) => { stopShare(); toast(message, 'err', 10000); });
