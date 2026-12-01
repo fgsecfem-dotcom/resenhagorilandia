@@ -278,6 +278,8 @@ function refreshShortcutIcons() {
   const icon = currentIcon().ico, exe = process.execPath.toLowerCase();
   const pinned = path.join(app.getPath('appData'), 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned');
   const dirs = [path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs'), app.getPath('desktop'), path.join(pinned, 'TaskBar'), path.join(pinned, 'StartMenu')];
+  // O Setup põe o atalho do menu Iniciar numa subpasta (Programs\Resenha\Resenha.lnk): olha um nível abaixo também.
+  try { for (const e of fs.readdirSync(dirs[0], { withFileTypes: true })) if (e.isDirectory()) dirs.push(path.join(dirs[0], e.name)); } catch {}
   for (const dir of dirs) {
     let names = []; try { names = fs.readdirSync(dir).filter((n) => n.toLowerCase().endsWith('.lnk')); } catch { continue; }
     for (const name of names) {
@@ -298,7 +300,7 @@ function migrateLegacyIdentity() {
 }
 
 app.whenReady().then(async () => {
-  if (!TEST_MODE) registerInvite(app, process.platform, process.execPath, process.env.PORTABLE_EXECUTABLE_FILE);
+  if (!TEST_MODE || process.env.RESENHA_TEST_PROTOCOL === '1') registerInvite(app, process.platform, process.execPath, process.env.PORTABLE_EXECUTABLE_FILE);
   overlay = createOverlay({ app, BrowserWindow, globalShortcut, screen: require('electron').screen, ipcMain, getMain: () => win, isTest: TEST_MODE && !process.env.RESENHA_TEST_OVERLAY }); // ilha por cima do jogo (opcional)
   setTimeout(refreshShortcutIcons, 5000);
   if (process.platform === 'win32' && app.isPackaged && (!TEST_MODE || process.env.RESENHA_TEST_IDENTITY === '1')) migrateLegacyIdentity(); // perfil de teste só com o aviso explícito (mexe no Registro do usuário)

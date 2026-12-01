@@ -21,6 +21,7 @@ def main():
     parser.add_argument('--qa-profile')
     parser.add_argument('--qa-port', type=int)
     parser.add_argument('--qa-isolate', action='store_true', help='Isola também instalação, atalhos e Registro')
+    parser.add_argument('--qa-real-keys', action='store_true', help='Com --qa-isolate: chave real resenha:// (QA com backup/restauração)')
     args = parser.parse_args()
     if os.name != 'nt':
         parser.error('Execute a prévia no Windows.')
@@ -68,6 +69,8 @@ def main():
             cmd += ['--qa-profile', args.qa_profile, '--qa-port', str(args.qa_port)]
         if args.qa_isolate:
             cmd += ['--qa-isolate']
+        if args.qa_real_keys:
+            cmd += ['--qa-real-keys']
         subprocess.run(cmd, cwd=ROOT, env=env, check=True)
 
 

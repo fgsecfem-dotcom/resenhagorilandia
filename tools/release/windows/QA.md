@@ -31,3 +31,27 @@ python -B tools/release/windows/qa-signing.py \
 ```
 
 O 3.04 devolve `Invalid command: "!uninstfinalize"`; serve para a prévia sem Authenticode. No 3.11, o roteiro chama a mesma função de empacotamento que `package-win.py` usa no `build.sh` e faz o NSIS chamar um assinador que modifica os bytes dos dois EXEs e registra seus hashes. O teste positivo confere o SHA-256 final com leitura independente, o hash anterior ao gancho e todos os arquivos do ZIP contra a árvore do payload. Os negativos usam payload reduzido e fazem cada gancho devolver 23 a seu turno: o NSIS aborta, e não saem Setup, ZIP nem SHA256SUMS. Tudo fica em temporários descartados; o JSONL permanece. Não há assinatura válida, teste de SmartScreen nem publicação.
+
+## Ciclo gráfico (`qa-modern.py`): só com Setup `--qa-isolate`
+
+O roteiro gráfico instala, reinstala e desinstala de verdade. **Só rode com um Setup gerado com `--qa-isolate`** (pasta `Resenha-instalador-*`, atalhos, Registro e perfil próprios). O Setup de produção instala em `%LOCALAPPDATA%\Programs\Resenha`, a instalação real; o roteiro recusa esse Setup (`Este Setup não é --qa-isolate`), mas nunca o use por conta própria.
+
+Dependências do roteiro (Windows): `python -m pip install -r tools/release/windows/requirements-qa.txt` (`comtypes`, `pillow`), de preferência num venv descartável.
+
+```sh
+python tools/release/preview-win.py --output "$E/setup-qa" --qa-profile instalador-nome --qa-port 9551 --qa-isolate
+python tools/release/windows/qa-modern.py "$E/setup-qa/Resenha-Setup.exe" "$E/setup-qa/Resenha-3.0.0-Windows-x64.zip" "$E/ciclo" --profile instalador-nome --port 9551 > "$E/ciclo.log" 2>&1
+```
+
+Nesse modo a chave do protocolo é a semeada `resenha-<perfil>`: prova o código de remoção, não a chave real.
+
+### Chave real `resenha://` e avisos do Windows (`--qa-real-keys` + `--real-keys`)
+
+O Electron só grava `HKCU\Software\Classesesenha` (não aceita outro nome). Para provar o ciclo real (o app grava, o desinstalador apaga) use o Setup isolado **com** `--qa-real-keys` (a pasta continua isolada, mas o desinstalador apaga `resenha` e as chaves de avisos `br.com.resenha.app` e `com.lucas.resenha`) e rode o roteiro com `--real-keys`:
+
+```sh
+python tools/release/preview-win.py --output "$E/setup-chave" --qa-profile instalador-chave --qa-port 9551 --qa-isolate --qa-real-keys
+python tools/release/windows/qa-modern.py "$E/setup-chave/Resenha-Setup.exe" "$E/setup-chave/Resenha-3.0.0-Windows-x64.zip" "$E/ciclo-chave" --profile instalador-chave --port 9551 --real-keys
+```
+
+O roteiro exporta as três chaves (`backup-*.reg` na pasta de evidências) antes de tudo, abre o app instalado com `RESENHA_TEST_PROTOCOL=1` e `RESENHA_TEST_IDENTITY=1` (só valem com `--profile`), confere que o **app** gravou o comando apontando para o `Resenha.exe` isolado e migrou o aviso do id antigo para o novo, desinstala, confere que as três chaves sumiram e, no `finally`, restaura o que existia. Se o roteiro morrer no meio, importe os `.reg` da pasta de evidências. Rode com o Resenha do Felipe fechado ou não: o roteiro não toca nos atalhos nem nos dados dele, mas a chave `resenha` é a dele durante os minutos do teste.

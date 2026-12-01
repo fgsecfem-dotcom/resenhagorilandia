@@ -1,4 +1,8 @@
-"""Smoke do Setup completo --qa-isolate. Windows + Pillow + comtypes. Não usa perfil ou atalhos normais."""
+r"""Smoke do Setup completo --qa-isolate. Windows + Pillow + comtypes (requirements-qa.txt). Não usa perfil ou atalhos normais.
+
+Só roda com um Setup gerado com --qa-isolate (pasta Resenha-<perfil>); o de produção instala em Programs\Resenha e é recusado.
+Com --real-keys (Setup gerado também com --qa-real-keys) prova a chave real resenha:// e as chaves de avisos do Windows
+(br.com.resenha.app e com.lucas.resenha): faz backup antes e restaura no fim."""
 import argparse
 from contextlib import contextmanager
 import ctypes as c
@@ -137,6 +141,53 @@ def cdp(port):
         return None
 
 
+NOTIFY = r'Software\Microsoft\Windows\CurrentVersion\Notifications\Settings'
+REAL_KEYS = [r'Software\Classes\resenha', NOTIFY + r'\br.com.resenha.app', NOTIFY + r'\com.lucas.resenha']
+
+
+def run_reg(*args):
+    return subprocess.run(['reg.exe', *args], capture_output=True, text=True).returncode
+
+
+def backup_keys(folder):
+    saved = {}
+    for key in REAL_KEYS:
+        if reg_exists(key):
+            file = folder / ('backup-' + hashlib.sha256(key.encode()).hexdigest()[:8] + '.reg')
+            file.unlink(missing_ok=True)
+            assert run_reg('export', 'HKCU\\' + key, str(file), '/y') == 0, key
+            saved[key] = file
+        else:
+            saved[key] = None
+    return saved
+
+
+def restore_keys(saved):
+    for key, file in saved.items():
+        if reg_exists(key):
+            assert run_reg('delete', 'HKCU\\' + key, '/f') == 0, key
+        if file:
+            assert run_reg('import', str(file)) == 0, key
+        assert reg_exists(key) == bool(file), key
+
+
+def link_aumid(path):
+    """AppUserModelID gravado no atalho (propriedade System.AppUserModel.ID), lido pelo Shell."""
+    script = "$i=(New-Object -ComObject Shell.Application).NameSpace($env:QA_DIR).ParseName($env:QA_NAME);$i.ExtendedProperty('System.AppUserModel.ID')"
+    out = subprocess.run(['powershell.exe', '-NoProfile', '-Command', script], capture_output=True, text=True, encoding='utf-8',
+                         env={**os.environ, 'QA_DIR': str(path.parent), 'QA_NAME': path.name})
+    assert out.returncode == 0, out.stderr
+    return out.stdout.strip()
+
+
+def read_default(key):
+    try:
+        with reg.OpenKey(reg.HKEY_CURRENT_USER, key) as handle:
+            return reg.QueryValueEx(handle, '')[0]
+    except FileNotFoundError:
+        return None
+
+
 def log(event, **data):
     print(json.dumps(dict(event=event, **data), ensure_ascii=False), flush=True)
 
@@ -148,6 +199,7 @@ def main():
     parser.add_argument('evidence', type=Path)
     parser.add_argument('--profile', default='instalador-r6')
     parser.add_argument('--port', default=9551, type=int)
+    parser.add_argument('--real-keys', action='store_true', help='Setup com --qa-real-keys: prova a chave real resenha:// e as de avisos, com backup/restauração.')
     parser.add_argument('--probe', action='store_true', help='Só abre a tela, testa Tab/Esc e cancela.')
     args = parser.parse_args()
     profile, setup, evidence = args.profile, args.setup.resolve(), args.evidence.resolve()
@@ -160,7 +212,8 @@ def main():
     uninstaller = programs / (name + '-Desinstalar.exe')
     data = appdata / name
     home_data = Path.home() / ('.resenha-' + profile)
-    protocol = rf'Software\Classes\resenha-{profile}'
+    protocol = r'Software\Classes\resenha' if args.real_keys else rf'Software\Classes\resenha-{profile}'
+    new_notify, old_notify = REAL_KEYS[1], REAL_KEYS[2]
     uninstall_key = rf'Software\Microsoft\Windows\CurrentVersion\Uninstall\{name}'
     output = subprocess.check_output(['powershell.exe','-NoProfile','-Command',
         "[Console]::OutputEncoding=[Text.Encoding]::UTF8;@{programs=[Environment]::GetFolderPath('Programs');desktop=[Environment]::GetFolderPath('DesktopDirectory')}|ConvertTo-Json -Compress"], encoding='utf-8')
@@ -172,8 +225,15 @@ def main():
     fingerprint = lambda: hashlib.sha256(untouched.read_bytes()).hexdigest() if untouched.exists() else None
     protected = fingerprint()
     paths = [install, uninstaller, data, home_data, menu_dir, shortcut]
-    keys = [uninstall_key, protocol]
+    keys = [uninstall_key] if args.real_keys else [uninstall_key, protocol]
     assert not any(p.exists() for p in paths) and not any(map(reg_exists, keys)) and cdp(args.port) is None, 'Alvo QA ocupado'
+    saved = None
+    if args.real_keys:
+        saved = backup_keys(evidence)
+        log('backup-chaves-reais', existiam={k: bool(v) for k, v in saved.items()})
+        # Garante o gatilho da migração (id antigo com avisos desligados); o original já está salvo.
+        assert run_reg('add', 'HKCU\\' + old_notify, '/v', 'Enabled', '/t', 'REG_DWORD', '/d', '0', '/f') == 0
+        run_reg('delete', 'HKCU\\' + new_notify, '/f')
 
     automation = client.GetModule('UIAutomationCore.dll')
     uia = client.CreateObject(automation.CUIAutomation, interface=automation.IUIAutomation)
@@ -182,6 +242,8 @@ def main():
     frames = []
     env = {**os.environ}
     env.pop('ELECTRON_RUN_AS_NODE', None)
+    if args.real_keys:
+        env.update(RESENHA_TEST_PROTOCOL='1', RESENHA_TEST_IDENTITY='1')
     temp = Path(env['TEMP']).resolve()
     install_caption, remove_caption = 'Instalar o Resenha', 'Desinstalar o Resenha'
 
@@ -248,6 +310,22 @@ def main():
         pages = wait('CDP do app abriu sozinho', lambda: cdp(args.port), 40)
         assert any(p['url'].endswith(('launcher.html', 'index.html')) for p in pages)
         log('abertura-automatica', titulos=[p['title'] for p in pages])
+        if args.real_keys:
+            command = wait('app gravou a chave resenha://', lambda: read_default(protocol + r'\shell\open\command'), 30)
+            assert str(install / 'Resenha.exe').lower() in command.lower(), command
+            wait('migração do id antigo', lambda: reg_exists(new_notify) and not reg_exists(old_notify), 30)
+            for link in [menu] + ([shortcut] if shortcut.exists() else []):
+                seen = []
+                def aumid_ok():
+                    seen[:] = [link_aumid(link)]
+                    return seen[0] == 'br.com.resenha.app'
+                try:
+                    wait('AUMID do atalho', aumid_ok, 20)
+                except TimeoutError:
+                    log('aumid-atalho-errado', atalho=str(link), aumid=seen[0] if seen else None)
+                    raise AssertionError(f'Atalho sem AUMID br.com.resenha.app: {link} -> {seen}')
+                log('aumid-atalho', atalho=str(link), aumid=seen[0])
+            log('chave-gravada-pelo-app', chave='HKCU\\' + protocol, comando=command, aviso_novo=True, aviso_antigo_migrado=True)
         close_app()
 
     def close_app():
@@ -300,7 +378,8 @@ def main():
         key(hwnd, 0x09)  # Tab até Opções
         assert uia.GetFocusedElement().CurrentAutomationId == 'Options'
         key(hwnd, 0x20)
-        assert get(hwnd, 'Folder').CurrentName.endswith(name)
+        folder = get(hwnd, 'Folder').CurrentName
+        assert folder.endswith(name), f'Este Setup não é --qa-isolate: instalaria em {folder!r}, e o roteiro exige ...\\{name}. Gere o Setup com --qa-isolate --qa-profile {profile}.'
         snap(hwnd,'02-opcoes')
         key(hwnd, 0x1B)
         assert proc.wait(timeout=5) == 1
@@ -328,10 +407,16 @@ def main():
         home_data.mkdir(exist_ok=True)
         (data/'qa.txt').write_text('qa')
         (home_data/'qa.txt').write_text('qa')
-        with reg.CreateKey(reg.HKEY_CURRENT_USER, protocol+r'\shell\open\command') as key_handle:
-            reg.SetValueEx(key_handle, '', 0, reg.REG_SZ, f'"{install / "Resenha.exe"}" "%1"')
-        with reg.OpenKey(reg.HKEY_CURRENT_USER, protocol, 0, reg.KEY_SET_VALUE) as key_handle:
-            reg.SetValueEx(key_handle, 'URL Protocol', 0, reg.REG_SZ, '')
+        if args.real_keys:
+            # Chave escrita pelo próprio app (sem semear). Recoloca o id antigo para provar que o desinstalador apaga os dois.
+            assert str(install / 'Resenha.exe').lower() in (read_default(protocol + r'\shell\open\command') or '').lower()
+            assert run_reg('add', 'HKCU\\' + old_notify, '/v', 'Enabled', '/t', 'REG_DWORD', '/d', '0', '/f') == 0
+            assert reg_exists(new_notify) and reg_exists(old_notify)
+        else:
+            with reg.CreateKey(reg.HKEY_CURRENT_USER, protocol+r'\shell\open\command') as key_handle:
+                reg.SetValueEx(key_handle, '', 0, reg.REG_SZ, f'"{install / "Resenha.exe"}" "%1"')
+            with reg.OpenKey(reg.HKEY_CURRENT_USER, protocol, 0, reg.KEY_SET_VALUE) as key_handle:
+                reg.SetValueEx(key_handle, 'URL Protocol', 0, reg.REG_SZ, '')
         _, hwnd = launch(uninstaller, remove_caption)
         assert pat(hwnd,'Choice','Toggle').CurrentToggleState == 0
         snap(hwnd,'03-desinstalar')
@@ -342,6 +427,9 @@ def main():
         snap(hwnd,'05-desinstalado')
         key(hwnd,0x1B)
         assert not any(p.exists() for p in paths) and not any(map(reg_exists, keys))
+        if args.real_keys:
+            assert not any(reg_exists(k) for k in REAL_KEYS), 'o desinstalador deixou chave real'
+            log('chaves-reais-removidas', protocolo=False, aviso_novo=False, aviso_antigo=False)
         log('limpeza-total', protocolo_removido=True, atalhos=False, dados=False)
         max_size = (max(f.width for f in frames), max(f.height for f in frames))
         story = []
@@ -368,6 +456,9 @@ def main():
         for p in [data, home_data]:
             if p.exists():
                 shutil.rmtree(p)
+        if saved is not None:
+            restore_keys(saved)
+            log('chaves-reais-restauradas', existiam={k: bool(v) for k, v in saved.items()})
         assert fingerprint() == protected, 'atalho preexistente mudou'
         log('atalho-do-usuario-inalterado', presente=protected is not None)
 

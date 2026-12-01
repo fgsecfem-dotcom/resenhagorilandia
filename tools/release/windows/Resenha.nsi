@@ -38,6 +38,11 @@ UninstallIcon "${ICON}"
 !else
   !define INSTALL_NAME "Resenha"
 !endif
+!ifndef QA_ISOLATE
+  !define NOTIF_CLEAN
+!else ifdef QA_REAL_KEYS
+  !define NOTIF_CLEAN
+!endif
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\${INSTALL_NAME}"
 !define BIN_DIR "$LOCALAPPDATA\Programs\${INSTALL_NAME}"
 !define UNINSTALLER "$LOCALAPPDATA\Programs\${INSTALL_NAME}-Desinstalar.exe"
@@ -46,7 +51,12 @@ UninstallIcon "${ICON}"
 !define DESKTOP_LINK "$DESKTOP\${INSTALL_NAME}.lnk"
 !ifdef QA_PROFILE
   !define PROFILE_SUFFIX "-${QA_PROFILE}"
-  !define PROTOCOL "Software\Classes\resenha-${QA_PROFILE}"
+  !ifdef QA_REAL_KEYS
+    ; QA da chave real: o app grava HKCU\Software\Classes\resenha; o roteiro faz backup e restauração.
+    !define PROTOCOL "Software\Classes\resenha"
+  !else
+    !define PROTOCOL "Software\Classes\resenha-${QA_PROFILE}"
+  !endif
   !define APP_ARGS "--profile=${QA_PROFILE} --remote-debugging-port=${QA_PORT}"
 !else
   !define PROFILE_SUFFIX ""
@@ -560,7 +570,7 @@ Section "Uninstall"
   IfErrors remove_exe_failed
   DeleteRegKey HKCU "${ARP}"
   IfErrors remove_registry_failed
-  !ifndef QA_ISOLATE
+  !ifdef NOTIF_CLEAN
     ; Preferência de avisos do Windows do app: id atual e o da 2.5 (com.lucas.resenha). Só limpeza, sem checar erro.
     DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\br.com.resenha.app"
     DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\com.lucas.resenha"
