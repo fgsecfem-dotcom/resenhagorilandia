@@ -84,7 +84,7 @@ async function until(fn) {
     const browserState = {};
     const received = [];
     const browserSecret = crypto.randomBytes(32).toString('hex');
-    const browser = vm.createContext({ S: browserState, PWA_ADDR: {}, WEB_VIEWER: false,
+    const browser = vm.createContext({ S: browserState, PWA_ADDR: {}, WEB_VIEWER: false, mobileDevice: false,
       WebSocket: WS, CID: 'legacy-client', IDENTITY_SECRET: browserSecret, sessionResume: () => undefined,
       me: { name: 'Browser' }, profileExtras: () => ({}), native: null, handle: m => received.push(m) });
     vm.runInContext(declaration(fs.readFileSync(path.join(__dirname, '../app/client.js'), 'utf8'), 'connect'), browser);

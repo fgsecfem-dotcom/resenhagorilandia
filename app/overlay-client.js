@@ -66,7 +66,7 @@ export function createOverlayClient(d) {
     native.overlay.onEvent((ev) => {
       if (ev.type === 'game-mode') applyGameMode?.(ev.active === true);
       else if (ev.type === 'helper-ready' && ev.ready) { const mode = $('#ov-mode'); if (mode) mode.textContent = ''; }
-      else if (ev.type === 'hold') { usedThisHold = false; training?.event('hold'); }
+      else if (ev.type === 'hold') { usedThisHold = false; if (!training) d.onIslandUse?.(); training?.event('hold'); }
       else if (ev.type === 'release') {
         if (usedThisHold && cfg.hintsLeft > 0 && !training) { cfg.hintsLeft--; save(); }
         training?.event('release');

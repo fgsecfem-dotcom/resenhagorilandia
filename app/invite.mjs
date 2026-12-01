@@ -1,4 +1,8 @@
-export const roomCode = (s) => /^[a-z0-9]{4}-?[a-z0-9]{4}$/i.test(s) ? s.toUpperCase().replace(/^(....)-?/, '$1-') : '';
+export function roomCode(value) {
+  if (typeof value !== 'string' || value.length < 8 || value.length > 9) return '';
+  const match = /^([a-z0-9]{4})-?([a-z0-9]{4})(?![\s\S])/i.exec(value);
+  return match ? `${match[1]}-${match[2]}`.toUpperCase() : '';
+}
 
 export const shareInvite = (value) => {
   const code = roomCode(value);

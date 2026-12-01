@@ -2,6 +2,7 @@ import { createDMStorage } from './dm-storage.js';
 import { createCommandController } from './command-controller.js';
 import { esc, clamp, fmtCode } from './format-utils.js';
 import { inviteCode, roomCode, shareInvite } from './invite.mjs';
+import { createUsage } from './usage.mjs';
 import { setScreenRemoteDescription } from './screen-startup.js';
 import { createRoomUI } from './room-ui.js';
 import { createOverlayClient } from './overlay-client.js';
@@ -65,6 +66,15 @@ if ('noiseSuppression' in settings) { settings.aiNoise = settings.noiseSuppressi
 function noiseModeFromSettings(saved) { return saved.noiseMode === 'dfn' ? 'dfn' : 'rnnoise'; }
 settings.noiseMode = noiseModeFromSettings(settings);
 const saveSettings = () => LS.set('settings', settings);
+const usage = createUsage({
+  enabled: () => LS.get('settings', {}).perfTelemetry !== false,
+  storage: localStorage,
+  // O Electron abre uma janela por perfil; no PWA a trava coordena as abas da mesma origem.
+  locks: native ? { request: (_, update) => Promise.resolve().then(update) } : navigator.locks,
+});
+const usageWatches = new WeakSet();
+const mobileDevice = WEB_VIEWER && (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 // 1.6 layout: move untouched old default widths (440/240) to the new ones once; custom widths stay.
 if (!LS.get('layout16', false)) { if (settings.chatWidth === 440) settings.chatWidth = 360; if (settings.sidebarWidth === 240) settings.sidebarWidth = 264; saveSettings(); LS.set('layout16', true); }
 // Legacy id for older hosts and election tie-breaking. Updated hosts derive the
@@ -567,6 +577,7 @@ let pendingLaunchJoin = null;
 async function enterInvite(code) {
   code = roomCode(code);
   if (!code) return;
+  usage.record('convite');
   if (S.myId && normCode(code) === normCode(S.code)) { backToRoom(); return; }
   await goHome();
   $('#join-addr').value = code;
@@ -841,7 +852,11 @@ async function joinRoom(addrText, password) {
   pendingRoomOpen?.cancel();
   pendingLaunchJoin = null;
   const code = inviteCode(addrText);
-  if (code) { $('#join-addr').value = code; return joinByCode(code, password); }
+  if (code) {
+    if (!roomCode(String(addrText).trim())) usage.record('convite');
+    $('#join-addr').value = code;
+    return joinByCode(code, password);
+  }
   if (addrText && !looksLikeAddr(addrText)) return setHomeStatus('Cole o link do convite ou um código como K7P4-QX9M.');
   const a = parseAddr(addrText);
   if (!a) { $('#home-error').textContent = 'Código ou endereço inválido. Exemplo: K7P4-QX9M'; return; }
@@ -992,7 +1007,12 @@ function connect(addr, password, first) {
   const ws = viaPWA ? viaPWA.socket() : new WebSocket(WEB_VIEWER ? location.origin.replace(/^http/, 'ws') : `ws://${addr.text}`);
   S.ws = ws;
   ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', cid: CID, identitySecret: IDENTITY_SECRET, resume: sessionResume(), joinedAt: S.joinedAt, name: me.name.trim(), color: me.color, avatar: me.avatar, ...profileExtras(), password, hostKey: S.hostKey, canHost: !!native && !WEB_VIEWER }));
-  ws.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch { return; } handle(m); };
+  let countMobileEntry = first && mobileDevice;
+  ws.onmessage = (ev) => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (countMobileEntry && m?.t === 'welcome') { countMobileEntry = false; usage.record('celular'); }
+    handle(m);
+  };
   ws.onclose = (ev) => {
     if (S.ws !== ws || S.closing) return;
     rejectPendingCommands('A conexão com a sala caiu. Tente novamente após reconectar.');
@@ -1213,6 +1233,8 @@ const mentionsMe = m => m.userId !== S.myId && mentionMatches(m.text || '', mess
 const mayNotify = () => !settings.doNotDisturb && !roomMuted();
 
 function handle(m) {
+  // A confirmação de nova reação vem da sala, não do clique nem do histórico.
+  if (m.t === 'reaction' && S.myId && m.added?.userId === S.myId) usage.record('reagiu');
   switch (m.t) {
     case 'host-transfer': {
       S.nextHost = { id: m.to, at: Date.now() };
@@ -2204,6 +2226,7 @@ async function joinVoice(channelId) {
   // The person left the room or picked another channel while the microphone was starting.
   if (attempt !== V.voiceAttempt || S.closing) return;
   V.joined = true; V.channel = channelId; watchDevices();
+  usage.record('call');
   syncVoiceTimers();
   if (V.deafened) V.muted = true;
   updatePttTrack();
@@ -2400,7 +2423,14 @@ function getPeer(uid) {
     const owner = u && u.screenStreamId === stream.id ? u : [...S.users.values()].find((x) => x.screenStreamId === stream.id && x.id !== uid);
     const isScreen = !!owner;
     if (ev.track.kind === 'audio') attachRemoteAudio(owner && owner.id !== uid ? V.peers.get(owner.id) || p : p, stream, isScreen);
-    ev.track.onunmute = () => renderCall();
+    const countLive = () => {
+      if (ev.track.kind === 'video' && owner && V.watching.get(owner.id) === stream.id && !usageWatches.has(stream)) {
+        usageWatches.add(stream);
+        usage.record('live');
+      }
+    };
+    ev.track.onunmute = () => { countLive(); renderCall(); };
+    if (!ev.track.muted) countLive();
     stream.onremovetrack = () => { if (!stream.getTracks().length) { p.streams.delete(stream.id); renderCall(); } };
     renderCall();
   };
@@ -2757,7 +2787,7 @@ function startShareWithStream(stream, q, startupEnabled = true) {
   native?.captureStatus({ active: true, stage: 'streaming', quality: q, audio: stream.getAudioTracks().length > 0 });
   const vt = stream.getVideoTracks()[0];
   if (vt) { vt.contentHint = 'motion'; vt.onended = () => stopShare(); }
-  wsSend({ t: 'state', sharing: true, screenStreamId: stream.id });
+  if (wsSend({ t: 'state', sharing: true, screenStreamId: stream.id }) && vt) usage.record('transmitiu');
   // Tracks are sent only after a viewer explicitly subscribes.
   globalThis.ResenhaA11y?.announce('Você começou a transmitir.');
   sfx('share');
@@ -3323,10 +3353,12 @@ function openChatSearch() {
     <ul class="chat-search-results" aria-label="Resultados da busca"></ul></div>`,
     { cls: 'chat-search-dialog', label: 'chat-search-title', onClose: () => { clearTimeout(timer); chatSearchModal = null; } });
   const field = $('#chat-search-input', modal.el), resultsEl = $('.chat-search-results', modal.el), status = $('.chat-search-status', modal.el);
-  let results = [];
+  let results = [], lastQuery = '';
   const render = () => {
     clearTimeout(timer);
     const query = field.value.trim();
+    if (query && query !== lastQuery) usage.record('busca');
+    lastQuery = query;
     const found = searchChat(S.history, query);
     results = found.results;
     status.textContent = !query ? 'Só mensagens desta sala que estão neste aparelho.' : !found.total ? 'Nenhuma mensagem encontrada.' :
@@ -3855,6 +3887,7 @@ function bindAppearance(el, attr = 'data-theme', { animate = true } = {}) {
   };
   const assign = (theme, color) => {
     const alreadyShowing = preview?.theme === theme && preview?.color === color;
+    if (theme !== settings.theme) usage.record('tema_' + theme);
     stopHover(); preview = null; settings.theme = theme; settings.themeColor = color;
     saveSettings();
     if (!alreadyShowing) (animate ? displayAppearance : applyTheme)(theme, color);
@@ -3899,11 +3932,22 @@ function bindAppearance(el, attr = 'data-theme', { animate = true } = {}) {
   }
   return () => { cancel(); if (el.inert) clearTimeout(undoTimer); };
 }
+function usageSettingHTML() {
+  return `<label class="check"><input type="checkbox" id="st-perf" aria-describedby="st-perf-note" ${settings.perfTelemetry !== false ? 'checked' : ''}> Enviar dados anônimos de uso e desempenho</label><p class="muted small settings-switch-note" id="st-perf-note">Contagens por dia, sem nome, sala ou mensagens. No app de computador, também inclui CPU, memória e qualidade da call.</p>`;
+}
+function bindUsageSetting(el) {
+  $('#st-perf', el).onchange = (e) => {
+    settings.perfTelemetry = e.target.checked; saveSettings();
+    if (!e.target.checked) { usage.discard(); perfStop(false); }
+    else { usage.flush(); if (V.joined) perfStart(); }
+  };
+}
 function openViewerSettings(tab) {
   const install = window.ResenhaInstall && !window.ResenhaInstall.standalone();
-  const m = openModal(`<header><div><h2>Configurações</h2><p>Perfil e aparência neste aparelho</p></div><button class="icon-btn" data-close>${icon('x')}</button></header><div class="body"><div class="web-profile-fields"><div class="field"><label for="web-name">Seu nome</label><input id="web-name" maxlength="32" value="${esc(me.name)}"></div><div class="field"><label for="web-color">Cor</label><input id="web-color" type="color" value="${esc(me.color)}"></div></div><div class="field"><label for="web-motion">Reduzir animações</label><select id="web-motion"><option value="auto">Seguir o aparelho</option><option value="yes">Sempre</option><option value="no">Nunca</option></select></div>${WEB_VOICE ? '<button type="button" class="btn" id="web-mic-test">Testar microfone</button>' : ''}${appearanceHTML('data-web-theme')}${install ? '<button class="btn" id="web-install">Instalar na tela inicial</button>' : ''}</div><footer><p class="web-appearance-status" role="status" aria-atomic="true"></p><button class="btn primary" data-close>Pronto</button></footer>`, {cls:'web-settings'});
+  const m = openModal(`<header><div><h2>Configurações</h2><p>Perfil e aparência neste aparelho</p></div><button class="icon-btn" data-close>${icon('x')}</button></header><div class="body"><div class="web-profile-fields"><div class="field"><label for="web-name">Seu nome</label><input id="web-name" maxlength="32" value="${esc(me.name)}"></div><div class="field"><label for="web-color">Cor</label><input id="web-color" type="color" value="${esc(me.color)}"></div></div><div class="field"><label for="web-motion">Reduzir animações</label><select id="web-motion"><option value="auto">Seguir o aparelho</option><option value="yes">Sempre</option><option value="no">Nunca</option></select></div>${WEB_VOICE ? '<button type="button" class="btn" id="web-mic-test">Testar microfone</button>' : ''}${appearanceHTML('data-web-theme')}<div class="field">${usageSettingHTML()}</div>${install ? '<button class="btn" id="web-install">Instalar na tela inicial</button>' : ''}</div><footer><p class="web-appearance-status" role="status" aria-atomic="true"></p><button class="btn primary" data-close>Pronto</button></footer>`, {cls:'web-settings'});
   $('#web-name', m.el).onchange = (e) => { const name = e.target.value.trim(); if (name) { me.name = name; LS.set('profile',me); $('#home-name').value = name; sendProfile(); renderAll(); } };
   $('#web-color', m.el).oninput = (e) => { me.color=e.target.value; LS.set('profile',me); sendProfile(); renderAll(); };
+  bindUsageSetting(m.el);
   const motion = $('#web-motion', m.el);
   motion.value = settings.reduceMotion === 'auto' ? 'auto' : settings.reduceMotion ? 'yes' : 'no';
   motion.onchange = () => { settings.reduceMotion = motion.value === 'auto' ? 'auto' : motion.value === 'yes'; saveSettings(); applyReduceMotion(); };
@@ -3990,7 +4034,7 @@ async function openSettings(tab = 'voz') {
           <label class="check"><input type="checkbox" id="st-ec" ${settings.echoCancellation ? 'checked' : ''}> Cancelamento de eco</label>
           <label class="check"><input type="checkbox" id="st-ag" ${settings.autoGain ? 'checked' : ''}> Ganho automático</label>
           <label class="check"><input type="checkbox" id="st-snd" ${settings.sounds ? 'checked' : ''}> Sons de entrar/sair</label>
-          ${native?.performanceSample ? `<label class="check"><input type="checkbox" id="st-perf" aria-describedby="st-perf-note" ${settings.perfTelemetry !== false ? 'checked' : ''}> Enviar dados anônimos de desempenho</label><p class="muted small settings-switch-note" id="st-perf-note">CPU, memória e qualidade da call. Sem nome, sala, IP ou mensagens. Ajuda a deixar o Resenha mais leve.</p>` : ''}
+          ${usageSettingHTML()}
         </div>
       </div>
       <div class="tp" data-p="filtros">
@@ -4103,7 +4147,7 @@ async function openSettings(tab = 'voz') {
     };
   }
   if ($('#st-glass', el)) $('#st-glass', el).onchange = (e) => { settings.translucent = e.target.checked; saveSettings(); applyWindowMaterial(); };
-  if ($('#st-perf', el)) $('#st-perf', el).onchange = (e) => { settings.perfTelemetry = e.target.checked; saveSettings(); if (!e.target.checked) perfStop(false); else if (V.joined) perfStart(); };
+  if ($('#st-perf', el)) bindUsageSetting(el);
   $('#st-motion', el).onchange = (e) => { const v = e.target.value; settings.reduceMotion = v === 'auto' ? v : v === 'true'; saveSettings(); applyReduceMotion(); syncSkinSoon(); };
   if ($('#st-game-mode', el)) $('#st-game-mode', el).onchange = (e) => {
     settings.gameModeEnabled = e.target.checked; saveSettings(); overlayClient?.syncPreferences();
@@ -4638,6 +4682,7 @@ const gameMode = { active: false };
 function applyGameMode(active) {
   if (gameMode.active === active) return;
   gameMode.active = active;
+  if (active) usage.record('modo_jogo');
   document.documentElement.classList.toggle('game-mode', active);
   const status = $('#st-game-status'); if (status) status.hidden = !active;
   syncBgPaused(); syncSkinSoon(); perfSyncCollection();
@@ -4680,10 +4725,14 @@ document.addEventListener('wheel', (e) => {
   e.preventDefault(); const step = (el.max - el.min) / 20; el.value = Math.max(+el.min, Math.min(+el.max, +el.value - Math.sign(e.deltaY) * step));
   el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
 }, { passive: false });
-overlayClient = createOverlayClient({ native, settings, saveSettings, S, V, isSpeaking, setMuted, setDeafened, applyUserVolume, renderAll, initials, openModal, openSettings, icon, esc, $, $$, toast, applyGameMode }); // ilha por cima do jogo (opcional)
+overlayClient = createOverlayClient({ native, settings, saveSettings, S, V, isSpeaking, setMuted, setDeafened, applyUserVolume, renderAll, initials, openModal, openSettings, icon, esc, $, $$, toast, applyGameMode, onIslandUse: () => usage.record('ilha') }); // ilha por cima do jogo (opcional)
 // Wide windows show the conversation next to the call; narrower ones open it on demand.
 if (innerWidth >= 1180) roomUI.open('chat');
 initHome();
+usage.record('abriu');
+window.addEventListener('online', usage.flush);
+window.addEventListener('storage', e => { if (e.key === 'resenha.settings') settings.perfTelemetry = LS.get('settings', {}).perfTelemetry !== false; });
+setInterval(usage.flush, 60 * 1000);
 overlayClient.start();
 function setMobilePane(pane) {
   $('#main').dataset.mobilePane = pane;
@@ -4732,10 +4781,21 @@ if (WEB_VIEWER) {
   import('./mobile.js').then(m => {
     mobileUI = m.initMobile(window.__resenha);
     if (!pwa) return;
-    if (!field.value) field.value = inviteCode(location.href) || LS.get('pwaLastCode', '');
+    const prefill = (event) => {
+      const code = inviteCode(location.href);
+      if (!code) return false;
+      if (event || !field.value) field.value = code;
+      usage.record('convite');
+      return true;
+    };
+    if (!prefill() && !field.value) field.value = LS.get('pwaLastCode', '');
+    window.addEventListener('hashchange', prefill);
     const enter = () => {
       const code = inviteCode(field.value);
-      if (code) { field.value = code; joinByCode(code, $('#join-pass').value); }
+      if (code) {
+        if (!roomCode(field.value.trim())) usage.record('convite');
+        field.value = code; joinByCode(code, $('#join-pass').value);
+      }
       else $('#home-error').textContent = 'Cole o link do convite ou um código como K7P4-QX9M.';
     };
     if (window.ResenhaEntry) window.ResenhaEntry.ready(enter);

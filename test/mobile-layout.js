@@ -234,6 +234,10 @@ app.whenReady().then(async () => {
     try { await wait(`!!window.__resenha.S.myId`); }
     catch (e) { console.error('Entrada:', await readJoin()); throw e; }
     assert.equal(await ev(`window.__resenha.S.code`), invite);
+    await wait(`(() => {
+      const { counts } = JSON.parse(localStorage.getItem('resenha.uso.diario') || '{}');
+      return counts?.abriu >= 1 && counts?.convite >= 1 && counts?.celular >= 1;
+    })()`);
   };
   const link = `${origin}/#${invite}`;
   await size(...sizes[1]);

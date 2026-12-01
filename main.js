@@ -87,7 +87,7 @@ app.on('child-process-gone', (event, detail) => {
 });
 
 // Só uma janela do Resenha por vez (abrir de novo traz a que está na bandeja)
-if (!TEST_MODE && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+if ((!TEST_MODE || process.env.RESENHA_TEST_INVITE_LOCK === '1') && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
 app.commandLine.appendSwitch('enable-features', 'WebRtcAllowInputVolumeAdjustment');
 // Mostra os IPs reais nos candidatos WebRTC (senão o Chrome esconde atrás de nomes .local e LAN/Radmin falha)
