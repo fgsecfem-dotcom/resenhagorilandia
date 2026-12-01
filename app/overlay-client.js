@@ -105,20 +105,7 @@ export function createOverlayClient(d) {
     });
     $('.ov-on', m.el).onclick = () => { cfg.enabled = true; cfg.trained = true; cfg.seenInvite = true; save(); m.close(); note('Ilha ativada', 'ela aparece quando um jogo estiver em primeiro plano.', 4000); };
   }
-  function maybeInvite() {
-    if (!supported || cfg.seenInvite || cfg.enabled) return;
-    setTimeout(() => {
-      if (!$('#main') || $('#main').classList.contains('hidden') || cfg.seenInvite) return;
-      const m = openModal(`<div class="ov-train"><h2>Novo: a ilha do Resenha</h2>
-        <p>Uma cápsula pequena no canto do jogo mostra quem está falando e qual música toca. Segurando uma tecla, ela fica clicável: você muda a música e o volume de cada pessoa sem sair do jogo.</p>
-        <p class="muted small">É opcional e vem desligada. Não mexe no jogo nem injeta nada: é só uma janela por cima, então não deve incomodar o anti-cheat. Você desliga quando quiser.</p>
-        <footer><button class="btn" data-close>Agora não</button><button class="btn" id="ov-more">Saber mais</button><button class="btn primary" id="ov-try">Experimentar</button></footer></div>`);
-      cfg.seenInvite = true; save();
-      $('#ov-try', m.el).onclick = () => { m.close(); trainingModal(); };
-      $('#ov-more', m.el).onclick = () => { m.close(); d.openSettings('ilha'); };
-    }, 6000);
-  }
-
+  // A ilha não se apresenta mais com um pop-up na primeira abertura: ela fica em Configurações › Overlay no jogo.
   // ---- aba "Ilha" nas configurações ----
   const tabHTML = () => (supported ? '<button type="button" class="tab" data-t="ilha" role="tab" id="st-tab-ilha" aria-controls="st-panel-ilha" tabindex="-1">Overlay no jogo</button>' : '');
   const sel = (id, opts, cur) => `<select id="${id}">${opts.map(([v, t]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
@@ -195,7 +182,7 @@ export function createOverlayClient(d) {
     if (!supported) return;
     let tt; new MutationObserver(() => { clearTimeout(tt); tt = setTimeout(pushTheme, 300); }).observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-theme'] });
     pushTheme();
-    detectKey().then(() => { pushConfig(); sync(true); maybeInvite(); });
+    detectKey().then(() => { pushConfig(); sync(true); });
     music.watch && send({ k: 'music', m: music.overlayInfo?.() || null });
   }
   return { supported, tabHTML, panelHTML, bindPanel, sync, syncSpeaking, start, trainingModal, get cfg() { return cfg; } };
