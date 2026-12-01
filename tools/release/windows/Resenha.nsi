@@ -19,36 +19,42 @@ VIAddVersionKey /LANG=1046 "CompanyName" "${PUBLISHER}"
 VIAddVersionKey /LANG=1046 "LegalCopyright" "${PUBLISHER}"
 
 !ifdef SIGNTOOL
-  ; Assina só os dois executáveis do NSIS, sem tocar nos arquivos do app.
+  ; Assina só os executáveis finais do NSIS; não altera a árvore do Electron.
   !uninstfinalize '"${SIGNTOOL}" sign /a /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "%1"' = 0
   !finalize '"${SIGNTOOL}" sign /a /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "%1"' = 0
 !endif
 
-!include "MUI2.nsh"
-!include "nsDialogs.nsh"
 !include "LogicLib.nsh"
-!include "WinMessages.nsh"
 !include "x64.nsh"
-!define MUI_ICON "${ICON}"
-!define MUI_UNICON "${ICON}"
-!define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\Resenha"
-!define BIN_DIR "$LOCALAPPDATA\Programs\Resenha"
-!define UNINSTALLER "$LOCALAPPDATA\Programs\Resenha-Desinstalar.exe"
-!define START_LINK "$SMPROGRAMS\Resenha\Resenha.lnk"
-!define DESKTOP_LINK "$DESKTOP\Resenha.lnk"
+!define BST_UNCHECKED 0
+!define BST_CHECKED 1
+!include "SetupWindow.nsh"
+LoadLanguageFile "${NSISDIR}\Contrib\Language files\PortugueseBR.nlf"
+Icon "${ICON}"
+UninstallIcon "${ICON}"
+
+!ifdef QA_ISOLATE
+  !define INSTALL_NAME "Resenha-${QA_PROFILE}"
+!else
+  !define INSTALL_NAME "Resenha"
+!endif
+!define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\${INSTALL_NAME}"
+!define BIN_DIR "$LOCALAPPDATA\Programs\${INSTALL_NAME}"
+!define UNINSTALLER "$LOCALAPPDATA\Programs\${INSTALL_NAME}-Desinstalar.exe"
+!define START_DIR "$SMPROGRAMS\${INSTALL_NAME}"
+!define START_LINK "${START_DIR}\Resenha.lnk"
+!define DESKTOP_LINK "$DESKTOP\${INSTALL_NAME}.lnk"
 !ifdef QA_PROFILE
   !define PROFILE_SUFFIX "-${QA_PROFILE}"
+  !define PROTOCOL "Software\Classes\resenha-${QA_PROFILE}"
   !define APP_ARGS "--profile=${QA_PROFILE} --remote-debugging-port=${QA_PORT}"
 !else
   !define PROFILE_SUFFIX ""
+  !define PROTOCOL "Software\Classes\resenha"
   !define APP_ARGS ""
 !endif
 
-Var Choice
 Var Checked
-Var Dialog
-Var Pic
-Var HeadingFont
 Var Stage
 Var Previous
 Var InstallError
@@ -69,74 +75,11 @@ Var ReportHandle
 Var ReportPath
 Var ReportWriteFailed
 
-Page custom InstallPage InstallChoice
-!define MUI_PAGE_HEADER_TEXT "Instalando o Resenha"
-!define MUI_PAGE_HEADER_SUBTEXT "Só um instante. Suas salas e seu perfil não serão alterados."
-!define MUI_PAGE_CUSTOMFUNCTION_SHOW InstallProgress
-!insertmacro MUI_PAGE_INSTFILES
-UninstPage custom un.RemovePage un.RemoveChoice
-!define MUI_PAGE_HEADER_TEXT "Desinstalando o Resenha"
-!define MUI_PAGE_HEADER_SUBTEXT "Removendo o aplicativo e os atalhos deste usuário."
-!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.RemoveProgress
-!insertmacro MUI_UNPAGE_INSTFILES
-!insertmacro MUI_LANGUAGE "PortugueseBR"
-
-!macro TEXT X Y WIDTH HEIGHT VALUE
-  ; Sem WS_EX_TRANSPARENT: o texto também é pintado quando a janela está ao fundo.
-  nsDialogs::CreateControl STATIC ${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS} 0 ${X} ${Y} ${WIDTH} ${HEIGHT} "${VALUE}"
-!macroend
-
-!macro WELCOME_FRAME LABEL TITLE DETAIL
-  nsDialogs::Create 1018
-  Pop $Dialog
-  ${If} $Dialog == error
-    Abort
-  ${EndIf}
-  SetCtlColors $Dialog "" 232222
-  InitPluginsDir
-  File /oname=$PLUGINSDIR\pipoca.ico "${ICON}"
-  ${NSD_CreateIcon} 14u 11u 24u 24u ""
-  Pop $0
-  ${NSD_SetIcon} $0 "$PLUGINSDIR\pipoca.ico" $Pic
-  SetCtlColors $0 F6F4F2 232222
-  !insertmacro TEXT 45u 15u 228u 13u "${LABEL}"
-  Pop $0
-  SetCtlColors $0 F4AE7B 232222
-  !insertmacro TEXT 14u 41u 274u 24u "${TITLE}"
-  Pop $0
-  CreateFont $HeadingFont "Segoe UI" 17 600
-  SendMessage $0 ${WM_SETFONT} $HeadingFont 1
-  SetCtlColors $0 F6F4F2 232222
-  !insertmacro TEXT 14u 71u 271u 25u "${DETAIL}"
-  Pop $0
-  SetCtlColors $0 DBD5D0 232222
-!macroend
-
-!macro PROGRESS_FRAME COPY
-  FindWindow $0 "#32770" "" $HWNDPARENT
-  SetCtlColors $0 "" 232222
-  GetDlgItem $1 $0 1006 ; texto de estado no diálogo InstFiles do NSIS
-  SetCtlColors $1 F6F4F2 232222
-  SendMessage $1 ${WM_SETTEXT} 0 "STR:${COPY}"
-  GetDlgItem $1 $0 1004 ; barra de progresso nativa
-  System::Call 'uxtheme::SetWindowTheme(p $1, w " ", w " ")'
-  SendMessage $1 0x2001 0 0x0043474E ; PBM_SETBKCOLOR, COLORREF em BGR
-  SendMessage $1 0x0409 0 0x007BAEF4 ; PBM_SETBARCOLOR
-!macroend
-
-Function InstallProgress
-  !insertmacro PROGRESS_FRAME "Copiando os arquivos do Resenha…"
-FunctionEnd
-
-Function un.RemoveProgress
-  !insertmacro PROGRESS_FRAME "Removendo os arquivos do Resenha…"
-FunctionEnd
-
-Function un.RemoveStatus
-  FindWindow $0 "#32770" "" $HWNDPARENT
-  GetDlgItem $1 $0 1006
-  SendMessage $1 ${WM_SETTEXT} 0 "STR:$InstallError"
-FunctionEnd
+; Páginas internas do NSIS; ambos os fluxos entram em modo silencioso antes de exibi-las.
+Page instfiles
+UninstPage instfiles
+!insertmacro SetupWindow "" install
+!insertmacro SetupWindow "un." uninstall
 
 ; Escreve os caminhos que ainda existem. Não atravessa links/junções.
 Function un.ListRemaining
@@ -382,25 +325,7 @@ Function .onInit
       StrCpy $Checked ${BST_CHECKED}
     ${EndIf}
   ${EndIf}
-FunctionEnd
-
-Function InstallPage
-  !insertmacro MUI_HEADER_TEXT "Instalar o Resenha" "Disponível só para você. Não precisa de administrador."
-  GetDlgItem $0 $HWNDPARENT 1
-  SendMessage $0 ${WM_SETTEXT} 0 "STR:&Instalar e abrir"
-  !insertmacro WELCOME_FRAME "RESENHA  /  WINDOWS" "O Resenha no seu PC" "Se já usava o ZIP, suas salas e seu perfil continuam aqui. O atalho da área de trabalho é opcional."
-  ${NSD_CreateCheckbox} 14u 107u 270u 15u "Criar também um atalho na área de trabalho"
-  Pop $Choice
-  System::Call 'uxtheme::SetWindowTheme(p $Choice, w " ", w " ")'
-  SetCtlColors $Choice F6F4F2 232222
-  ${NSD_SetState} $Choice $Checked
-  nsDialogs::Show
-  ${NSD_FreeIcon} $Pic
-  System::Call 'gdi32::DeleteObject(p $HeadingFont)'
-FunctionEnd
-
-Function InstallChoice
-  ${NSD_GetState} $Choice $Checked
+  Call Ask
 FunctionEnd
 
 Section "Resenha"
@@ -428,9 +353,7 @@ Section "Resenha"
   IfErrors prepare_failed
   Delete "$Stage"
   IfErrors prepare_failed
-  SetOutPath "$Stage"
-  File /r "${PAYLOAD}\*"
-  IfErrors prepare_failed
+  !include "${PAYLOAD_NSH}"
   WriteUninstaller "$Stage\Resenha-Desinstalar.exe"
   IfErrors prepare_failed
   SetOutPath "$LOCALAPPDATA\Programs"
@@ -459,15 +382,16 @@ Section "Resenha"
   Rename "$INSTDIR\Resenha-Desinstalar.exe" "${UNINSTALLER}"
   IfErrors prepare_failed
   StrCpy $NewUninstaller 1
+  !insertmacro Progress 95
 
   SetOutPath "$INSTDIR"
-  ${IfNot} ${FileExists} "$SMPROGRAMS\Resenha\."
+  ${IfNot} ${FileExists} "${START_DIR}\."
     ClearErrors
-    CreateDirectory "$SMPROGRAMS\Resenha"
+    CreateDirectory "${START_DIR}"
     IfErrors shortcut_failed
     StrCpy $NewStartDir 1
   ${EndIf}
-  !insertmacro InstallLink "${START_LINK}" "$SMPROGRAMS\Resenha" NewStart shortcut_failed
+  !insertmacro InstallLink "${START_LINK}" "${START_DIR}" NewStart shortcut_failed
   ${If} $NewStart != 1
     Push "${START_LINK}"
     Call OwnLink
@@ -535,7 +459,7 @@ Section "Resenha"
       !insertmacro RemoveOwnedLink "" "${START_LINK}" rollback_failed
     ${EndIf}
     ${If} $NewStartDir == 1
-      RMDir "$SMPROGRAMS\Resenha"
+      RMDir "${START_DIR}"
     ${EndIf}
     ${If} $NewUninstaller == 1
       Delete "${UNINSTALLER}"
@@ -563,20 +487,25 @@ Section "Resenha"
   rollback_failed:
     StrCpy $InstallError "$InstallError$\nA restauração ficou incompleta. Confira a pasta $LOCALAPPDATA\Programs e os atalhos.$\n$SavedDesktop"
   show_error:
-    MessageBox MB_OK|MB_ICONSTOP "$InstallError" /SD IDOK
+    Push "E$\n$InstallError"
+    Call Result
     SetErrorLevel 2
     Quit
   install_done:
 SectionEnd
 
 Function .onInstSuccess
-  IfSilent done
-  ${If} $StartOccupied == 1
-    MessageBox MB_OK|MB_ICONINFORMATION "O Resenha foi instalado, mas não criamos um atalho no menu Iniciar porque já existe outro atalho com esse nome. O atalho existente não foi alterado."
+  ${If} $Interactive != 1
+    Return
   ${EndIf}
+  ${If} $StartOccupied == 1
+    Push "W$\nNão criamos o atalho do menu Iniciar porque esse nome já estava em uso. O outro atalho não foi alterado."
+  ${Else}
+    Push "I"
+  ${EndIf}
+  Call Result
   SetOutPath "$INSTDIR"
   Exec '"$INSTDIR\Resenha.exe" ${APP_ARGS}'
-  done:
 FunctionEnd
 
 Function un.onInit
@@ -589,33 +518,11 @@ Function un.onInit
     SetErrorLevel 2
     Quit
   ${EndIf}
-FunctionEnd
-
-Function un.RemovePage
-  !insertmacro MUI_HEADER_TEXT "Desinstalar o Resenha" "Você escolhe o que fazer com seus dados."
-  GetDlgItem $0 $HWNDPARENT 1
-  SendMessage $0 ${WM_SETTEXT} 0 "STR:&Desinstalar"
-  !insertmacro WELCOME_FRAME "RESENHA  /  WINDOWS" "Vai sair do seu PC?" "Por padrão, suas salas e seu perfil ficam no PC, prontos para a próxima instalação."
-  ${NSD_CreateCheckbox} 14u 103u 270u 15u "Apagar também minhas salas, meu perfil e minhas preferências"
-  Pop $Choice
-  System::Call 'uxtheme::SetWindowTheme(p $Choice, w " ", w " ")'
-  SetCtlColors $Choice F6F4F2 232222
-  ${NSD_SetState} $Choice $Checked
-  !insertmacro TEXT 26u 122u 260u 24u "Isso também apaga os dados que a versão portátil (ZIP) usa neste PC. Não dá para desfazer."
-  Pop $0
-  SetCtlColors $0 F4AE7B 232222
-  nsDialogs::Show
-  ${NSD_FreeIcon} $Pic
-  System::Call 'gdi32::DeleteObject(p $HeadingFont)'
-FunctionEnd
-
-Function un.RemoveChoice
-  ${NSD_GetState} $Choice $Checked
+  Call un.Ask
 FunctionEnd
 
 Section "Uninstall"
   SetDetailsPrint none
-  SetAutoClose false
   SetOutPath "$LOCALAPPDATA\Programs"
   ${If} $Checked == ${BST_CHECKED}
     Call un.RemoveData
@@ -623,8 +530,10 @@ Section "Uninstall"
       Goto data_failed
     ${EndIf}
   ${EndIf}
+  !insertmacro Progress 20
   !insertmacro StageOwnedLink "un." "${DESKTOP_LINK}" "$DESKTOP" SavedDesktop remove_link_failed
-  !insertmacro StageOwnedLink "un." "${START_LINK}" "$SMPROGRAMS\Resenha" SavedStart remove_link_failed
+  !insertmacro StageOwnedLink "un." "${START_LINK}" "${START_DIR}" SavedStart remove_link_failed
+  !insertmacro Progress 35
   ${If} ${FileExists} "$INSTDIR\."
     ClearErrors
     GetTempFileName $Previous "$OUTDIR"
@@ -636,6 +545,16 @@ Section "Uninstall"
     RMDir /r "$Previous"
     IfErrors remove_payload_failed
   ${EndIf}
+  !insertmacro Progress 85
+  System::Call 'advapi32::RegOpenKeyExW(p 0x80000001,w "${PROTOCOL}",i 0,i 0x20019,*p.r1)i.r0'
+  ${If} $0 == 0
+    System::Call 'advapi32::RegCloseKey(p r1)'
+    ClearErrors
+    DeleteRegKey HKCU "${PROTOCOL}"
+    IfErrors remove_protocol_failed
+  ${ElseIf} $0 != 2
+    Goto remove_protocol_failed
+  ${EndIf}
   ClearErrors
   Delete "${UNINSTALLER}"
   IfErrors remove_exe_failed
@@ -645,18 +564,21 @@ Section "Uninstall"
   !insertmacro DeleteStagedLink SavedDesktop
   IfErrors remove_backup_failed
   ; Só remove a pasta do menu quando vazia; não toca em outros atalhos.
-  RMDir "$SMPROGRAMS\Resenha"
-  StrCpy $InstallError "Desinstalação concluída."
+  RMDir "${START_DIR}"
+  ${If} $Checked == ${BST_CHECKED}
+    Push "D$\nO aplicativo, os atalhos e os dados foram removidos deste PC."
+  ${Else}
+    Push "D$\nO aplicativo e os atalhos foram removidos. Suas salas e seu perfil continuam neste PC."
+  ${EndIf}
+  Call un.Result
   Goto remove_done
   data_failed:
-    !insertmacro MUI_HEADER_TEXT "Não deu para apagar todos os dados" "Feche o Resenha e os arquivos em uso antes de tentar novamente."
     ${If} $ReportPath != ""
-      MessageBox MB_OK|MB_ICONEXCLAMATION "Alguns dados não foram apagados. O Resenha continua instalado. Feche os arquivos em uso e tente de novo.$\n$\nVeja o que sobrou neste arquivo:$\n$ReportPath" /SD IDOK
+      StrCpy $InstallError "Alguns dados não foram apagados. O Resenha continua instalado. Feche os arquivos em uso e tente de novo.$\n$\nVeja o que sobrou neste arquivo:$\n$ReportPath"
     ${Else}
-      MessageBox MB_OK|MB_ICONEXCLAMATION "Alguns dados não foram apagados. O Resenha continua instalado. Não foi possível gravar a lista. Confira estas pastas, feche os arquivos em uso e tente de novo:$\n$DataLocal$\n$DataHome" /SD IDOK
+      StrCpy $InstallError "Alguns dados não foram apagados. O Resenha continua instalado. Não foi possível gravar a lista. Confira estas pastas, feche os arquivos em uso e tente de novo:$\n$DataLocal$\n$DataHome"
     ${EndIf}
-    SetErrorLevel 2
-    Goto remove_done
+    Goto show_remove_error
   remove_busy:
     StrCpy $InstallError "Feche o Resenha pelo ícone perto do relógio (Sair) e tente novamente."
     Goto remove_failed
@@ -665,6 +587,9 @@ Section "Uninstall"
     Goto remove_failed
   remove_payload_failed:
     StrCpy $InstallError "Alguns arquivos do aplicativo ficaram em $Previous. Remova o bloqueio, apague essa pasta e tente novamente."
+    Goto remove_failed
+  remove_protocol_failed:
+    StrCpy $InstallError "O aplicativo foi removido, mas não deu para retirar o link resenha:// do Windows. Confira as permissões e tente novamente."
     Goto remove_failed
   remove_exe_failed:
     StrCpy $InstallError "O aplicativo foi removido, mas o desinstalador está em uso. Feche o arquivo e tente novamente."
@@ -681,9 +606,9 @@ Section "Uninstall"
   remove_backup_failed:
     StrCpy $InstallError "O Resenha e seus atalhos foram removidos, mas sobraram cópias temporárias de atalhos:$\n$SavedStart$\n$SavedDesktop"
   show_remove_error:
-    MessageBox MB_OK|MB_ICONSTOP "$InstallError" /SD IDOK
+    Push "E$\n$InstallError"
+    Call un.Result
     SetErrorLevel 2
     Quit
   remove_done:
-    Call un.RemoveStatus
 SectionEnd

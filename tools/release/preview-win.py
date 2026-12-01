@@ -20,6 +20,7 @@ def main():
     parser.add_argument('--node', default='node')
     parser.add_argument('--qa-profile')
     parser.add_argument('--qa-port', type=int)
+    parser.add_argument('--qa-isolate', action='store_true', help='Isola também instalação, atalhos e Registro')
     args = parser.parse_args()
     if os.name != 'nt':
         parser.error('Execute a prévia no Windows.')
@@ -49,8 +50,8 @@ def main():
         print('Atenção: a prévia inclui o conteúdo atual de uma worktree com alterações.', flush=True)
     out.mkdir(parents=True, exist_ok=True)
     # O leitor do Windows não vai no git: compila aqui e confere o SHA-256 esperado (falha o build se divergir).
-    subprocess.run(['node', str(ROOT / 'tools/build-island-helper.js')], cwd=ROOT, check=True)
-    env = dict(os.environ, CSC_IDENTITY_AUTO_DISCOVERY='false', RESENHA_MAKENSIS=compiler)
+    subprocess.run([args.node, str(ROOT / 'tools/build-island-helper.js')], cwd=ROOT, check=True)
+    env = dict(os.environ, CSC_IDENTITY_AUTO_DISCOVERY='false', RESENHA_MAKENSIS=compiler, RESENHA_NODE=args.node)
     env.pop('ELECTRON_RUN_AS_NODE', None)
     env.setdefault('ELECTRON_BUILDER_CACHE', str(WORK / 'builder-cache'))
     env.setdefault('npm_config_cache', str(WORK / 'npm-cache'))
@@ -65,6 +66,8 @@ def main():
         cmd = [sys.executable, str(HERE / 'package-win.py'), '--preview', '--source', str(build / 'win-unpacked'), '--output', str(out)]
         if args.qa_profile is not None:
             cmd += ['--qa-profile', args.qa_profile, '--qa-port', str(args.qa_port)]
+        if args.qa_isolate:
+            cmd += ['--qa-isolate']
         subprocess.run(cmd, cwd=ROOT, env=env, check=True)
 
 

@@ -49,7 +49,33 @@ def signing_tool(makensis, *, preview):
     return Path(configured).resolve(strict=True)
 
 
-def make_setup(src, setup, version, meta, *, makensis, signtool, qa_profile=None, qa_port=None):
+def payload_instructions(src):
+    files = [(file, file.stat().st_size) for file in sorted(src.rglob('*')) if file.is_file()]
+    total = max(1, sum(size for _, size in files))
+    copied = last = 0
+    parent = None
+    lines = ['; Gerado de win-unpacked. O ZIP usa a mesma árvore.']
+    for file, size in files:
+        relative = str(file.relative_to(src)).replace('/', '\\')
+        if '${' in relative or any(c in relative for c in (chr(13), chr(10), '"')):
+            raise ValueError(f'Nome incompatível com NSIS: {file.name!r}')
+        if file.parent != parent:
+            subdir = relative.rpartition('\\')[0].replace('$', '$$')
+            lines.append('SetOutPath "$Stage' + ('\\' + subdir if subdir else '') + '"')
+            parent = file.parent
+        # File lê o caminho de origem literalmente; só o destino é expandido no runtime.
+        target = ' "/oname=' + file.name.replace('$', '$$') + '"' if '$' in file.name else ''
+        lines.append(f'File{target} "${{PAYLOAD}}\\{relative}"')
+        copied += size
+        percent = copied * 90 // total
+        if percent >= last + 5 and percent < 90:
+            lines.append(f'!insertmacro Extracted {percent}')
+            last = percent
+    lines.append('!insertmacro Extracted 90')
+    return '\n'.join(lines) + '\n'
+
+
+def make_setup(src, setup, version, meta, *, makensis, signtool, qa_profile=None, qa_port=None, qa_isolate=False):
     file_version = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)(?:[-+].+)?', version)
     if not file_version:
         raise ValueError(f'Versão Windows inválida: {version!r}')
@@ -57,19 +83,39 @@ def make_setup(src, setup, version, meta, *, makensis, signtool, qa_profile=None
     publisher = author.get('name') if isinstance(author, dict) else author
     if not publisher or not re.fullmatch(r"[\w .-]+", publisher) or not re.fullmatch(r'[0-9A-Za-z.+-]+', version):
         raise ValueError('Editor ou versão inválidos para o NSIS.')
-    defines = dict(PAYLOAD=src, SETUP=setup, VERSION=version, PUBLISHER=publisher,
-                   FILE_VERSION='.'.join((*file_version.groups(), '0')), ICON=ROOT / 'app/icon.ico')
-    if qa_profile:
-        defines.update(QA_PROFILE=qa_profile, QA_PORT=str(qa_port))
-    if signtool:
-        defines['SIGNTOOL'] = signtool
-    prefix = '/' if os.name == 'nt' else '-'
-    subprocess.run([makensis, prefix + 'INPUTCHARSET', 'UTF8', prefix + 'WX', prefix + 'V2',
-                    *(f'{prefix}D{k}={v}' for k, v in defines.items()),
-                    str(HERE / 'windows/Resenha.nsi')], check=True)
+    windows = HERE / 'windows'
+    with tempfile.TemporaryDirectory(prefix='setup-ui-', dir=setup.parent) as build:
+        build = Path(build)
+        ui = build / 'Resenha-SetupUI.exe'
+        subprocess.run([os.environ.get('RESENHA_NODE', 'node'), str(windows / 'build-setup-ui.js'), str(ui)], check=True)
+        payload = build / 'Payload.nsh'
+        payload.write_text(payload_instructions(src), encoding='utf-8-sig')
+        defines = dict(PAYLOAD=src, PAYLOAD_NSH=payload, SETUP=setup, SETUP_UI=ui, VERSION=version,
+                       PUBLISHER=publisher, FILE_VERSION='.'.join((*file_version.groups(), '0')),
+                       ICON=ROOT / 'app/icon.ico', LOGO=ROOT / 'app/icon.png', FONT=ROOT / 'app/fonts/Figtree-variable.ttf')
+        if qa_profile:
+            defines.update(QA_PROFILE=qa_profile, QA_PORT=str(qa_port))
+        if qa_isolate:
+            if not qa_profile or not re.fullmatch(r'instalador-[a-zA-Z0-9-]+', qa_profile):
+                raise ValueError('Um Setup isolado exige um perfil instalador-<nome>.')
+            defines['QA_ISOLATE'] = '1'
+        if signtool:
+            defines['SIGNTOOL'] = signtool
+        prefix = '/' if os.name == 'nt' else '-'
+        subprocess.run([makensis, prefix + 'INPUTCHARSET', 'UTF8', prefix + 'WX', prefix + 'V2',
+                        *(f'{prefix}D{k}={v}' for k, v in defines.items()),
+                        str(windows / 'Resenha.nsi')], check=True)
 
 
-def package_windows(src, out, version, *, preview, qa_profile=None, qa_port=None):
+def write_payload_zip(src, output):
+    # Alguns binários oficiais do Electron têm data anterior a 1980 (limite do ZIP).
+    with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED, compresslevel=6, strict_timestamps=False) as archive:
+        for file in sorted(src.rglob('*')):
+            if file.is_file():
+                archive.write(file, 'Resenha/' + file.relative_to(src).as_posix())
+
+
+def package_windows(src, out, version, *, preview, qa_profile=None, qa_port=None, qa_isolate=False):
     zip_name = f'Resenha-{version}-Windows-x64.zip'
     names = ('Resenha-Setup.exe', zip_name, 'SHA256SUMS.txt')
     for name in names:
@@ -83,13 +129,8 @@ def package_windows(src, out, version, *, preview, qa_profile=None, qa_port=None
         tmp = Path(tmp)
         print('== Montagem do Setup e ganchos Authenticode configurados', flush=True)
         make_setup(src, tmp / names[0], version, meta, makensis=makensis, signtool=signtool,
-                   qa_profile=qa_profile, qa_port=qa_port)
-        # O Electron pode chegar com data 01/01/1980 UTC, ainda 1979 no Brasil.
-        with zipfile.ZipFile(tmp / zip_name, 'w', zipfile.ZIP_DEFLATED, compresslevel=6,
-                             strict_timestamps=False) as archive:
-            for file in sorted(src.rglob('*')):
-                if file.is_file():
-                    archive.write(file, 'Resenha/' + file.relative_to(src).as_posix())
+                   qa_profile=qa_profile, qa_port=qa_port, qa_isolate=qa_isolate)
+        write_payload_zip(src, tmp / zip_name)
         print('== SHA256 dos pacotes finais (Windows)', flush=True)
         with (tmp / 'SHA256SUMS.txt').open('w', encoding='utf-8', newline='\n') as sums:
             for name in (zip_name, names[0]):
@@ -113,6 +154,7 @@ def main():
     parser.add_argument('--output', type=Path, help='Pasta de teste, apenas com --preview')
     parser.add_argument('--qa-profile', help='Perfil isolado aberto pelo Setup, apenas para QA local')
     parser.add_argument('--qa-port', type=int, help='Porta CDP do perfil isolado')
+    parser.add_argument('--qa-isolate', action='store_true', help='Isola também instalação, atalhos e Registro; perfil instalador-* obrigatório')
     args = parser.parse_args()
     if args.preview:
         if args.source is None or args.output is None:
@@ -122,10 +164,13 @@ def main():
                 parser.error('Informe juntos --qa-profile (letras, números e hífen) e --qa-port (1024–65535).')
         src, out = args.source.resolve(), args.output.resolve()
         version = json.loads((src / 'resources/app/package.json').read_text(encoding='utf-8'))['version']
-        package_windows(src, out, version, preview=True, qa_profile=args.qa_profile, qa_port=args.qa_port)
+        if args.qa_isolate and not (args.qa_profile or '').startswith('instalador-'):
+            parser.error('--qa-isolate exige --qa-profile instalador-<nome>.')
+        package_windows(src, out, version, preview=True, qa_profile=args.qa_profile, qa_port=args.qa_port,
+                        qa_isolate=args.qa_isolate)
         print('PRÉVIA LOCAL: não publicar.')
     else:
-        if any(v is not None for v in (args.source, args.output, args.qa_profile, args.qa_port)):
+        if args.qa_isolate or any(v is not None for v in (args.source, args.output, args.qa_profile, args.qa_port)):
             parser.error('As opções de teste exigem --preview')
         from common import WIN, OUT, V
         src, out, version = (WIN / 'win-unpacked').resolve(), OUT.resolve(), V
