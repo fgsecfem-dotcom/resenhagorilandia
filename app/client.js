@@ -8,6 +8,7 @@ import { settingsPage, settingsCard, settingsRow, settingsSwitch, settingsRange 
 import { badgeText, createUnread } from './chat-state.js';
 import { mentionMatches, mentionContext, mentionSuggestions } from './chat-mentions.js';
 import { createChatSearch } from './chat-search.js';
+import { bindReactionBar, reactionPills, reactionNotice, updateReactionPills } from './chat-reactions.js';
 import { clientIdentitySecret } from './client-identity.js';
 import { consumeReleaseNews, isRelease30, releaseNews } from './release-news.js';
 import { readVoiceStats, classifyVoice, patchVoiceQuality, micCaptureIssue, micTrackIssue, micLevelIssue, micHint, diagnoseVoice } from './voice-check.js';
@@ -1222,6 +1223,7 @@ function handle(m) {
       for (const cid of Object.keys(S.history)) S.history[cid] = S.history[cid].filter((x) => !isLegacyDJ(x));
       S.unread.retain(textChannels().map(c => c.id)); updateChatBadge();
       S.serverVersion = m.version || 'não informada'; S.features = m.features || [];
+      if (dmPeer) syncDMReactions(dmPeer);
       warnVersionMismatch(m.version);
       rejectPendingCommands('A sala reconectou. Tente enviar novamente.');
       if (!chanById(S.textChannel)) S.textChannel = textChannels()[0]?.id;
@@ -1258,6 +1260,7 @@ function handle(m) {
     }
     case 'command-result': finishCommand(m); break;
     case 'dm': receiveDM(m.msg); break;
+    case 'reaction': receiveReaction(m); break;
     case 'error': toast(m.msg, 'err', 5000); break;
     case 'user-join': if (isLegacyDJ(m.user)) break; if (m.user.id !== S.myId) globalThis.ResenhaA11y?.announce(`${m.user.name} entrou na sala.`); S.users.set(m.user.id, m.user); refreshAuthor(m.user.id); renderAll(); break;
     case 'user-leave': {
@@ -3158,13 +3161,59 @@ function openDM(uid) {
   $('#dm-compose', dmPanel.el).onsubmit = send;
   $('#dm-input', dmPanel.el).onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) send(e); };
   renderDM(); renderFriends(); $('#dm-input', dmPanel.el).focus();
+  syncDMReactions(uid);
 }
 function renderDM() {
   if (!dmPanel) return;
   const box = $('#dm-messages', dmPanel.el);
-  box.innerHTML = (dmHistory()[dmPeer] || []).map((m) => `<div class="dm-bubble ${m.from === S.myId ? 'mine' : ''}"><small>${esc(m.name)} · ${fmtTime(m.ts)}</small>${esc(m.text)}</div>`).join('') || '<div class="muted small">Comece a conversa.</div>';
+  box.innerHTML = (dmHistory()[dmPeer] || []).map((m) => `<div class="dm-bubble ${m.from === S.myId ? 'mine' : ''}" tabindex="0" data-id="${esc(m.id)}"><small>${esc(m.name)} · ${fmtTime(m.ts)}</small>${esc(m.text)}${reactionPillRow(m)}</div>`).join('') || '<div class="muted small">Comece a conversa.</div>';
   box.scrollTop = box.scrollHeight;
   $('#dm-status', dmPanel.el).textContent = S.users.has(dmPeer) ? 'Online nesta sala' : 'Fora da sala — você pode consultar o histórico.';
+}
+
+const supportsReactions = () => Array.isArray(S.features) && S.features.includes('chat-reactions');
+const reactionPillRow = m => `<div class="reaction-pills" aria-live="off">${reactionPills(m.reactions, S.myId)}</div>`;
+let warnedLegacyReactions = false;
+const openReactionBar = bindReactionBar((row, emoji) => {
+  if (!row || !emoji) return;
+  const dm = row.classList.contains('dm-bubble'), id = row.dataset.id;
+  const msg = dm ? dmHistory()[dmPeer]?.find(m => m.id === id) : findMsg(id);
+  if (!msg) return;
+  if (!supportsReactions()) {
+    if (!warnedLegacyReactions) { warnedLegacyReactions = true; toast('Este anfitrião ainda não tem reações. Elas ficam disponíveis quando ele atualizar o Resenha.'); }
+    return;
+  }
+  const active = !(msg.reactions || []).some(r => r.emoji === emoji && r.userId === S.myId);
+  sendCommand('reaction', { id, emoji, active, ...(dm && { dm: true }) }).catch(err => toast(err.message, 'err'));
+});
+function syncDMReactions(peer) {
+  if (!supportsReactions()) return;
+  const ids = (dmHistory()[peer] || []).map(m => m.id);
+  if (ids.length) wsSend({ t: 'dm-reactions', ids });
+}
+function receiveReaction(m) {
+  if (!Array.isArray(m.reactions) || typeof m.id !== 'string') return;
+  let msg, row;
+  if (m.dm === true) {
+    const history = dmHistory();
+    msg = Object.hasOwn(history, m.peer) && history[m.peer].find(x => x.id === m.id);
+    if (!msg || (msg.from !== S.myId && msg.to !== S.myId)) return;
+    msg.reactions = m.reactions;
+    if (!LS.set(dmStorageKey(), history)) traceCommand('dm-storage', 'quota-or-unavailable');
+    if (dmPanel && dmPeer === m.peer) row = $(`.dm-bubble[data-id="${CSS.escape(m.id)}"]`, dmPanel.el);
+  } else {
+    msg = (S.history[m.channelId] || []).find(x => x.id === m.id);
+    if (!msg) return;
+    msg.reactions = m.reactions;
+    if (S.textChannel === m.channelId) row = $(`#msg-list .msg[data-id="${CSS.escape(m.id)}"]`);
+  }
+  updateReactionPills(row, msg, S.myId);
+  if (m.added?.userId === S.myId) document.dispatchEvent(new Event('resenha-reaction'));
+  const notice = reactionNotice(msg, m.added, S.myId);
+  if (!notice || !mayNotify()) return;
+  if (!native || (document.hasFocus() && !document.hidden)) toast(notice);
+  else native.notify?.({ title: notice, body: m.dm ? 'Mensagem privada' : (msg.text || '📎 Anexo'),
+    target: m.dm ? undefined : { room: roomKey(), channelId: msg.channelId, messageId: msg.id } });
 }
 
 // ---------- Menu de volume do usuário (clique direito) ----------
@@ -3379,8 +3428,9 @@ function msgHTML(m, prev) {
   const body = `${m.text ? `<div class="text">${linkify(m.text, m.mentions)}${edited}</div>` : ''}${m.attachments && m.attachments.length ? `<div class="atts">${m.attachments.map(attHTML).join('')}</div>` : ''}`;
   const cls = `msg ${mine ? 'mine' : ''} ${mentionsMe(m) ? 'mentioned' : ''}`;
   const reply = m.replyTo ? `<div class="reply-ref" data-jump="${esc(m.replyTo.id)}">${icon('reply', 14)}<b ${personInk(m.replyTo.color)}>@${esc(m.replyTo.name)}</b><span>${esc(m.replyTo.text)}</span></div>` : '';
-  if (grouped) return `<div class="${cls}" data-id="${esc(m.id)}"><span class="hover-time">${new Date(m.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>${body}${tools}</div>`;
-  return `<div class="${cls} head" data-id="${esc(m.id)}">${reply}${avatarHTML({ id: m.userId, name: m.name, color: m.color, avatar: u.avatar })}<div class="meta"><span class="author" ${personInk(u.nameColor || m.color)}>${esc(m.name)}</span><span class="time">${fmtTime(m.ts)}</span></div>${body}${tools}</div>`;
+  const pills = reactionPillRow(m);
+  if (grouped) return `<div class="${cls}" tabindex="0" data-id="${esc(m.id)}"><span class="hover-time">${new Date(m.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>${body}${pills}${tools}</div>`;
+  return `<div class="${cls} head" tabindex="0" data-id="${esc(m.id)}">${reply}${avatarHTML({ id: m.userId, name: m.name, color: m.color, avatar: u.avatar })}<div class="meta"><span class="author" ${personInk(u.nameColor || m.color)}>${esc(m.name)}</span><span class="time">${fmtTime(m.ts)}</span></div>${body}${pills}${tools}</div>`;
 }
 function renderMessages(keepScroll) {
   renderChatHeader();
@@ -3424,6 +3474,10 @@ function scrollBottom(force) {
 function findMsg(id) { return curMessages().find((m) => m.id === id); }
 function msgAction(action, id) {
   const m = findMsg(id); if (!m) return;
+  if (action === 'react') {
+    const row = $(`#msg-list .msg[data-id="${CSS.escape(id)}"]`);
+    if (row) openReactionBar(row, true);
+  }
   if (action === 'reply') startReply(m);
   if (action === 'mention') insertMention(m.name);
   if (action === 'edit') startEdit(m);
@@ -3467,7 +3521,8 @@ function startEdit(m) {
 function msgMenu(e, id) {
   const m = findMsg(id); if (!m) return;
   const mine = m.userId === S.myId;
-  showMenu(e, `<div class="ctx-item" data-a="reply"><span>Responder</span>${icon('reply', 16)}</div>
+  showMenu(e, `<div class="ctx-item" data-a="react"><span>Reagir</span><span aria-hidden="true">☺</span></div>
+    <div class="ctx-item" data-a="reply"><span>Responder</span>${icon('reply', 16)}</div>
     ${!mine ? `<div class="ctx-item" data-a="mention"><span>Mencionar ${esc(m.name)}</span>${icon('at', 16)}</div>` : ''}
     ${mine ? `<div class="ctx-item" data-a="edit"><span>Editar mensagem</span>${icon('edit', 16)}</div>` : ''}
     ${m.text ? `<div class="ctx-item" data-a="copy"><span>Copiar texto</span>${icon('copy', 16)}</div>` : ''}
@@ -3484,7 +3539,7 @@ function jumpToMessage(channelId, messageId) {
   const el = $(`#msg-list .msg[data-id="${CSS.escape(messageId)}"]`);
   if (!el) { toast('Essa mensagem não está mais no histórico local.'); return false; }
   if (messageHighlight) { clearTimeout(messageHighlight.timer); messageHighlight.el.classList.remove('chat-jump'); }
-  el.tabIndex = -1; el.focus({ preventScroll: true });
+  el.focus({ preventScroll: true });
   el.scrollIntoView({ block: 'center', behavior: 'instant' });
   el.classList.add('chat-jump');
   messageHighlight = { el, timer: setTimeout(() => { el.classList.remove('chat-jump'); messageHighlight = null; }, 2400) };
@@ -3525,7 +3580,7 @@ $('#msg-list').addEventListener('error', (e) => {
   setTimeout(() => { const u = new URL(el.src); const cur = new URL(S.base || u.origin); u.host = cur.host; u.searchParams.set('t', S.token); u.searchParams.set('r', n + 1); el.src = u.toString(); }, 1500 * (n + 1));
 }, true);
 $('#msg-list').addEventListener('contextmenu', (e) => {
-  const el = e.target.closest('.msg'); if (!el || e.target.closest('.edit-box')) return;
+  const el = e.target.closest('.msg'); if (e.defaultPrevented || !el || e.target.closest('.edit-box')) return;
   if (e.target.closest('a, img, video, audio')) return;
   msgMenu(e, el.dataset.id);
 });
