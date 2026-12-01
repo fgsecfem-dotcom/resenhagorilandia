@@ -43,3 +43,6 @@ assert.deepEqual(cameraBox(field, 99), cameraBox(field, 1.5), 'zoom máximo de 1
 assert.deepEqual(cameraBox(field, 0), cameraBox(field, .8), 'zoom mínimo de 80%');
 assert.deepEqual(cameraBox(field, NaN), field, 'zoom inválido volta ao normal');
 console.log('PASS: zoom do Apê mantém centro e respeita os limites');
+const { defaultCamera } = require('../app/skins/ape.js');
+const returned = defaultCamera(); returned.yaw = 30; returned.zoom = 1.4;
+assert.deepEqual(defaultCamera(), { yaw: 0, pitch: 0, zoom: 1 }, 'restauração volta às três coordenadas originais');

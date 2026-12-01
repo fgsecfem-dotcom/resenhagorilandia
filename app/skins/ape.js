@@ -11,12 +11,13 @@
     const xx = scale * cos, xy = depth * sin, yx = -scale * sin, yy = depth * cos, zy = -scale * Math.cos(b);
     return { xx, xy, yx, yy, zy, point: (x, y, z) => [xx * x + yx * y, xy * x + yy * y + zy * z] };
   }
+  const defaultCamera = () => ({ ...orbit(), zoom: 1 });
   const zoomLimit = (value) => limit(value, .8, 1.5, 1);
   function cameraBox([x, y, w, h], zoom) {
     const k = zoomLimit(zoom), width = w / k, height = h / k;
     return [x + (w - width) / 2, y + (h - height) / 2, width, height];
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { orbit, projection, cameraBox }; return; }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { orbit, projection, cameraBox, defaultCamera }; return; }
 
   let uid = 0;
   // Motor isométrico do tema Apê: caixas em coordenadas de mundo (x,y,z), ordenadas por separação real
@@ -830,7 +831,7 @@
       <div class="ap-workarea">
         <section class="ap-center" aria-label="Maquete e transmissão">
           <div class="ap-display">
-            <div class="ap-roomstage"><div class="ap-scene-holder" tabindex="0" role="group" aria-label="Câmera da maquete" aria-describedby="ap-camera-help"><canvas class="ap-orbit-preview" aria-hidden="true" hidden></canvas></div><p class="ap-camera-help" id="ap-camera-help">Arraste ou use as setas · Roda ou + / − para zoom</p></div>
+            <div class="ap-roomstage"><div class="ap-scene-holder" tabindex="0" role="group" aria-label="Câmera da maquete" aria-describedby="ap-camera-help"><canvas class="ap-orbit-preview" aria-hidden="true" hidden></canvas></div><p class="ap-camera-help" id="ap-camera-help">Arraste ou use as setas · Roda ou + / − para zoom</p>${button('reset-view', 'Restaurar vista padrão', 'home', 'ap-camera-reset')}</div>
             <div class="ap-livestage" hidden>
               <div class="ap-screen-space"><div class="ap-screen">
                 <div class="ap-picture"><video autoplay playsinline muted aria-label="Transmissão de tela"></video><div class="ap-connect" role="status">Conectando à transmissão…</div></div>${theaterCat}
@@ -866,7 +867,7 @@
     let model, currentRoom, currentLive, selectedLive = '', chatOpen = false, art, scene, pets, tokenLayer, audienceSVG, tvTarget;
     let artKey, watchKey, lobbyKey, profileKey, roomBadgeKey, chatKey, chatChannel, motionKey, streamState, audienceCount;
     const holder = ui['scene-holder'], preview = $('.ap-orbit-preview');
-    let angle = orbit(), zoom = 1, engine = iso, gesture, orbitFrame = 0, roomId, architecture;
+    let angle = defaultCamera(), zoom = angle.zoom, engine = iso, gesture, orbitFrame = 0, roomId, architecture;
     let bulbs = [], lit = -1, lightTimer = 0;
     const clearLight = () => { clearTimeout(lightTimer); lightTimer = 0; bulbs[lit]?.classList.remove('ap-bulb-lit'); };
     function twinkle() {
@@ -1007,8 +1008,19 @@
       const delta = ev.deltaY * (ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? 120 : 1);
       setZoom(zoom * Math.exp(-limit(delta, -220, 220) / 850));
     }, { signal, passive: false });
+    function resetCamera() {
+      if (!art || blocked()) return;
+      finishOrbit();
+      const defaults = defaultCamera(); zoom = defaults.zoom;
+      if (!setAngle(defaults)) setFraming(art.vb);
+    }
+    on($('.ap-camera-reset'), 'click', resetCamera);
+    on(holder, 'dblclick', ev => {
+      if (!ev.target.closest('[role="button"],button') && !gesture) resetCamera();
+    });
     on(holder, 'keydown', ev => {
       if (ev.target !== holder || blocked() || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      if (ev.key === 'Home') { ev.preventDefault(); resetCamera(); return; }
       if (ev.key === '+' || ev.key === '=' || ev.key === '-' || ev.key === '−') {
         ev.preventDefault(); finishOrbit();
         setZoom(zoom * ((ev.key === '-' || ev.key === '−') ? 1 / 1.12 : 1.12));
@@ -1274,7 +1286,7 @@
         const { call, voice } = model;
         currentRoom = voice.find(ch => ch.here || (call.joined && ch.id === call.channel)) || voice[0];
         if (roomId !== currentRoom?.id) {
-          finishOrbit(); roomId = currentRoom?.id; angle = orbit(); zoom = 1; engine = iso;
+          finishOrbit(); roomId = currentRoom?.id; angle = defaultCamera(); zoom = angle.zoom; engine = iso;
           if (art) setFraming(art.vb);
         }
         const people = currentRoom?.users || [], kind = roomKind(currentRoom?.name);
