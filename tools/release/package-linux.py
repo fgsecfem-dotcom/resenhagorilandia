@@ -20,7 +20,6 @@ Se aparecer um erro sobre "SUID sandbox" (comum no Ubuntu 23.10 ou mais novo), r
 Sem sudo, dá para abrir com ./Resenha/resenha --no-sandbox (menos protegido).
 
 Salas, perfil e configurações ficam em ~/.config/Resenha. No Linux a atualização é manual: baixe a versão nova e substitua a pasta.
-O Spotify dentro do Resenha, por enquanto, só funciona no Windows.
 Montado no Windows a partir do Electron oficial para Linux e ainda não aberto num Linux de verdade.
 '''
 

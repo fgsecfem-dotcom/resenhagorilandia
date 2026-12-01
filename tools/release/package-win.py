@@ -1,4 +1,4 @@
-"""Empacota o ZIP do atualizador e o Setup do mesmo win-unpacked, após EVS."""
+"""Empacota o ZIP do atualizador e o Setup do mesmo win-unpacked."""
 import argparse
 import hashlib
 import json
@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 
 
-def validate_payload(src, version, *, preview):
+def validate_payload(src, version):
     meta = json.loads((src / 'resources/app/package.json').read_text(encoding='utf-8'))
     if meta.get('name') != 'resenha' or meta.get('version') != version:
         raise ValueError('Os arquivos do Resenha não têm a versão esperada.')
@@ -23,9 +23,6 @@ def validate_payload(src, version, *, preview):
         raise ValueError('Layout de release Windows inválido.')
     if (src / 'Resenha-Desinstalar.exe').exists():
         raise ValueError('Resenha-Desinstalar.exe não pertence ao payload do ZIP.')
-    sig = src / 'Resenha.exe.sig'
-    if not preview and (not sig.is_file() or not sig.stat().st_size):
-        raise ValueError('Falta a assinatura EVS (Resenha.exe.sig).')
     return meta
 
 
@@ -52,11 +49,6 @@ def signing_tool(makensis, *, preview):
     return Path(configured).resolve(strict=True)
 
 
-def sign_evs(src):
-    (src / 'electron.exe.sig').unlink(missing_ok=True)
-    subprocess.run([sys.executable, '-m', 'castlabs_evs.vmp', '--no-ask', 'sign-pkg', str(src)], check=True)
-
-
 def make_setup(src, setup, version, meta, *, makensis, signtool, qa_profile=None, qa_port=None):
     file_version = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)(?:[-+].+)?', version)
     if not file_version:
@@ -77,7 +69,7 @@ def make_setup(src, setup, version, meta, *, makensis, signtool, qa_profile=None
                     str(HERE / 'windows/Resenha.nsi')], check=True)
 
 
-def package_windows(src, out, version, *, preview, qa_profile=None, qa_port=None, evs=None):
+def package_windows(src, out, version, *, preview, qa_profile=None, qa_port=None):
     zip_name = f'Resenha-{version}-Windows-x64.zip'
     names = ('Resenha-Setup.exe', zip_name, 'SHA256SUMS.txt')
     for name in names:
@@ -85,10 +77,7 @@ def package_windows(src, out, version, *, preview, qa_profile=None, qa_port=None
             raise FileExistsError(out / name)
     makensis = compiler()
     signtool = signing_tool(makensis, preview=preview)
-    if evs is not None:
-        print('== Assinatura EVS (Windows)', flush=True)
-        evs(src)
-    meta = validate_payload(src, version, preview=preview)
+    meta = validate_payload(src, version)
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.resenha-windows-', dir=out) as tmp:
         tmp = Path(tmp)
@@ -111,15 +100,13 @@ def package_windows(src, out, version, *, preview, qa_profile=None, qa_port=None
             (tmp / name).rename(out / name)
 
 
-def release_windows(src, out, version, *, evs=sign_evs):
-    package_windows(src, out, version, preview=False, evs=evs)
+def release_windows(src, out, version):
+    package_windows(src, out, version, preview=False)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument('--preview', action='store_true', help='Prévia local sem exigir EVS; não publicar.')
-    mode.add_argument('--sign-evs', action='store_true', help='Executa EVS antes de empacotar a release Windows.')
+    parser.add_argument('--preview', action='store_true', help='Prévia local, sem Authenticode; não publicar.')
     parser.add_argument('--source', type=Path, help='win-unpacked de teste, apenas com --preview')
     parser.add_argument('--output', type=Path, help='Pasta de teste, apenas com --preview')
     parser.add_argument('--qa-profile', help='Perfil isolado aberto pelo Setup, apenas para QA local')
@@ -134,16 +121,13 @@ def main():
         src, out = args.source.resolve(), args.output.resolve()
         version = json.loads((src / 'resources/app/package.json').read_text(encoding='utf-8'))['version']
         package_windows(src, out, version, preview=True, qa_profile=args.qa_profile, qa_port=args.qa_port)
-        print('PRÉVIA LOCAL: não publicar. Sem EVS, o Spotify não toca.')
+        print('PRÉVIA LOCAL: não publicar.')
     else:
         if any(v is not None for v in (args.source, args.output, args.qa_profile, args.qa_port)):
             parser.error('As opções de teste exigem --preview')
         from common import WIN, OUT, V
         src, out, version = (WIN / 'win-unpacked').resolve(), OUT.resolve(), V
-        if args.sign_evs:
-            release_windows(src, out, version)
-        else:
-            package_windows(src, out, version, preview=False)
+        release_windows(src, out, version)
 
 
 if __name__ == '__main__':

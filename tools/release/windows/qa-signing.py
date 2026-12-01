@@ -48,7 +48,7 @@ def sign_fake(target):
 
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('zip', type=Path, help='ZIP de prévia completo, sem EVS')
+    parser.add_argument('zip', type=Path, help='ZIP de prévia completo')
     parser.add_argument('compiler', type=Path, help='makensis.exe 3.09+')
     parser.add_argument('legacy', type=Path, help='makensis.exe do cache 3.04')
     parser.add_argument('log', type=Path, help='Novo arquivo de evidências JSONL')
@@ -77,13 +77,6 @@ def run():
         assert (src / 'resources/app/main.js').is_file()
         baseline = {p.relative_to(src).as_posix(): sha(p) for p in src.rglob('*') if p.is_file()}
 
-        def evs_fake(payload):
-            runtime = payload / runtime_path
-            assert not (payload / 'Resenha.exe.sig').exists(), 'forneça um ZIP de prévia sem EVS'
-            sidecar = payload / 'Resenha.exe.sig'
-            sidecar.write_bytes(b'EVS DE TESTE, invalida e nao publicavel\n')
-            record('evs-qa', file=runtime.name, sha256=sha(runtime), sidecar_sha256=sha(sidecar))
-
         legacy = args.legacy.resolve(strict=True)
         modern = args.compiler.resolve(strict=True)
         for exe in (legacy, modern):
@@ -99,27 +92,26 @@ def run():
             return [json.loads(line) for line in log.read_text(encoding='utf-8').splitlines()[index:]]
 
         def check_flow(events, failure):
-            expected = [('evs-qa', None), ('authenticode', 'uninstaller'), ('authenticode', 'setup')]
+            expected = [('authenticode', 'uninstaller'), ('authenticode', 'setup')]
             if failure == 'setup':
                 expected[-1] = ('authenticode-falhou', 'setup')
             elif failure == 'uninstaller':
-                expected = [expected[0], ('authenticode-falhou', 'uninstaller')]
+                expected = [('authenticode-falhou', 'uninstaller')]
             assert [(e['event'], e.get('phase')) for e in events] == expected, events
             assert not any(e.get('sums_exists') for e in events), events
 
-        # As falhas controladas usam uma fixture curta; o sucesso usa todo o ECS.
+        # As falhas controladas usam uma fixture curta; o sucesso usa o pacote inteiro.
         fixture = root / 'tiny'
         (fixture / meta_path.parent).mkdir(parents=True)
         shutil.copy2(src / meta_path, fixture / meta_path)
         shutil.copy2(Path(os.environ['SystemRoot']) / 'System32/notepad.exe', fixture / runtime_path)
         os.environ['RESENHA_MAKENSIS'] = str(modern)
         for phase in ('uninstaller', 'setup'):
-            (fixture / 'Resenha.exe.sig').unlink(missing_ok=True)
             os.environ['QA_SIGN_FAIL'] = phase
             index = len(events_from(0))
             target = root / f'neg-{phase}'
             try:
-                pack.release_windows(fixture, target, version, evs=evs_fake)
+                pack.release_windows(fixture, target, version)
             except subprocess.CalledProcessError as exc:
                 assert exc.returncode != 0 and not list(target.iterdir()), (exc, target)
                 check_flow(events_from(index), phase)
@@ -129,7 +121,7 @@ def run():
         del os.environ['QA_SIGN_FAIL']
         index = len(events_from(0))
         output = root / 'positive'
-        pack.release_windows(src, output, version, evs=evs_fake)
+        pack.release_windows(src, output, version)
         events = events_from(index)
         check_flow(events, None)
         setup = output / 'Resenha-Setup.exe'
@@ -138,8 +130,7 @@ def run():
         sums = dict(line.split('  ', 1)[::-1] for line in sums_file.read_text().splitlines())
         assert sums == {p.name: sha(p) for p in (setup, zip_path)}
         assert sums[setup.name] == events[-1]['after'] != events[-1]['before']
-        assert events[0]['sha256'] == baseline['Resenha.exe']
-        full_hashes = {**baseline, 'Resenha.exe.sig': events[0]['sidecar_sha256']}
+        full_hashes = baseline
         assert full_hashes == {p.relative_to(src).as_posix(): sha(p) for p in src.rglob('*') if p.is_file()}
         with zipfile.ZipFile(zip_path) as archive:
             zip_hashes = {}

@@ -62,7 +62,7 @@ process.env.RESENHA_TEST_UPDATE = '1';''')
  }
 ''')
     main.write_text(text, encoding='utf-8')
-    print(f'Fixture ECS {version}: {source}', flush=True)
+    print(f'Fixture {version}: {source}', flush=True)
     subprocess.run([sys.executable, str(PACK), '--preview', '--source', str(payload), '--output', str(out / version),
                     '--qa-profile', PROFILE, '--qa-port', '9421'], check=True)
 
