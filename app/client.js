@@ -6,7 +6,7 @@ import { createRoomUI } from './room-ui.js';
 import { createMusic } from './music.js';
 import { createOverlayClient } from './overlay-client.js';
 import { clientIdentitySecret } from './client-identity.js';
-import { readVoiceStats, classifyVoice, patchVoiceQuality } from './voice-check.js';
+import { readVoiceStats, classifyVoice, patchVoiceQuality, micCaptureIssue, micTrackIssue, micLevelIssue, micHint, diagnoseVoice } from './voice-check.js';
 // Resenha: cliente (UI + voz WebRTC + chat + DJ). Módulo ES.
 let RnnoiseWorkletNode;
 let roomUI = null;
@@ -1747,7 +1747,7 @@ function skinModel() {
 const skinActions = {
   joinVoice: (id) => joinVoice(id), leaveVoice: () => leaveVoice(),
   toggleMute: () => setMuted(!(V.muted || V.deafened)), toggleDeafen: () => setDeafened(!V.deafened),
-  toggleShare: () => toggleShare(), openDJ: () => openDJPanel(),
+  toggleShare: () => toggleShare(), openDJ: () => openDJPanel(), voiceHelp: () => openVoiceHelp(),
   watch: (uid, on = true) => { if (on && !V.joined && !WEB_VIEWER) return watchChannelLive(uid); setWatching(uid, on); renderAll(); },
   selectText: (id) => selectTextChannel(id),
   send: (text) => { text = String(text || '').trim(); if (!text) return false; input.value = text; sendMessage(); return true; },
@@ -1956,21 +1956,28 @@ function applyVoiceFx() {
     V.fxActive = active;
   }
 }
-async function openMic(attempt = V.voiceAttempt) {
-  // A supressão do navegador fica ligada junto: ela tira ruído constante e o RNNoise cuida do resto
+function micConstraints(device = settings.inputDevice) {
   const c = { echoCancellation: WEB_VIEWER ? true : settings.echoCancellation, noiseSuppression: true, autoGainControl: WEB_VIEWER ? true : settings.autoGain, channelCount: 1, sampleRate: 48000 };
-  if (settings.inputDevice && settings.inputDevice !== 'default') c.deviceId = { exact: settings.inputDevice };
-  let raw;
+  if (device && device !== 'default') c.deviceId = { exact: device };
+  return c;
+}
+async function openMic(attempt = V.voiceAttempt) {
+  const c = micConstraints();
+  let raw, issue = null;
   try { raw = await navigator.mediaDevices.getUserMedia({ audio: c }); }
   catch (e) {
-    if (c.deviceId) { delete c.deviceId; raw = await navigator.mediaDevices.getUserMedia({ audio: c }); toast('Microfone escolhido não encontrado, usando o padrão.'); }
-    else throw e;
+    issue = micCaptureIssue(e);
+    if (attempt === V.voiceAttempt) V.micIssue = issue;
+    if (!c.deviceId || issue !== 'missing') throw e;
+    delete c.deviceId;
+    raw = await navigator.mediaDevices.getUserMedia({ audio: c });
+    if (attempt === V.voiceAttempt) toast('Microfone escolhido não encontrado, usando o padrão.');
   }
   // A newer join or a teardown happened while the device was opening: release this capture.
   if (attempt !== V.voiceAttempt) { raw.getTracks().forEach((t) => t.stop()); return; }
   if (V.src) try { V.src.disconnect(); } catch {}
   if (V.raw) V.raw.getTracks().forEach((t) => t.stop());
-  V.raw = raw;
+  V.raw = raw; V.micIssue = issue;
   V.src = V.ctx.createMediaStreamSource(raw);
   V.src.connect(V.micGain);
   applyNoiseMode();
@@ -1980,18 +1987,152 @@ function applyOutputDevice() {
   for (const c of [V.ctx, sfxCtx, V.outEl]) if (c && c.setSinkId) c.setSinkId(id).catch(() => c.setSinkId('').catch(() => {}));
 }
 
+// É um teste local: não usa a trilha da call nem o filtro de voz.
+function openMicCheck({ first = false, done } = {}) {
+  let stream, ctx, source, loop, monitor, generation = 0, proceed = false;
+  const desc = first ? 'Confira se sua voz entra antes de falar com a galera, ou pule se já estiver tudo certo.' : 'Confira se o aparelho está recebendo sua voz; o som do teste não é enviado à call.';
+  const stop = () => {
+    generation++;
+    clearInterval(loop); loop = null;
+    stream?.getTracks().forEach(track => track.stop()); stream = null;
+    if (ctx) ctx.close().catch(() => {});
+    ctx = source = monitor = null;
+  };
+  const m = openModal(`<header><div><h2 id="mic-check-title">Teste de microfone</h2><p>${desc}</p></div><button class="icon-btn" data-close aria-label="Fechar teste de microfone">${icon('x')}</button></header>
+    <div class="body mic-check-body">
+      <div class="field"><label for="mic-test-input">Microfone</label><select id="mic-test-input"><option value="default">Padrão do aparelho</option></select></div>
+      <div class="mic-check-meter"><label for="mic-test-level" class="small">Nível da sua voz</label><meter id="mic-test-level" min="0" max="1" value="0"></meter><p class="small muted" role="status" id="mic-test-status">Clique em Começar teste e fale normalmente.</p></div>
+      <label class="check"><input id="mic-test-hear" type="checkbox" disabled> Ouvir a mim mesmo (use fone)</label>
+    </div><footer>${first ? '<button class="btn" id="mic-test-skip">Pular e entrar</button>' : '<button class="btn" data-close>Pronto</button>'}<button class="btn primary" id="mic-test-start">Começar teste</button></footer>`,
+    { cls: 'mic-check', label: 'mic-check-title', onClose: () => { stop(); navigator.mediaDevices?.removeEventListener('devicechange', refreshInputs); done?.(proceed); } });
+  const input = $('#mic-test-input', m.el), meter = $('#mic-test-level', m.el), result = $('#mic-test-status', m.el);
+  const start = $('#mic-test-start', m.el), hear = $('#mic-test-hear', m.el), skip = $('#mic-test-skip', m.el);
+  const status = (text) => { if (result.textContent !== text) result.textContent = text; };
+  const refreshInputs = async () => {
+    const devices = await listDevices('audioinput', false);
+    if (m.el.inert || !m.el.isConnected) return;
+    const current = settings.inputDevice || 'default';
+    const options = [new Option('Padrão do aparelho', 'default'), ...devices.map((dev, i) => new Option(dev.label || `Microfone ${i + 1}`, dev.deviceId))];
+    if (!options.some(option => option.value === current)) options.push(new Option('Microfone selecionado (indisponível)', current));
+    input.replaceChildren(...options); input.value = current;
+    if (stream && micTrackIssue(stream.getAudioTracks()[0]) === 'missing') status(micHint('missing'));
+  };
+  navigator.mediaDevices?.addEventListener('devicechange', refreshInputs);
+  refreshInputs();
+  const run = async () => {
+    stop();
+    const revision = generation;
+    const device = settings.inputDevice;
+    hear.checked = false; hear.disabled = true; meter.value = 0;
+    start.textContent = 'Abrindo…'; start.disabled = true;
+    status('Abrindo o microfone…');
+    try {
+      ctx = new AudioContext();
+      const resume = ctx.resume().then(() => true, () => false);
+      const pending = navigator.mediaDevices.getUserMedia({ audio: { ...micConstraints(device), autoGainControl: false, noiseSuppression: false } });
+      const raw = await pending;
+      if (revision !== generation) { raw.getTracks().forEach(track => track.stop()); return; }
+      stream = raw;
+      const ready = await resume;
+      if (revision !== generation) return;
+      if (!ready) throw new Error('Áudio indisponível');
+      const out = settings.outputDevice;
+      if (out && out !== 'default') ctx.setSinkId?.(out).catch(() => {});
+      source = ctx.createMediaStreamSource(raw);
+      const analyser = ctx.createAnalyser(); analyser.fftSize = 512; source.connect(analyser);
+      const track = raw.getAudioTracks()[0];
+      let loudAt = performance.now(), heard = false;
+      const tick = () => {
+        const now = performance.now(), db = level(analyser), issue = micTrackIssue(track);
+        meter.value = issue ? 0 : clamp((db + 65) / 55, 0, 1);
+        if (issue) { status(micHint(issue)); return; }
+        const low = micLevelIssue(db);
+        if (!low) { loudAt = now; heard = true; status('Seu microfone está captando som.'); }
+        else if (now - loudAt > 1800) status(micHint(low));
+        else if (!heard) status('Fale normalmente para ver o nível subir.');
+      };
+      hear.disabled = false; refreshInputs(); tick(); loop = setInterval(tick, 100);
+      if (skip) skip.textContent = 'Entrar na call';
+    } catch (error) {
+      if (revision !== generation) return;
+      stop(); status(micHint(micCaptureIssue(error)));
+      refreshInputs();
+    } finally {
+      if (!m.el.inert && generation <= revision + 1) { start.textContent = 'Testar de novo'; start.disabled = false; }
+    }
+  };
+  start.onclick = run;
+  input.onchange = async () => {
+    settings.inputDevice = input.value; saveSettings();
+    const selected = $('#st-in'); if (selected && [...selected.options].some(opt => opt.value === input.value)) selected.value = input.value;
+    if (V.joined) openMic().catch(error => toast(micHint(micCaptureIssue(error)), 'err'));
+    if (ctx || start.disabled || start.textContent !== 'Começar teste') run();
+  };
+  hear.onchange = () => {
+    if (hear.checked && ctx && source) { monitor = ctx.createGain(); monitor.gain.value = .35; source.connect(monitor).connect(ctx.destination); }
+    else if (monitor) { source.disconnect(monitor); monitor.disconnect(); monitor = null; }
+  };
+  if (skip) skip.onclick = () => { proceed = true; m.close(); };
+}
+
+function restartVoiceIce(p) {
+  if (!p?.pc.restartIce || p.pc.signalingState === 'closed' || performance.now() - (p.lastVoiceRestart ?? -Infinity) < 8000) return false;
+  try { p.pc.restartIce(); p.lastVoiceRestart = performance.now(); return true; } catch { return false; }
+}
+
+async function openVoiceHelp() {
+  if (!V.joined || $('.overlay:not([inert]) > .voice-help')) return;
+  const attempt = V.voiceAttempt;
+  const m = openModal(`<header><h2 id="voice-help-title">Não estão me ouvindo?</h2><button class="icon-btn" data-close aria-label="Fechar diagnóstico">${icon('x')}</button></header>
+    <div class="body"><p role="status" id="voice-help-result">Fale normalmente por um instante…</p></div><footer><button class="btn primary" data-close>Entendi</button></footer>`, { cls: 'voice-help', label: 'voice-help-title' });
+  const active = () => V.joined && attempt === V.voiceAttempt && m.el.isConnected && !m.el.inert;
+  const track = V.raw?.getAudioTracks()[0];
+  let mic = V.micIssue || micTrackIssue(track);
+  if (!micMuted() && !mic && settings.micGain > 0 && V.ctx.state === 'running') {
+    const analyser = V.ctx.createAnalyser(); analyser.fftSize = 512;
+    const source = V.src;
+    let peak = -Infinity;
+    source.connect(analyser);
+    try {
+      for (let i = 0; i < 15 && active() && V.raw?.getAudioTracks()[0] === track && !micTrackIssue(track); i++) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        peak = Math.max(peak, level(analyser));
+        if (!micLevelIssue(peak)) break;
+      }
+      mic = V.micIssue || micTrackIssue(track) || (peak === -Infinity ? null : micLevelIssue(peak));
+    } finally { try { source.disconnect(analyser); } catch {} }
+  }
+  if (!active()) return;
+  const peers = myVoiceUsers().filter(u => u.id !== S.myId && u.id !== DJ_ID).map(u => {
+    const peer = V.peers.get(u.id);
+    return { id: u.id, name: u.name, muted: u.muted, deafened: u.deafened, connection: peer?.pc.connectionState, stats: peer?.voiceStats };
+  });
+  const result = diagnoseVoice({ appMuted: V.muted || V.deafened, ptt: heldMicBlocked(), mic, gain: settings.micGain, peers });
+  const retry = peers.find(p => p.id === result.retryPeer);
+  const restarted = retry && restartVoiceIce(V.peers.get(retry.id));
+  $('#voice-help-result', m.el).textContent = restarted ? `A conexão com ${retry.name} caiu: aguarde enquanto tento reconectar.` : result.text;
+}
+
 async function joinVoice(channelId) {
   channelId = channelId || voiceChannels()[0]?.id;
   if (!channelId) return;
-  if (V.joined && V.channel === channelId) return;
+  if (V.firstMicPrompt || (V.joined && V.channel === channelId)) return;
   if (V.joined) leaveVoice(true);
   const attempt = V.voiceAttempt = (V.voiceAttempt || 0) + 1;
+  if ((!WEB_VIEWER || WEB_VOICE) && S.ws && !LS.get('micCheckSeen', false)) {
+    LS.set('micCheckSeen', true);
+    V.firstMicPrompt = true;
+    let proceed;
+    try { proceed = await new Promise(done => openMicCheck({ first: true, done })); }
+    finally { V.firstMicPrompt = false; }
+    if (!proceed || S.closing || attempt !== V.voiceAttempt) return;
+  }
   try {
     await ensureAudio();
     if (!WEB_VIEWER || WEB_VOICE) await openMic(attempt);
     else V.muted = true;
   } catch (e) {
-    if (attempt === V.voiceAttempt) toast('Não consegui acessar o microfone: ' + (e.message || e.name), 'err', 6000);
+    if (attempt === V.voiceAttempt) toast(micHint(micCaptureIssue(e)), 'err', 6500);
     return;
   }
   // The person left the room or picked another channel while the microphone was starting.
@@ -2191,8 +2332,8 @@ function getPeer(uid) {
   pc.onicecandidate = ({ candidate }) => { if (candidate) sig(uid, { cand: candidate }); };
   pc.oniceconnectionstatechange = () => {
     clearTimeout(p.iceRetry); p.iceRetry = null;
-    if (pc.iceConnectionState === 'failed') { try { pc.restartIce(); } catch {} }
-    if (pc.iceConnectionState === 'disconnected') p.iceRetry = setTimeout(() => { if (pc.iceConnectionState === 'disconnected') try { pc.restartIce(); } catch {} }, 3000);
+    if (pc.iceConnectionState === 'failed') restartVoiceIce(p);
+    if (pc.iceConnectionState === 'disconnected') p.iceRetry = setTimeout(() => { if (pc.iceConnectionState === 'disconnected') restartVoiceIce(p); }, 3000);
   };
   pc.ontrack = (ev) => {
     const stream = ev.streams[0] || new MediaStream([ev.track]);
@@ -2997,11 +3138,11 @@ async function transferHost(uid) {
 }
 
 // ---------- Escolher microfone / saída (clique direito nos botões) ----------
-async function listDevices(kind) {
+async function listDevices(kind, askPermission = true) {
   if (WEB_VIEWER && !navigator.mediaDevices?.enumerateDevices) return [];
   let devs = [];
   try { devs = await navigator.mediaDevices.enumerateDevices(); } catch {}
-  if (!devs.some((d) => d.label)) { try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach((t) => t.stop()); devs = await navigator.mediaDevices.enumerateDevices(); } catch {} }
+  if (askPermission && !devs.some((d) => d.label)) { try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach((t) => t.stop()); devs = await navigator.mediaDevices.enumerateDevices(); } catch {} }
   return devs.filter((d) => d.kind === kind && d.deviceId !== 'default' && d.deviceId !== 'communications');
 }
 async function deviceMenu(e, kind) {
@@ -3700,12 +3841,13 @@ function bindAppearance(el, attr = 'data-theme') {
 }
 function openViewerSettings() {
   const install = window.ResenhaInstall && !window.ResenhaInstall.standalone();
-  const m = openModal(`<header><div><h2>Configurações</h2><p>Perfil e aparência neste aparelho</p></div><button class="icon-btn" data-close>${icon('x')}</button></header><div class="body"><div class="web-profile-fields"><div class="field"><label for="web-name">Seu nome</label><input id="web-name" maxlength="32" value="${esc(me.name)}"></div><div class="field"><label for="web-color">Cor</label><input id="web-color" type="color" value="${esc(me.color)}"></div></div><div class="field"><label for="web-motion">Reduzir animações</label><select id="web-motion"><option value="auto">Seguir o aparelho</option><option value="yes">Sempre</option><option value="no">Nunca</option></select></div>${appearanceHTML('data-web-theme')}${install ? '<button class="btn" id="web-install">Instalar na tela inicial</button>' : ''}</div><footer><p class="web-appearance-status" role="status" aria-atomic="true"></p><button class="btn primary" data-close>Pronto</button></footer>`, {cls:'web-settings'});
+  const m = openModal(`<header><div><h2>Configurações</h2><p>Perfil e aparência neste aparelho</p></div><button class="icon-btn" data-close>${icon('x')}</button></header><div class="body"><div class="web-profile-fields"><div class="field"><label for="web-name">Seu nome</label><input id="web-name" maxlength="32" value="${esc(me.name)}"></div><div class="field"><label for="web-color">Cor</label><input id="web-color" type="color" value="${esc(me.color)}"></div></div><div class="field"><label for="web-motion">Reduzir animações</label><select id="web-motion"><option value="auto">Seguir o aparelho</option><option value="yes">Sempre</option><option value="no">Nunca</option></select></div>${WEB_VOICE ? '<button type="button" class="btn" id="web-mic-test">Testar microfone</button>' : ''}${appearanceHTML('data-web-theme')}${install ? '<button class="btn" id="web-install">Instalar na tela inicial</button>' : ''}</div><footer><p class="web-appearance-status" role="status" aria-atomic="true"></p><button class="btn primary" data-close>Pronto</button></footer>`, {cls:'web-settings'});
   $('#web-name', m.el).onchange = (e) => { const name = e.target.value.trim(); if (name) { me.name = name; LS.set('profile',me); $('#home-name').value = name; sendProfile(); renderAll(); } };
   $('#web-color', m.el).oninput = (e) => { me.color=e.target.value; LS.set('profile',me); sendProfile(); renderAll(); };
   const motion = $('#web-motion', m.el);
   motion.value = settings.reduceMotion === 'auto' ? 'auto' : settings.reduceMotion ? 'yes' : 'no';
   motion.onchange = () => { settings.reduceMotion = motion.value === 'auto' ? 'auto' : motion.value === 'yes'; saveSettings(); applyReduceMotion(); };
+  if (WEB_VOICE) $('#web-mic-test', m.el).onclick = () => openMicCheck();
   if (install) $('#web-install', m.el).onclick = () => mobileUI?.openInstall();
   bindAppearance(m.el, 'data-web-theme');
 }
@@ -3714,8 +3856,8 @@ async function openSettings(tab = 'voz') {
   const opener = document.activeElement;
   if ($('.overlay:not([inert]) > .settings-dialog')) return;
   clearTimeout(pttTimer); setPttPressed(false);
-  const inDevs = await listDevices('audioinput');
-  const outDevs = await listDevices('audiooutput');
+  const inDevs = await listDevices('audioinput', false);
+  const outDevs = await listDevices('audiooutput', false);
   const opt = (list, cur) => `<option value="default">Padrão do Windows</option>` + list.map((d) => `<option value="${esc(d.deviceId)}" ${d.deviceId === cur ? 'selected' : ''}>${esc(d.label || 'Dispositivo')}</option>`).join('');
   const fxBtns = Object.entries(FX).map(([k, f]) => `<button class="fx-btn ${settings.voiceFx === k ? 'sel' : ''}" data-fx="${k}">${esc(f.name)}${f.semis ? `<span>${f.semis > 0 ? '+' : ''}${f.semis}</span>` : ''}</button>`).join('');
   if ($('.overlay:not([inert]) > .settings-dialog')) return;
@@ -3723,6 +3865,7 @@ async function openSettings(tab = 'voz') {
   const tabs = [['voz', 'Voz'], ['filtros', 'Filtros de voz'], ['aparencia', 'Aparência'], ['perfil', 'Perfil'], ...(native ? [['atalhos', 'Atalhos']] : [])];
   let cancelAppearance, cancelShortcutRecording;
   const closeSettingsMic = () => { if (!V.joined && V.src) { V.raw.getTracks().forEach((t) => t.stop()); V.src.disconnect(); V.src = null; V.raw = null; } };
+  const stopFilterMonitor = () => { if (!V.testing) return; V.testing = false; setMonitor(false); closeSettingsMic(); applyNoiseMode(); syncVoiceTimers(); };
   const m = openModal(`<header><h2 id="st-title">Configurações</h2><button class="icon-btn" data-close aria-label="Fechar configurações">${icon('x')}</button></header>
     <div class="tabs" role="tablist" aria-label="Seções de configurações">${tabs.map(tabButton).join('')}${overlayClient ? overlayClient.tabHTML() : ''}</div>
     <div class="body">
@@ -3772,7 +3915,7 @@ async function openSettings(tab = 'voz') {
           <div class="field"><label>Microfone</label><select id="st-in">${opt(inDevs, settings.inputDevice)}</select></div>
           <div class="field"><label>Saída (fone/caixa)</label><select id="st-out">${opt(outDevs, settings.outputDevice)}</select></div>
           <div class="field"><label>Volume do microfone <span id="st-mg-v">${settings.micGain}%</span></label><input type="range" id="st-mg" min="0" max="200" value="${settings.micGain}"></div>
-          <div class="field"><label>Seu microfone agora</label><div class="meter"><div class="lvl"></div><div class="thr"></div></div><div class="small muted" id="st-state"></div></div>
+          <div class="field"><label for="st-mic-test">Confira a entrada</label><button type="button" class="btn" id="st-mic-test">${icon('mic', 16)} Testar microfone</button></div>
         </div>
         <div class="ns-box">
           <label class="check big"><input type="checkbox" id="st-ai" ${settings.aiNoise ? 'checked' : ''}> <span><b>Supressão de ruído com IA</b><br><span class="muted small">Tira teclado, ventilador, cachorro e barulho de fundo. Quando você não está falando, não sai som nenhum.</span></span></label>
@@ -3806,7 +3949,7 @@ async function openSettings(tab = 'voz') {
       ${overlayClient ? overlayClient.panelHTML() : ''}
     </div>
     <div class="settings-undo" hidden><span role="status"></span><button type="button">Desfazer</button></div>
-    <footer><span class="muted small" style="margin-right:auto" id="st-ver"></span>${native ? '<button class="btn" id="st-updates">Atualizações</button>' : ''}<button class="btn primary" data-close>Pronto</button></footer>`, { label: 'st-title', cls: 'settings-dialog', opener, onClose: () => { cancelAppearance?.(); cancelShortcutRecording?.(); V.testing = false; setMonitor(false); closeSettingsMic(); applyNoiseMode(); syncVoiceTimers(); } });
+    <footer><span class="muted small" style="margin-right:auto" id="st-ver"></span>${native ? '<button class="btn" id="st-updates">Atualizações</button>' : ''}<button class="btn primary" data-close>Pronto</button></footer>`, { label: 'st-title', cls: 'settings-dialog', opener, onClose: () => { cancelAppearance?.(); cancelShortcutRecording?.(); stopFilterMonitor(); } });
   const el = m.el;
   overlayClient?.bindPanel(el);
   const tabEls = $$('[role="tab"]', el), panels = $$('[data-p]', el);
@@ -3816,6 +3959,7 @@ async function openSettings(tab = 'voz') {
   }
   const showTab = (t) => {
     if (t !== 'aparencia') cancelAppearance?.();
+    if (t !== 'filtros' && V.testing) { stopFilterMonitor(); $('#st-monitor', el).innerHTML = `${icon('headphones', 16)} Testar: ouvir minha voz`; }
     el.classList.toggle('with-appearance', t === 'aparencia');
     for (const x of tabEls) {
       const on = x.dataset.t === t;
@@ -3860,6 +4004,7 @@ async function openSettings(tab = 'voz') {
   $('#st-banner', el).onclick = () => chooseBanner(() => setTimeout(previewCard, 800));
   $('#st-banner-x', el).onclick = () => removeBanner(() => setTimeout(previewCard, 300));
   const remic = async () => { saveSettings(); if (V.src) { try { await openMic(); } catch (e) { toast('Microfone: ' + e.message, 'err'); } } };
+  $('#st-mic-test', el).onclick = () => openMicCheck();
   $('#st-in', el).onchange = (e) => { settings.inputDevice = e.target.value; remic(); };
   $('#st-out', el).onchange = (e) => { settings.outputDevice = e.target.value; saveSettings(); applyOutputDevice(); };
   $('#st-mg', el).oninput = (e) => { settings.micGain = +e.target.value; $('#st-mg-v', el).textContent = e.target.value + '%'; if (V.micGain) V.micGain.gain.value = settings.micGain / 100; saveSettings(); };
@@ -3893,30 +4038,25 @@ async function openSettings(tab = 'voz') {
   fxUI();
   $$('.fx-btn', el).forEach((b) => b.onclick = () => { settings.voiceFx = b.dataset.fx; saveSettings(); applyVoiceFx(); fxUI(); });
   $('#st-semis', el).oninput = (e) => { settings.pitchSemis = +e.target.value; $('#st-semis-v', el).textContent = (settings.pitchSemis > 0 ? '+' : '') + settings.pitchSemis; saveSettings(); applyVoiceFx(); };
-  $('#st-monitor', el).onclick = () => { setMonitor(!V.monitor); $('#st-monitor', el).classList.toggle('primary', !!V.monitor); $('#st-monitor', el).innerHTML = `${icon('headphones', 16)} ${V.monitor ? 'Parar teste' : 'Testar: ouvir minha voz'}`; };
+  $('#st-monitor', el).onclick = async (e) => {
+    const btn = e.currentTarget;
+    if (V.monitor) stopFilterMonitor();
+    else {
+      btn.disabled = true;
+      const attempt = V.voiceAttempt;
+      try {
+        await ensureAudio();
+        if (el.inert || $('#st-panel-filtros', el).hidden) return;
+        if (!V.src) await openMic(attempt);
+        if (attempt !== V.voiceAttempt || el.inert || $('#st-panel-filtros', el).hidden) { closeSettingsMic(); return; }
+        V.testing = true; applyNoiseMode(); syncVoiceTimers(); setMonitor(true);
+      } catch (error) { toast(micHint(micCaptureIssue(error)), 'err'); }
+      finally { btn.disabled = false; }
+    }
+    btn.innerHTML = `${icon('headphones', 16)} ${V.monitor ? 'Parar teste' : 'Testar: ouvir minha voz'}`;
+  };
   cancelShortcutRecording = bindShortcuts(el);
-  // Medidor
-  try {
-    await ensureAudio();
-    if (el.inert) return;
-    if (!V.src) await openMic();
-    if (el.inert) { if (!V.joined) closeSettingsMic(); return; }
-    V.testing = true; applyNoiseMode(); syncVoiceTimers();
-    const lvl = $('.lvl', el), thr = $('.thr', el), st = $('#st-state', el);
-    const pos = (db) => clamp((db + 80) / 70 * 100, 0, 100) + '%';
-    const tick = () => {
-      if (el.inert || !el.isConnected) return;
-      const ai = settings.aiNoise && (V.rnReady || V.dfnReady);
-      const open = ai ? V.vadOpen : V.gateOpen;
-      lvl.style.width = pos(V.selfLevel);
-      lvl.style.background = open ? 'var(--green)' : '#4e5058';
-      thr.style.display = ai ? 'none' : '';
-      thr.style.left = pos(settings.autoSens ? (V.autoThr ?? -50) : settings.threshold);
-      st.textContent = ai ? (open ? 'Voz detectada: enviando' : 'Sem voz: silêncio') : (open ? 'Enviando' : 'Abaixo da sensibilidade');
-      requestAnimationFrame(tick);
-    };
-    tick();
-  } catch {}
+
 }
 function setMonitor(on) {
   if (!V.ctx) return;
@@ -4336,6 +4476,8 @@ function bind() {
   $('#up-user').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSettings('perfil'); } };
   $('#cc-leave').onclick = () => leaveVoice();
   $('#cc-share').onclick = toggleShare;
+  $('#cc-voice-help').innerHTML = icon('info', 22);
+  $('#cc-voice-help').onclick = openVoiceHelp;
   $('#btn-dj').onclick = openDJPanel;
   $('#side-home').onclick = () => goHome();
   // Canais

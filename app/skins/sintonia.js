@@ -65,6 +65,7 @@
           ${railButton('deafen', 'Áudio', I('headphones'), 'aria-pressed="false"')}
           ${railButton('share', 'Compartilhar tela', I('screen'), 'aria-pressed="false"')}
           ${railButton('dj', 'DJ', I('music'), 'aria-pressed="false"')}
+          ${railButton('voice-help', 'Não estão me ouvindo?', I('info'))}
           ${railButton('leave', 'Sair da call', I('phoneOff'))}
         </div>
         <hr>
@@ -488,6 +489,7 @@
       case 'deafen': actions.toggleDeafen(); break;
       case 'share': actions.toggleShare(); break;
       case 'dj': actions.openDJ(); break;
+      case 'voice-help': actions.voiceHelp(); break;
       case 'leave': actions.leaveVoice(); break;
       case 'voice':
         state.pendingWatch = null;

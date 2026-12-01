@@ -892,7 +892,7 @@
           <div class="ap-tray">
             <button type="button" class="ap-join ap-button" data-ap-join>${I('volume', 19)}<span></span></button>
             <div class="ap-dock" aria-label="Controles da call" hidden>
-              ${button('mute', 'Desligar microfone', 'mic', 'ap-hex-button')}${button('deafen', 'Desligar áudio', 'headphones', 'ap-hex-button')}${button('share', 'Transmitir tela', 'screen', 'ap-hex-button ap-share')}${button('dj', 'Abrir DJ', 'music', 'ap-hex-button')}${button('leave', 'Sair da call', 'phoneOff', 'ap-hex-button ap-leave')}
+              ${button('mute', 'Desligar microfone', 'mic', 'ap-hex-button')}${button('deafen', 'Desligar áudio', 'headphones', 'ap-hex-button')}${button('share', 'Transmitir tela', 'screen', 'ap-hex-button ap-share')}${button('dj', 'Abrir DJ', 'music', 'ap-hex-button')}${button('voice-help', 'Não estão me ouvindo?', 'info', 'ap-hex-button')}${button('leave', 'Sair da call', 'phoneOff', 'ap-hex-button ap-leave')}
             </div>
           </div>
         </section>
@@ -944,6 +944,7 @@
         case 'invite': actions.invite(); break;
         case 'voice': actions.joinVoice(el.dataset.apVoice); break;
         case 'join': if (currentRoom) actions.joinVoice(currentRoom.id); break;
+        case 'voice-help': actions.voiceHelp(); break;
         case 'leave': actions.leaveVoice(); break;
         case 'mute': actions.toggleMute(); break;
         case 'deafen': actions.toggleDeafen(); break;
@@ -975,7 +976,7 @@
         case 'full': if (video.videoWidth) actions.fullscreen(video); break;
       }
     }
-    const controls = '[data-room-menu],[data-uid],[data-ap-home],[data-ap-profile],[data-ap-settings],[data-ap-invite],[data-ap-voice],[data-ap-join],[data-ap-leave],[data-ap-mute],[data-ap-deafen],[data-ap-share],[data-ap-dj],[data-ap-chat],[data-ap-close-chat],[data-ap-text],[data-ap-watch],[data-ap-close-live],[data-ap-full]';
+    const controls = '[data-room-menu],[data-uid],[data-ap-home],[data-ap-profile],[data-ap-settings],[data-ap-invite],[data-ap-voice],[data-ap-join],[data-ap-leave],[data-ap-voice-help],[data-ap-mute],[data-ap-deafen],[data-ap-share],[data-ap-dj],[data-ap-chat],[data-ap-close-chat],[data-ap-text],[data-ap-watch],[data-ap-close-live],[data-ap-full]';
     function click(ev) {
       const el = ev.target.closest(controls);
       if (!el || el.disabled) return;

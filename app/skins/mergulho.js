@@ -99,7 +99,7 @@
         </main>
         <footer class="mg-footer">
           <div class="mg-dock" role="group" aria-label="Controles da sala">
-            ${btn('Menu da sala (Tab)', 'cascade', 'mg-cmd mg-open-menu')}${btn('Silenciar microfone', 'mic', 'mg-cmd mg-mute')}${btn('Desativar áudio', 'headphones', 'mg-cmd mg-deafen')}${btn('Transmitir tela', 'screen', 'mg-cmd mg-share')}${btn('Abrir DJ', 'music', 'mg-cmd mg-music')}${btn('Sair da call', 'phoneOff', 'mg-cmd mg-leave')}
+            ${btn('Menu da sala (Tab)', 'cascade', 'mg-cmd mg-open-menu')}${btn('Silenciar microfone', 'mic', 'mg-cmd mg-mute')}${btn('Desativar áudio', 'headphones', 'mg-cmd mg-deafen')}${btn('Transmitir tela', 'screen', 'mg-cmd mg-share')}${btn('Abrir DJ', 'music', 'mg-cmd mg-music')}${btn('Não estão me ouvindo?', 'info', 'mg-cmd mg-voice-help')}${btn('Sair da call', 'phoneOff', 'mg-cmd mg-leave')}
           </div>
           <button type="button" class="mg-strip" aria-expanded="false" aria-controls="mg-chat" title="Conversa (C)">${glyph('chat', 17)}<b></b><span></span><em hidden></em></button>
           <div class="mg-guide" aria-label="Atalhos"><b>Guia de atalhos</b><span class="mg-shortcuts"><span><kbd>M</kbd> Menu</span><span><kbd>C</kbd> Conversa</span><span class="mg-live-key" hidden><kbd>F</kbd> <span>Ver grande</span></span></span></div>
@@ -370,7 +370,7 @@
       text($('.mg-empty-people'), call.joined ? 'Ninguém neste canal de voz.' : 'Ninguém aguardando fora da call.');
       const dj = $('.mg-dj'); show(dj, call.joined && call.djAvailable);
       dj.classList.toggle('is-playing', !!call.dj); text($('.mg-dj-title b'), call.dj ? 'Tocando agora' : 'Escolher música');
-      for (const [sel, on] of [['.mg-mute', call.joined], ['.mg-deafen', call.joined], ['.mg-share', call.joined && call.canShare], ['.mg-music', call.joined && call.djAvailable], ['.mg-leave', call.joined]]) show($(sel), on);
+      for (const [sel, on] of [['.mg-mute', call.joined], ['.mg-deafen', call.joined], ['.mg-share', call.joined && call.canShare], ['.mg-music', call.joined && call.djAvailable], ['.mg-voice-help', call.joined], ['.mg-leave', call.joined]]) show($(sel), on);
       toggleControl($('.mg-mute'), call.muted, 'mic', 'micOff', 'Silenciar microfone', 'Reativar microfone');
       toggleControl($('.mg-deafen'), call.deafened, 'headphones', 'headphonesOff', 'Desativar áudio', 'Reativar áudio');
       toggleControl($('.mg-share'), call.sharing, 'screen', 'screenOff', 'Transmitir tela', 'Parar transmissão');
@@ -402,7 +402,7 @@
       if (menuOpen) renderMenu();
     }
     $('.mg-room-button').onclick = (e) => actions.roomMenu(e.currentTarget);
-    for (const [selector, action] of [['.mg-invite', 'invite'], ['.mg-profile', 'profile'], ['.mg-mute', 'toggleMute'], ['.mg-deafen', 'toggleDeafen'], ['.mg-share', 'toggleShare'], ['.mg-leave', 'leaveVoice'], ['.mg-music', 'openDJ'], ['.mg-dj', 'openDJ']]) $(selector).onclick = () => actions[action]();
+    for (const [selector, action] of [['.mg-invite', 'invite'], ['.mg-profile', 'profile'], ['.mg-mute', 'toggleMute'], ['.mg-deafen', 'toggleDeafen'], ['.mg-share', 'toggleShare'], ['.mg-voice-help', 'voiceHelp'], ['.mg-leave', 'leaveVoice'], ['.mg-music', 'openDJ'], ['.mg-dj', 'openDJ']]) $(selector).onclick = () => actions[action]();
     $('.mg-menu-close').onclick = () => showMenu(false); $('.mg-chat-close').onclick = () => showChat(false);
     menuButton.onclick = () => showMenu(true); strip.onclick = () => showChat(!chatOpen);
     cascade.addEventListener('pointerover', (e) => {
