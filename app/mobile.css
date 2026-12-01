@@ -158,6 +158,12 @@ html .web-viewer #call .tile.is-screen .live-volume input {
 .web-viewer #chat .right-nav { flex: none; padding: 6px 12px; }
 .web-viewer #chat .right-nav button { min-height: 44px; }
 .web-viewer #chat #chat-online { min-width: 0; }
+.web-viewer #btn-chat-search { width: 44px; height: 44px; }
+.web-viewer .chat-search-dialog .icon-btn { min-width: 44px; min-height: 44px; }
+.web-viewer #modal-root .chat-search-dialog .chat-search-body { overflow: hidden; }
+.web-viewer #chat .pane-heading { min-width: 0; }
+.web-viewer #chat-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (max-width: 430px) { .web-viewer #chat-online .co-label { display: none; } }
 .web-viewer #chat #messages { flex: 1 1 0; min-height: 0; overflow: hidden auto; }
 .web-viewer #chat #composer { flex: none; margin: 4px 10px 8px; padding: 0; min-width: 0; }
 .web-viewer #chat #composer #input { min-width: 44px; min-height: 44px; max-height: min(110px, 24dvh); font-size: 16px; }
