@@ -8,13 +8,12 @@ contextBridge.exposeInMainWorld('resenhaNative', {
   savePerformance: (report) => ipcRenderer.invoke('performance:save',report),
   setWindowColors: (background, foreground) => ipcRenderer.send('window:colors', background, foreground),
   setWindowMaterial: (on) => ipcRenderer.invoke('window:material', !!on),
-  spotify: { status: () => ipcRenderer.invoke('spotify:status'), login: () => ipcRenderer.invoke('spotify:login'), token: () => ipcRenderer.invoke('spotify:token'), logout: () => ipcRenderer.invoke('spotify:logout'), setClientId: (id) => ipcRenderer.invoke('spotify:set-client-id', id) },
   onWindowVisible: (fn) => ipcRenderer.on('window:visible', (e, visible) => fn(visible)),
   windowControl: (action) => ipcRenderer.send('window:control', action),
   setAppIcon: (key, pngs) => ipcRenderer.invoke('app:icon', { key, pngs }),
   onWindowMaximized: (fn) => ipcRenderer.on('window:maximized', (e, maximized) => fn(maximized)),
-  rooms: {locations:()=>ipcRenderer.invoke('rooms:locations'),list:()=>ipcRenderer.invoke('rooms:list'),save:s=>ipcRenderer.invoke('rooms:save',s),import:codes=>ipcRenderer.invoke('rooms:import',codes),inspect:code=>ipcRenderer.invoke('rooms:inspect',code),claim:o=>ipcRenderer.invoke('rooms:claim',o)},
-  hostBackground: value=>ipcRenderer.invoke('window:host-background',value),
+  rooms: {locations:()=>ipcRenderer.invoke('rooms:locations'),list:()=>ipcRenderer.invoke('rooms:list'),save:s=>ipcRenderer.invoke('rooms:save',s),import:codes=>ipcRenderer.invoke('rooms:import',codes),inspect:(code,opts)=>ipcRenderer.invoke('rooms:inspect',code,opts),claim:o=>ipcRenderer.invoke('rooms:claim',o)},
+  quitOnClose: value => ipcRenderer.invoke('window:quit-on-close', value),
   startHost: (opts) => ipcRenderer.invoke('host:start', opts),
   stopHost: (code) => ipcRenderer.invoke('host:stop', code),
   cacheFile: (f) => ipcRenderer.invoke('cache:file', f),
@@ -41,8 +40,10 @@ contextBridge.exposeInMainWorld('resenhaNative', {
     onEvent: (fn) => ipcRenderer.on('overlay:event', (e, ev) => fn(ev)),
   },
   notify: (n) => ipcRenderer.invoke('notify', n),
+  onChatJump: (fn) => ipcRenderer.on('chat:jump', (e, target) => fn(target)),
   download: (url) => ipcRenderer.invoke('download', url),
   voiceState: (st) => ipcRenderer.send('voice-state', st),
+  chatBadge: (count) => ipcRenderer.send('chat:badge', count),
   updateStatus:()=>ipcRenderer.invoke('update:status'),
   updateChannel:channel=>ipcRenderer.invoke('update:channel',channel),
   updateReady:()=>ipcRenderer.invoke('update:ready'),
@@ -53,9 +54,14 @@ contextBridge.exposeInMainWorld('resenhaNative', {
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   version: () => ipcRenderer.invoke('app:version'),
   launchIntent: () => ipcRenderer.invoke('launch:intent'),
+  onInvite(fn) {
+    const receive = () => ipcRenderer.invoke('invite:take').then(code => { if (code) fn(code); }).catch(() => {});
+    ipcRenderer.on('invite:queued', receive);
+    receive();
+  },
   tun: {
     guestStart: (code) => ipcRenderer.invoke('tun:guest-start', code),
-    guestOffer: (sdp, ms) => ipcRenderer.invoke('tun:guest-offer', sdp, ms),
+    guestOffer: (sdp, ms, quick) => ipcRenderer.invoke('tun:guest-offer', sdp, ms, quick),
     hostAnswer: (a) => ipcRenderer.invoke('tun:host-answer', a),
     stop: () => ipcRenderer.invoke('tun:stop'),
     ready: (v) => ipcRenderer.send('tun:ready', v),

@@ -51,7 +51,7 @@ const voiceStats = `const r={}; for (const [id,p] of __resenha.V.peers){ const s
     let A = await cdp(9311), B = await cdp(9312), C = await cdp(9313);
     await sleep(1200);
     const prof = (X, n, c) => X.ev(`localStorage.setItem('resenha.profile', JSON.stringify({name:'${n}',color:'${c}'})); localStorage.setItem('resenha.lastHost', JSON.stringify({name:'sala teste',port:7801})); location.reload();`).catch(() => {});
-    await prof(A, 'Lucas', '#eb459e'); await prof(B, 'Beto', '#57f287'); await prof(C, 'Carla', '#faa61a');
+    await prof(A, 'Ana', '#eb459e'); await prof(B, 'Beto', '#57f287'); await prof(C, 'Carla', '#faa61a');
     await sleep(2500);
     A = await cdp(9311); B = await cdp(9312); C = await cdp(9313);
     await A.ev(`document.querySelector('#btn-host').click()`);

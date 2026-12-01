@@ -8,10 +8,6 @@ const ELECTRON = require(path.join(ROOT, 'node_modules', 'electron'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SHOTS = path.join(__dirname, 'shots'); fs.mkdirSync(SHOTS, { recursive: true });
 
-// yt-dlp já baixado pro perfil de teste (pula o download de 17MB)
-const binSrc = path.join(ROOT, '..', 'resenha-bin-test', 'yt-dlp.exe');
-for (const p of ['testeA']) { const d = path.join(process.env.APPDATA, 'Resenha-' + p, 'bin'); fs.mkdirSync(d, { recursive: true }); if (fs.existsSync(binSrc) && !fs.existsSync(path.join(d, 'yt-dlp.exe'))) fs.copyFileSync(binSrc, path.join(d, 'yt-dlp.exe')); }
-
 function launch(profile, port) {
   const p = spawn(ELECTRON, [ROOT, `--profile=${profile}`, `--remote-debugging-port=${port}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'], { stdio: ['ignore', 'pipe', 'pipe'] });
   p.stdout.on('data', (d) => process.env.V && process.stdout.write(`[${profile}] ${d}`));
@@ -50,7 +46,7 @@ const waitFor = async (X, cond, ms = 20000) => { const t0 = Date.now(); while (D
   try {
     let A = await cdp(9311), B = await cdp(9312);
     await sleep(1200);
-    await A.ev(`localStorage.clear(); localStorage.setItem('resenha.profile', JSON.stringify({name:'Lucas',color:'#eb459e'})); localStorage.setItem('resenha.lastHost', JSON.stringify({name:'gameplay de Deus',port:7801})); location.reload();`).catch(() => {});
+    await A.ev(`localStorage.clear(); localStorage.setItem('resenha.profile', JSON.stringify({name:'Ana',color:'#eb459e'})); localStorage.setItem('resenha.lastHost', JSON.stringify({name:'gameplay de Deus',port:7801})); location.reload();`).catch(() => {});
     await B.ev(`localStorage.clear(); localStorage.setItem('resenha.profile', JSON.stringify({name:'Palhaço Oculto',color:'#57f287'})); location.reload();`).catch(() => {});
     await sleep(2500);
     A = await cdp(9311); B = await cdp(9312);
@@ -77,7 +73,7 @@ const waitFor = async (X, cond, ms = 20000) => { const t0 = Date.now(); while (D
     out.fxParam = await B.ev(`return __resenha.V.fx.parameters.get('pitch').value.toFixed(3)`);
 
     // Chat: mensagem com menção, resposta, edição, exclusão
-    await B.ev(`document.querySelector('#input').value='oi @Lucas, bora?'; await __resenha.sendMessage()`);
+    await B.ev(`document.querySelector('#input').value='oi @Ana, bora?'; await __resenha.sendMessage()`);
     await sleep(500);
     out.mentionA = await A.ev(`const m=document.querySelector('#msg-list .msg:last-child'); return {cls:m.className, mention: m.querySelector('.mention')?.className}`);
     await A.ev(`const id=[...document.querySelectorAll('#msg-list .msg')].pop().dataset.id; __resenha.msgAction('reply', id); document.querySelector('#input').value='bora!'; await __resenha.sendMessage()`);
@@ -129,33 +125,6 @@ const waitFor = async (X, cond, ms = 20000) => { const t0 = Date.now(); while (D
     await sleep(300);
     out.outMenu = await A.ev(`return document.querySelector('#ctx-menu').innerText.split('\\n').filter(Boolean).slice(0,6)`);
     await A.ev(`document.querySelector('#ctx-menu').classList.add('hidden')`);
-
-    // DJ
-    await A.ev(`const c=__resenha.S.channels.find(c=>c.name==='geral'); __resenha.selectTextChannel(c.id); __resenha.summonDJ()`);
-    await sleep(800);
-    out.djUser = await B.ev(`return !!__resenha.S.users.get('dj-resenha') && __resenha.S.users.get('dj-resenha').voiceChannel`);
-    await A.ev(`__resenha.wsSend({t:'dj-add', input:'https://www.youtube.com/watch?v=dQw4w9WgXcQ'}); __resenha.wsSend({t:'dj-add', input:'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT'})`);
-    out.djPlaying = await waitFor(B, `__resenha.S.dj && __resenha.S.dj.current && __resenha.V.djAudio && !__resenha.V.djAudio.paused && __resenha.V.djAudio.currentTime > 0.5`, 90000);
-    await sleep(1500);
-    out.djState = await B.ev(`const d=__resenha.S.dj, a=__resenha.V.djAudio; return {title:d.current&&d.current.title, queue:d.queue.map(q=>q.title), t:a.currentTime.toFixed(1), speaking:__resenha.V.speaking.has('dj-resenha')}`);
-    out.djSyncA = await A.ev(`const a=__resenha.V.djAudio; return a && a.currentTime.toFixed(1)`);
-    await A.shot('06-dj-painel');
-    await A.ev(`document.querySelectorAll('[data-close]').forEach(b=>b.click())`);
-    await sleep(300);
-    await B.shot('07-call-com-dj');
-    // Volume do DJ (cada um no seu)
-    await B.ev(`__resenha.settings.userVolumes['DJ Resenha']=30; __resenha.applyUserVolume('dj-resenha')`);
-    out.djVolB = await B.ev(`return __resenha.V.djGain.gain.value.toFixed(2)`);
-    // Votar pra pular (precisa de 2 de 2)
-    const t1 = await A.ev(`return __resenha.S.dj.current.title`);
-    await A.ev(`__resenha.wsSend({t:'dj-vote-skip'})`); await sleep(500);
-    out.skip1 = await A.ev(`return {votes:__resenha.S.dj.skipVotes.length, needed:__resenha.S.dj.needed, same: __resenha.S.dj.current && __resenha.S.dj.current.title === ${JSON.stringify(t1)}}`);
-    await B.ev(`__resenha.wsSend({t:'dj-vote-skip'})`);
-    await waitFor(A, `__resenha.S.dj.current && __resenha.S.dj.current.title !== ${JSON.stringify(t1)}`, 60000);
-    out.skip2 = await A.ev(`return __resenha.S.dj.current && __resenha.S.dj.current.title`);
-    // Votar pra remover
-    await A.ev(`__resenha.wsSend({t:'dj-vote-kick'})`); await B.ev(`__resenha.wsSend({t:'dj-vote-kick'})`); await sleep(700);
-    out.kicked = await B.ev(`return {active:__resenha.S.dj.active, user:__resenha.S.users.has('dj-resenha'), audio: !__resenha.V.djAudio || __resenha.V.djAudio.paused}`);
 
     // Configurações: aba de filtros
     await B.ev(`__resenha.openSettings('filtros')`); await sleep(600); await B.shot('08-filtros'); await B.ev(`document.querySelectorAll('[data-close]').forEach(b=>b.click())`);

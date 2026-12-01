@@ -1,8 +1,8 @@
 #!/bin/sh
-# Roda os testes do "npm test" um por um com o Electron ECS como Node e mostra só o resultado.
+# Roda os testes do "npm test" um por um com o Electron do projeto como Node e mostra só o resultado.
 # Com Node instalado, "npm test" faz o mesmo.  Uso: sh tools/test.sh [trecho-do-nome]
 R="$(cd "$(dirname "$0")/.." && pwd)"; cd "$R"
-E="${RESENHA_NODE:-$R/../ecs-probe-20261024/runtime/electron.exe}"
+E="${RESENHA_NODE:-$R/node_modules/electron/dist/electron.exe}"
 fail=0
 for t in $(grep -oE 'test/[a-z0-9.-]+\.js' package.json); do
   case "$t" in *"$1"*) ;; *) continue ;; esac

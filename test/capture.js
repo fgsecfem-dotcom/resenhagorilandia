@@ -17,13 +17,14 @@ for (const [build, supported] of [[18363,false],[19040,false],[19041,true],[1904
 }
 const source=fs.readFileSync(require.resolve('../main.js'),'utf8');
 const startupCode=source.slice(source.indexOf('const capturePrefsFile ='),source.indexOf('let captureActive ='));
-for(const [previous,flag,expected] of [[false,false,false],[true,false,true],[false,true,true]]) {
+// 2.3.3: live interrompida e preferência antiga não ligam mais o modo sem placa de vídeo; só o lançador de emergência.
+for(const [previous,flag,expected,prefs] of [[false,false,false],[true,false,false],[true,false,false,{compatibility:true}],[false,true,true]]) {
  const calls=[];
  const ctx=vm.createContext({DATA_DIR:'.',path:require('node:path'),os:{release:()=> '10.0.22631'},process:{platform:'win32',argv:flag?['resenha','--compatibility']:['resenha']},capturePolicy,
-  fs:{readFileSync:(file)=>file.endsWith('capture-state.json')?JSON.stringify({active:previous}):'{}'},
+  fs:{readFileSync:(file)=>file.endsWith('capture-state.json')?JSON.stringify({active:previous}):JSON.stringify(prefs||{})},
   app:{getPath:()=>'.',disableHardwareAcceleration:()=>calls.push('gpu-off'),commandLine:{appendSwitch:name=>calls.push(name)}}});
  vm.runInContext(startupCode,ctx);
- assert.equal(calls.includes('gpu-off'),expected,'recovery/flag decides compatibility before app ready');
+ assert.equal(calls.includes('gpu-off'),expected,'only the emergency flag turns the GPU off');
  assert.equal(calls.includes('disable-accelerated-video-encode'),expected);
 }
 const client=fs.readFileSync(require.resolve('../app/client.js'),'utf8');
@@ -59,3 +60,17 @@ async function handlerTest(audioSupported, requested=true) {
  await handlerTest(true);await handlerTest(false);await handlerTest(true,false);
  console.log('PASS: capture OS policy, compatibility blocks loopback, no thumbnails during capture, one-shot selection');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+
+{
+ const first = {id:'screen:0:0',name:'Tela 1',screen:true};
+ const game = {id:'window:2:0',name:'Jogo',screen:false};
+ const other = {id:'window:7:0',name:'Outra janela',screen:false};
+ const all = [first,other,game];
+ const choose = audioCtx.chooseShareSource;
+ assert.equal(choose(all,'window',{...game,id:'window:old:0'}),game,'encontra a janela reaberta pelo título');
+ assert.equal(choose(all,'window',{...game,id:other.id}),game,'um ID de janela reaproveitado não vence o título salvo');
+ assert.equal(choose([first],'window',game,{fallback:false}),null,'aba explícita não troca a fonte em silêncio');
+ assert.equal(choose([first],'window',game),first,'fonte removida não deixa o seletor preso numa aba vazia');
+ console.log('PASS: seletor restaura a fonte e trata IDs reaproveitados e fontes removidas');
+}

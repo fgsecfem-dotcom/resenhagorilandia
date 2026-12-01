@@ -5,9 +5,16 @@ const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const root = path.join(__dirname, '..'), src = path.join(root, 'app');
 const out = path.resolve(process.argv[process.argv.length - 1]);
 const version = require(path.join(root, 'package.json')).version;
+const background = '#0e0f13';
+const splashSizes = [[375,667,2],[375,812,3],[390,844,3],[393,852,3],[414,896,2],[414,896,3],
+  [428,926,3],[430,932,3],[768,1024,2],[810,1080,2],[820,1180,2],[834,1194,2],[1024,1366,2]];
+const splash = splashSizes.flatMap(([w,h,dpr]) => ['portrait','landscape'].map((orientation) => ({
+  w, h, dpr, orientation, file: `pwa-splash-${w}x${h}-${dpr}-${orientation}.png`,
+})));
 
 // Só o necessário para o navegador (nada de instalador, ícones de Windows/Mac ou janela de inicialização).
-const SKIP = /^(launcher[.-]|pipoca-.*-master\.png$|brand-pipoca\.png$|.*\.ico$|.*\.icns$|icon256\.png$)/;
+// dfn3: filtro de ruído só do PC (22 MB); o celular usa o RNNoise de vendor/ns.
+const SKIP = /^(launcher[.-]|pipoca-.*-master\.png$|brand-pipoca\.png$|.*\.ico$|.*\.icns$|icon256\.png$|dfn3$)/;
 function copyDir(from, to) {
   fs.mkdirSync(to, { recursive: true });
   for (const e of fs.readdirSync(from, { withFileTypes: true })) {
@@ -31,31 +38,52 @@ app.whenReady().then(async () => {
     '<link rel="icon" type="image/png" href="icon.png">\n<link rel="manifest" href="manifest.webmanifest">\n<meta name="theme-color" content="#0e0f13">\n<meta name="mobile-web-app-capable" content="yes">\n<meta name="apple-mobile-web-app-capable" content="yes">\n<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">\n<meta name="apple-mobile-web-app-title" content="Resenha">\n<link rel="apple-touch-icon" href="pwa-icon-180.png">');
   html = html.replace('<script src="tunnel.js"></script>', '<script src="tunnel.js"></script>\n<script src="mqtt.min.js"></script>\n<script src="pwa.js"></script>\n<script src="pwa-boot.js"></script>');
   if (!html.includes('pwa.js')) throw new Error('não achei onde pôr os scripts do PWA no index.html');
+  html = html.replace('</head>', `<meta name="resenha-version" content=${JSON.stringify(version)}>\n</head>`);
+  html = html.replace('</head>', splash.map(({w,h,dpr,orientation,file}) =>
+    `<link rel="apple-touch-startup-image" href="${file}" media="(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${dpr}) and (orientation: ${orientation})">`).join('\n') + '\n</head>');
   fs.writeFileSync(path.join(out, 'index.html'), html);
 
   // Ícones da Pipoquinha (padrão) para a tela inicial do celular.
   const pipoca = fs.readFileSync(path.join(src, 'pipoca.js'), 'utf8');
   const win = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
   await win.loadURL('data:text/html,<body></body>');
-  const pngs = await win.webContents.executeJavaScript(`(async()=>{${pipoca};
-    const draw=async(svg,s)=>{const i=new Image();i.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);await i.decode();const c=document.createElement('canvas');c.width=c.height=s;c.getContext('2d').drawImage(i,0,0,s,s);return c.toDataURL('image/png').split(',')[1];};
-    const full=PIPOCA.pipocaSVG('quentinha',1024);
-    // "maskable": o sistema corta em círculo ou gota; a pipoca fica no centro com folga.
-    const mask=full.replace('<rect width="84" height="84" rx="20"','<rect width="84" height="84" rx="0"').replace('<g fill="#fff8ee">','<g transform="translate(8.4 8.4) scale(.8)"><g fill="#fff8ee">').replace('</svg>','</g></svg>');
-    return {p180:await draw(full,180),p192:await draw(full,192),p512:await draw(full,512),m512:await draw(mask,512)};})()`);
-  for (const [k, f] of [['p180', 'pwa-icon-180.png'], ['p192', 'pwa-icon-192.png'], ['p512', 'pwa-icon-512.png'], ['m512', 'pwa-maskable-512.png']]) fs.writeFileSync(path.join(out, f), Buffer.from(pngs[k], 'base64'));
+  const art = await win.webContents.executeJavaScript(`(async()=>{${pipoca};
+    const load = async (svg) => { const i = new Image(); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); await i.decode(); return i; };
+    const draw = (i, w, h, size, fill) => {
+      const c = document.createElement('canvas'); c.width = w; c.height = h; const ctx = c.getContext('2d');
+      if (fill) { ctx.fillStyle = fill; ctx.fillRect(0, 0, w, h); }
+      ctx.drawImage(i, (w - size) / 2, (h - size) / 2, size, size);
+      return c.toDataURL('image/png').split(',')[1];
+    };
+    const full = PIPOCA.pipocaSVG('quentinha',1024);
+    // Fundo opaco até as bordas e todo o rosto dentro do círculo seguro do sistema.
+    const mask = full.replace('<rect width="84" height="84" rx="20"','<rect width="84" height="84" rx="0"');
+    const i = await load(full), m = await load(mask);
+    const entries = [180,192,512].map(s => ['pwa-icon-' + s + '.png', draw(i,s,s,s)]);
+    entries.push(['pwa-maskable-512.png', draw(m,512,512,512)]);
+    for (const {w,h,dpr,orientation,file} of ${JSON.stringify(splash)}) {
+      const portrait = orientation === 'portrait';
+      entries.push([file, draw(i, (portrait ? w : h) * dpr, (portrait ? h : w) * dpr, 90 * dpr, ${JSON.stringify(background)})]);
+    }
+    return entries;
+  })()`);
+  for (const [file, png] of art) fs.writeFileSync(path.join(out, file), Buffer.from(png, 'base64'));
 
   fs.writeFileSync(path.join(out, 'manifest.webmanifest'), JSON.stringify({
     name: 'Resenha', short_name: 'Resenha', description: 'Call, live e chat com a galera. Entre pelo código da sala.',
-    start_url: './', scope: './', display: 'standalone', orientation: 'any', background_color: '#0e0f13', theme_color: '#0e0f13', lang: 'pt-BR',
+    id: './', start_url: './', scope: './', display: 'standalone', orientation: 'any', background_color: background, theme_color: background, lang: 'pt-BR',
     icons: [{ src: 'pwa-icon-192.png', sizes: '192x192', type: 'image/png' }, { src: 'pwa-icon-512.png', sizes: '512x512', type: 'image/png' }, { src: 'pwa-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }],
   }, null, 2));
 
   // Service worker com a lista de arquivos e uma versão que muda sempre que algum arquivo muda.
-  const files = list(out).filter((f) => f !== 'sw.js');
-  const hash = crypto.createHash('sha256'); for (const f of files.sort()) hash.update(f).update(fs.readFileSync(path.join(out, f)));
+  const files = list(out).sort();
+  const worker = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
+  const hash = crypto.createHash('sha256').update(worker);
+  for (const f of files) hash.update(f).update(fs.readFileSync(path.join(out, f)));
   const tag = version + '-' + hash.digest('hex').slice(0, 10);
-  const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8').replace("'__VERSION__'", JSON.stringify(tag)).replace('__FILES__', JSON.stringify(['', ...files]));
+  // As telas de abertura do iOS são opcionais; não baixar todas para cada aparelho.
+  const shell = files.filter((f) => !f.startsWith('pwa-splash-'));
+  const sw = worker.replace("'__VERSION__'", JSON.stringify(tag)).replace('__FILES__', JSON.stringify(['', ...shell]));
   fs.writeFileSync(path.join(out, 'sw.js'), sw);
   fs.writeFileSync(path.join(out, '.nojekyll'), ''); // GitHub Pages: servir arquivos como estão
   console.log('PWA pronto em', out, '·', files.length, 'arquivos · versão', tag);

@@ -46,13 +46,13 @@ const DRAG = `window.__drag = (src, dst, opts={}) => { const dt = new DataTransf
   const out = {};
   try {
     let A = await cdp(9331); await sleep(1000);
-    await A.ev(`localStorage.setItem('resenha.profile', JSON.stringify({name:'Lucas',color:'#eb459e'})); localStorage.setItem('resenha.lastHost', JSON.stringify({name:'visual',port:7850})); location.reload();`).catch(() => {});
+    await A.ev(`localStorage.setItem('resenha.profile', JSON.stringify({name:'Ana',color:'#eb459e'})); localStorage.setItem('resenha.lastHost', JSON.stringify({name:'visual',port:7850})); location.reload();`).catch(() => {});
     await sleep(2000); A = await cdp(9331);
     await A.ev(DRAG);
     await A.ev(`document.querySelector('#btn-host').click()`); await sleep(2500);
     await A.ev(`document.querySelectorAll('[data-close]').forEach(b=>b.click())`);
     await A.ev(`__resenha.wsSend({t:'ch-create',type:'text',name:'memes'}); __resenha.wsSend({t:'ch-create',type:'text',name:'clips'}); __resenha.wsSend({t:'ch-create',type:'voice',name:'Jogando CS'})`);
-    await A.ev(`document.querySelector('#input').value='mensagem de teste @Lucas'; await __resenha.sendMessage(); await __resenha.joinVoice('lobby')`);
+    await A.ev(`document.querySelector('#input').value='mensagem de teste @Ana'; await __resenha.sendMessage(); await __resenha.joinVoice('lobby')`);
     await sleep(1000);
 
     // 1) Bug do print: select com nome de microfone gigante não pode estourar a largura

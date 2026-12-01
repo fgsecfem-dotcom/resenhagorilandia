@@ -4,8 +4,10 @@
 // Aqui o navegador "fala" HTTP e WebSocket por dentro desses canais. Fotos e anexos passam pelo service worker (sw.js).
 'use strict';
 (() => {
-  const SIGNAL_URL = 'wss://resenha-signal.resenha-signal.workers.dev/ws'; // descoberta própria; MQTT público de reserva
-  const BROKERS = [SIGNAL_URL, 'wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081'];
+  const SIGNAL_URL = 'wss://resenha-signal.resenhagorilandia.workers.dev/ws'; // descoberta própria (conta do Felipe); MQTT público de reserva
+  const LEGACY_SIGNAL_URL = 'wss://resenha-signal.resenha-signal.workers.dev/ws'; // TRANSIÇÃO: Worker antigo, para achar salas de quem ainda está na 2.5
+  const RELAYS = [SIGNAL_URL, LEGACY_SIGNAL_URL];
+  const BROKERS = [...RELAYS, 'wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081'];
   const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];
   const CHUNK = 16 * 1024, enc = new TextEncoder(), dec = new TextDecoder();
   const norm = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -48,7 +50,7 @@
     };
     const open_ = open;
     const clients = BROKERS.map((url) => {
-      if (url === SIGNAL_URL) return relay(url);
+      if (RELAYS.includes(url)) return relay(url);
       const c = window.mqtt.connect(url, { connectTimeout: 8000, reconnectPeriod: 3000, keepalive: 30, clean: true, clientId: 'rs_' + rnd(6) });
       c.on('connect', () => c.subscribe(topic, { qos: 0 }));
       c.on('message', async (t, payload) => { if (t !== topic) return; const m = await open(payload); if (!m || !m.mid || seen.has(m.mid)) return; seen.add(m.mid); onMsg(m); });
@@ -68,48 +70,105 @@
   });
 
   // ---------- Túnel até o anfitrião ----------
-  let tunnel = null; // { pc, ctl, seq, code }
-  async function connectTunnel(code, onStatus = () => {}, { attempts = 3, timeoutMs = 20000 } = {}) {
+  let tunnel = null, connecting = null;
+  async function connectTunnel(code, onStatus = () => {}, { attempts = 3, timeoutMs = 20000, signal: external, quick = false } = {}) {
+    external?.throwIfAborted();
     closeTunnel();
-    const peerId = rnd(6); let pending = null;
-    const signal = await makeSignal(code, (m) => { if (m.t === 'answer' && m.to === peerId && pending && m.nonce === pending.nonce) { const p = pending; pending = null; p.resolve(m.sdp); } });
+    const controller = new AbortController(), cancellation = controller.signal;
+    connecting = controller;
+    const abort = () => controller.abort();
+    external?.addEventListener('abort', abort, { once: true });
+    const peerId = rnd(6); let pending, signal, pc;
     try {
+      signal = await makeSignal(code, (m) => {
+        if (!pending) return;
+        if (m.t === 'host' && m.hostId) pending.heardHost = true;
+        if (m.t === 'answer' && m.to === peerId && m.nonce === pending.nonce) pending.finish({ sdp: m.sdp });
+      });
       for (let attempt = 1; attempt <= attempts; attempt++) {
+        cancellation.throwIfAborted();
         onStatus(attempt === 1 ? 'Procurando a sala...' : `Tentando de novo (${attempt}/${attempts})...`);
-        const pc = new RTCPeerConnection({ iceServers: ICE });
+        const turn = (await window.ResenhaTurn?.load(1500)) || [];
+        cancellation.throwIfAborted();
+        pc = new RTCPeerConnection({ iceServers: [...ICE, ...turn] });
         const ctl = pc.createDataChannel('ctl');
         await pc.setLocalDescription(await pc.createOffer());
-        await gatherDone(pc);
-        const nonce = rnd(6), t0 = Date.now();
-        while (!signal.connected() && Date.now() - t0 < timeoutMs) await sleep(200);
-        if (!signal.connected()) { pc.close(); throw new Error('nobroker'); }
+        await abortable(cancellation, gatherDone(pc, turn.length ? 2500 : 4000));
+        const nonce = rnd(6), t0 = Date.now(), fast = quick && attempt === 1;
         const answer = await new Promise((resolve) => {
-          pending = { nonce, resolve };
+          let timer, quietSince = null;
+          const offer = { nonce, heardHost: false, finish(result) {
+            clearTimeout(timer); cancellation.removeEventListener('abort', cancelled);
+            if (pending === offer) pending = null;
+            resolve(result);
+          } };
+          function cancelled() { offer.finish({ error: 'cancelado' }); }
+          pending = offer;
+          cancellation.addEventListener('abort', cancelled, { once: true });
           const tick = () => {
-            if (!pending || pending.nonce !== nonce) return;
-            if (Date.now() - t0 > timeoutMs) { pending = null; return resolve(null); }
-            signal.send({ t: 'join', from: peerId, nonce, sdp: { type: 'offer', sdp: pc.localDescription.sdp } });
-            setTimeout(tick, 1200);
+            if (cancellation.aborted) return cancelled();
+            const now = Date.now(), connected = signal.connected();
+            if (now - t0 >= timeoutMs) return offer.finish({ error: !connected ? 'nobroker' : offer.heardHost ? 'p2p' : 'notfound' });
+            if (connected) {
+              quietSince ??= now;
+              if (fast && !offer.heardHost && now - quietSince >= 3000) return offer.finish({ error: 'notfound' });
+              if (fast && !offer.heardHost) void signal.send({ t: 'probe' }).catch(() => {});
+              void signal.send({ t: 'join', from: peerId, nonce, sdp: { type: 'offer', sdp: pc.localDescription.sdp } }).catch(() => {});
+            } else quietSince = null;
+            timer = setTimeout(tick, connected ? (fast ? 500 : 1200) : 200);
           };
           tick();
         });
-        if (!answer) { pc.close(); if (attempt === attempts) throw new Error('notfound'); continue; }
+        cancellation.throwIfAborted();
+        if (!answer.sdp) {
+          pc.close(); pc = null;
+          if (answer.error === 'nobroker' || (fast && answer.error === 'notfound') || attempt === attempts) throw new Error(answer.error);
+          continue;
+        }
         onStatus('Sala encontrada, conectando...');
-        await pc.setRemoteDescription(answer);
-        const ok = await new Promise((res) => {
-          const t = setTimeout(() => res(false), 15000);
-          const chk = () => { if (ctl.readyState === 'open') { clearTimeout(t); res(true); } else if (pc.connectionState === 'failed') { clearTimeout(t); res(false); } };
-          ctl.onopen = chk; pc.onconnectionstatechange = chk; chk();
+        await pc.setRemoteDescription(answer.sdp);
+        const ok = await new Promise(resolve => {
+          const t = setTimeout(() => finish(false), 15000);
+          const stop = () => finish(false);
+          const chk = () => {
+            if (ctl.readyState === 'open') finish(true);
+            else if (pc.connectionState === 'failed') finish(false);
+          };
+          function finish(value) {
+            clearTimeout(t); cancellation.removeEventListener('abort', stop);
+            ctl.onopen = null; pc.onconnectionstatechange = null; resolve(value);
+          }
+          cancellation.addEventListener('abort', stop, { once: true });
+          ctl.onopen = chk; pc.onconnectionstatechange = chk;
+          if (cancellation.aborted) stop(); else chk();
         });
-        if (!ok) { pc.close(); if (attempt === attempts) throw new Error('p2p'); continue; }
-        tunnel = { pc, ctl, seq: 0, code: norm(code) };
-        pc.onconnectionstatechange = () => log('túnel', pc.connectionState);
+        cancellation.throwIfAborted();
+        if (!ok) { pc.close(); pc = null; if (attempt === attempts) throw new Error('p2p'); continue; }
+        const connectedPC = pc;
+        tunnel = { pc: connectedPC, ctl, seq: 0, code: norm(code) };
+        pc = null;
+        connectedPC.onconnectionstatechange = () => log('túnel', connectedPC.connectionState);
         log('túnel pronto');
         return tunnel;
       }
-    } finally { signal.close(); }
+    } finally {
+      external?.removeEventListener('abort', abort);
+      pc?.close(); signal?.close();
+      if (connecting === controller) connecting = null;
+    }
   }
-  function closeTunnel() { if (tunnel) { try { tunnel.pc.close(); } catch {} tunnel = null; } }
+  function abortable(signal, operation) {
+    return new Promise((resolve, reject) => {
+      const abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+      operation.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+      if (signal.aborted) abort();
+    });
+  }
+  function closeTunnel() {
+    connecting?.abort();
+    if (tunnel) { try { tunnel.pc.close(); } catch {} tunnel = null; }
+  }
   const alive = () => !!tunnel && tunnel.ctl.readyState === 'open' && tunnel.pc.connectionState !== 'failed';
 
   // Um canal = uma conexão TCP com o servidor da sala, no PC do anfitrião.
@@ -144,12 +203,18 @@
     }
     return concat(out);
   }
-  function http({ method = 'GET', path = '/', headers = [], body = null }) {
+  function http({ method = 'GET', path = '/', headers = [], body = null, signal }) {
     return new Promise((resolve, reject) => {
+      signal?.throwIfAborted();
       let s; try { s = openStream('h'); } catch (e) { return reject(e); }
       const parts = []; let got = 0, head = null, done = false;
+      const abort = () => fail(signal.reason);
+      const timer = setTimeout(() => fail(new Error('tempo esgotado')), signal ? 7000 : 120000);
+      signal?.addEventListener('abort', abort, { once: true });
+      const cleanup = () => { done = true; clearTimeout(timer); signal?.removeEventListener('abort', abort); s.close(); };
+      function fail(err) { if (!done) { cleanup(); reject(err); } }
       const finish = () => {
-        if (done) return; done = true; s.close();
+        if (done) return; cleanup();
         const all = concat(parts); head = head || parseHead(all);
         if (!head) return reject(new Error('resposta inválida'));
         let b = all.subarray(head.bodyStart);
@@ -165,8 +230,44 @@
       s.onClose = finish;
       const lines = [`${method} ${path} HTTP/1.1`, 'Host: resenha', 'Connection: close', ...headers.filter(([k]) => !/^(host|connection|content-length)$/i.test(k)).map(([k, v]) => `${k}: ${v}`)];
       if (body) lines.push('Content-Length: ' + body.byteLength);
-      s.write(concat([enc.encode(lines.join('\r\n') + '\r\n\r\n'), ...(body ? [new Uint8Array(body)] : [])])).catch(reject);
-      setTimeout(() => { if (!done) { done = true; s.close(); reject(new Error('tempo esgotado')); } }, 120000);
+      const crlf = String.fromCharCode(13, 10);
+      s.write(concat([enc.encode(lines.join(crlf) + crlf + crlf), ...(body ? [new Uint8Array(body)] : [])])).catch(fail);
+    });
+  }
+
+  // Mesma coisa, mas entrega o corpo aos pedaços: um vídeo de 1 GB não pode ficar inteiro na memória do celular.
+  // O prazo só corre enquanto nada chega (download longo e contínuo não é cortado no meio).
+  function httpStream({ method = 'GET', path = '/', headers = [], body = null }, onHead, onChunk) {
+    return new Promise((resolve, reject) => {
+      let s; try { s = openStream('h'); } catch (e) { return reject(e); }
+      let pending = [], head = null, len = NaN, sent = 0, chunked = false, done = false, idle = 0;
+      const stop = (err) => { if (done) return; done = true; clearTimeout(idle); s.close(); err ? reject(err) : resolve(); };
+      const arm = () => { clearTimeout(idle); idle = setTimeout(() => stop(new Error('tempo esgotado')), 60000); };
+      const emit = (part) => { if (!part.length) return; sent += part.length; onChunk(part); };
+      s.onData = (d) => {
+        if (done) return; arm();
+        if (!head) {
+          pending.push(d); const all = concat(pending); head = parseHead(all); if (!head) return;
+          pending = [all.subarray(head.bodyStart)];
+          chunked = head.headers.some(([k, v]) => k === 'transfer-encoding' && /chunked/i.test(v));
+          len = Number(head.headers.find(([k]) => k === 'content-length')?.[1]);
+          onHead({ status: head.status, statusText: head.statusText, headers: head.headers.filter(([k]) => !['transfer-encoding', 'connection'].includes(k)) });
+          if (chunked) return; // raro aqui (o servidor manda o tamanho); junta tudo e entrega no fim
+          emit(pending[0]); pending = [];
+        } else if (chunked) { pending.push(d); return; }
+        else emit(d);
+        if (Number.isFinite(len) && sent >= len) stop();
+      };
+      s.onClose = () => {
+        if (done) return;
+        if (!head) return stop(new Error('resposta inválida'));
+        if (chunked) emit(dechunk(concat(pending)));
+        stop();
+      };
+      const lines = [`${method} ${path} HTTP/1.1`, 'Host: resenha', 'Connection: close', ...headers.filter(([k]) => !/^(host|connection|content-length)$/i.test(k)).map(([k, v]) => `${k}: ${v}`)];
+      if (body) lines.push('Content-Length: ' + body.byteLength);
+      arm();
+      s.write(concat([enc.encode(lines.join('\r\n') + '\r\n\r\n'), ...(body ? [new Uint8Array(body)] : [])])).catch((e) => stop(e));
     });
   }
 
@@ -218,6 +319,16 @@
   navigator.serviceWorker?.addEventListener('message', async (e) => {
     if (e.data?.t !== 'tun-fetch') return;
     const port = e.ports[0];
+    if (e.data.stream) { // service worker novo: cabeçalho, pedaços e fim
+      let started = false;
+      try {
+        await httpStream({ method: e.data.method, path: e.data.path, headers: e.data.headers, body: e.data.body },
+          (h) => { started = true; port.postMessage({ t: 'head', ...h }); },
+          (part) => { const b = part.slice().buffer; port.postMessage({ t: 'chunk', body: b }, [b]); });
+        port.postMessage({ t: 'end' });
+      } catch (err) { port.postMessage({ t: started ? 'abort' : 'error', error: String(err.message || err) }); }
+      return;
+    }
     try {
       const r = await http({ method: e.data.method, path: e.data.path, headers: e.data.headers, body: e.data.body });
       const body = r.body.slice().buffer;

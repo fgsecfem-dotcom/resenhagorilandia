@@ -2,7 +2,7 @@
 
 Cada milestone é uma versão (ou etapa) com objetivo e critério de pronto. As tarefas ficam nas [issues](https://github.com/fgsecfem-dotcom/resenhagorilandia/issues) e são agrupadas nos [milestones](https://github.com/fgsecfem-dotcom/resenhagorilandia/milestones). Ao fechar um milestone, atualize esta página.
 
-**Versão publicada:** 2.2.2
+**Versão publicada:** 2.4.0
 
 ## M0 · Organização (concluído)
 Objetivo: deixar o projeto pronto para trabalhar por milestones, a dois.
@@ -24,7 +24,7 @@ Pronto quando: as issues fecharem, os testes passarem e a 2.3.0 for publicada.
 
 ## Licença
 Objetivo: abrir o código com uma licença clara.
-- Pedir o ok do Lucas, autor original, e adicionar o `LICENSE` (#4, sugestão: MIT)
+- Escolher a licença do projeto e adicionar o `LICENSE` (#4, sugestão: MIT); decisão do Felipe
 
 ## Backlog
 Ideias sem data ficam como issues sem milestone. Quando uma for escolhida, ela entra num milestone aqui.

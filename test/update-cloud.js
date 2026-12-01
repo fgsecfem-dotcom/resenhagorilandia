@@ -1,7 +1,7 @@
 // Pastas com link/junção são recusadas; pastas normais e do OneDrive são aceitas.
-const fs=require('fs'),path=require('path'),crypto=require('crypto'),os=require('os'),assert=require('node:assert/strict');const {noLinks}=require('../update-helper');
+const fs=require('fs'),path=require('path'),os=require('os'),assert=require('node:assert/strict');const {noLinks}=require('../update-helper');
 if(process.platform!=='win32'){console.log('SKIP: Windows reparse guard');process.exit(0);}
-const scratch=path.resolve(__dirname,'../../../work/update-cloud-'+crypto.randomUUID().slice(0,8));fs.mkdirSync(scratch,{recursive:true});
+const scratch=fs.mkdtempSync(path.join(os.tmpdir(),'update-cloud-'));
 try{
  const target=path.join(scratch,'target'),link=path.join(scratch,'junction');fs.mkdirSync(path.join(target,'inner'),{recursive:true});noLinks(path.join(target,'inner'));
  let physical=true;try{fs.symlinkSync(target,link,'junction');}catch(e){if(!['EPERM','EACCES'].includes(e.code))throw e;physical=false;console.log('SKIP junction: sem permissão');}

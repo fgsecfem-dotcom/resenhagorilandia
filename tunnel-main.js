@@ -6,10 +6,15 @@ const crypto = require('crypto');
 const mqtt = require('mqtt');
 const {compareClaims}=require('./room-state');
 
-// 1º: descoberta própria (Cloudflare Worker, signal-worker/); os brokers MQTT públicos ficam de reserva.
-const SIGNAL_URL = 'wss://resenha-signal.resenha-signal.workers.dev/ws';
+// 1º: descoberta própria (Cloudflare Worker da conta do Felipe, signal-worker/); os brokers MQTT públicos ficam de reserva.
+// TRANSIÇÃO: o Worker antigo (de outra conta) continua anunciado e procurado para achar salas de quem ainda está na 2.5.
+// Quando todos atualizarem, apague LEGACY_SIGNAL_URL (ver RELATORIO da frente desvínculo).
+const SIGNAL_URL = 'wss://resenha-signal.resenhagorilandia.workers.dev/ws';
+const LEGACY_SIGNAL_URL = 'wss://resenha-signal.resenha-signal.workers.dev/ws';
+const RELAYS = [SIGNAL_URL, LEGACY_SIGNAL_URL];
 const BROKERS = [
   SIGNAL_URL,
+  LEGACY_SIGNAL_URL,
   'wss://broker.hivemq.com:8884/mqtt',
   'mqtts://broker.emqx.io:8883',
   'wss://test.mosquitto.org:8081',
@@ -59,7 +64,7 @@ class RelayClient {
 function brokerConn(url, log) {
   let b = pool.get(url);
   if (b) return b;
-  if (url === SIGNAL_URL) {
+  if (RELAYS.includes(url)) {
     const c = new RelayClient(url, log); b = { c, subs: new Map() };
     c.on('connect', () => { log('descoberta própria ok'); for (const t of b.subs.keys()) c.subscribe(t); }); c.on('error', (e) => log('descoberta própria erro', e.message));
     c.on('message', (t, payload) => { const hs = b.subs.get(t); if (hs) for (const h of hs) h(payload); });
@@ -113,26 +118,38 @@ class Tunnel {
     this.localPort = null; this.ready = false; this.seq = 0; this.pendingAnswer = null;
   }
   // Abre a conexão com a descoberta própria ao iniciar, para a primeira sala não pagar a conexão fria.
-  warm() { try { brokerConn(SIGNAL_URL, this.log); } catch {} }
+  warm() { for (const url of RELAYS) try { brokerConn(url, this.log); } catch {} }
   emit(ev) { if (this.win && !this.win.isDestroyed()) this.win.webContents.send('tun:event', ev); }
 
-  async inspect(code, {claim=null, timeoutMs=2500, claimMs=1500, connectMs=20000} = {}) {
+  async inspect(code, {claim=null, timeoutMs=2500, claimMs=1500, connectMs=20000, presence=false, cover=false} = {}) {
     const hosts=new Map(),claims=new Map();if(claim)claims.set(claim.id,claim);
-    let signal=this.makeSignal(code,m=>{if(m.t==='host'&&m.hostId)hosts.set(m.hostId,m.rank||{});if(m.t==='claim'&&m.claim?.id)claims.set(m.claim.id,m.claim);},this.log);
-    // Pedidos repetidos a cada 250 ms. Na sondagem, sai assim que um anfitrião responde (não precisa esperar a janela toda).
-    const until=async(ms,claiming)=>{const end=Date.now()+ms;while(Date.now()<end){if(!claiming&&hosts.size)return;signal.send({t:claiming?'claim':'probe',...(claiming?{claim}:{})});await new Promise(r=>setTimeout(r,250));}};
+    const probeId=presence?crypto.randomBytes(8).toString('hex'):null;
+    let preview=null,firstHostAt=0;
+    const signal=this.makeSignal(code,m=>{
+      if(m.t==='host'&&m.hostId){hosts.set(m.hostId,m.rank||{});if(!firstHostAt)firstHostAt=Date.now();}
+      if(m.t==='claim'&&m.claim?.id)claims.set(m.claim.id,m.claim);
+      if(probeId&&m.t==='preview'&&m.to===probeId&&m.hostId&&m.data){preview=m.data;if(!hosts.has(m.hostId))hosts.set(m.hostId,m.rank||{});}
+    },this.log);
+    // Pedido curto, repetido por perda no caminho. O host antigo responde normalmente, só sem a prévia.
+    const until=async(ms,claiming)=>{
+      const end=Date.now()+ms;
+      while(Date.now()<end){
+        if(!claiming&&hosts.size&&(!presence||preview||Date.now()-firstHostAt>=1000))return;
+        signal.send(claiming?{t:'claim',claim}:{t:'probe',...(probeId?{pv:probeId,cover}:{})});
+        await new Promise(r=>setTimeout(r,Math.min(250,Math.max(0,end-Date.now()))));
+      }
+    };
     try {
-      // Os brokers públicos podem demorar a aceitar a conexão: espera até 20 s por pelo menos um antes de consultar,
-      // e a janela de consulta conta a partir daí (antes, conectar aos 6,1 s já dava "não consegui consultar").
       const connectEnd=Date.now()+connectMs;
-      while(!signal.connected()&&Date.now()<connectEnd)await new Promise(r=>setTimeout(r,200));
+      while(!signal.connected()&&Date.now()<connectEnd)await new Promise(r=>setTimeout(r,Math.min(200,Math.max(0,connectEnd-Date.now()))));
+      if(!signal.connected())return {state:'unknown'};
       await until(timeoutMs,false);
-      if(!signal.connected())return {state:'unknown',error:'Não consegui consultar a descoberta. Não vou abrir uma segunda sala sem verificar.'};
-      if(hosts.size)return {state:'online',hosts:[...hosts.values()]};
+      if(hosts.size)return {state:'online',hosts:[...hosts.values()],...(presence?{presence:preview}:{})};
+      if(!signal.connected())return {state:'unknown'};
       if(!claim)return {state:'offline'};
       await until(claimMs,true);
       if(hosts.size)return {state:'online',hosts:[...hosts.values()]};
-      if(!signal.connected())return {state:'unknown',error:'A descoberta caiu durante a reivindicação.'};
+      if(!signal.connected())return {state:'unknown'};
       const winner=[...claims.values()].sort((a,b)=>-compareClaims(a,b))[0];
       return {state:winner.id===claim.id?'won':'lost',winner};
     } finally {signal.close();}
@@ -141,16 +158,28 @@ class Tunnel {
   // ---------- Anfitrião ----------
   // Se aparecerem 2 anfitriões com o mesmo código, fica o que tem mais gente;
   // empate: troca mais recente (epoch maior); depois quem entrou antes na sala.
-  hostStart(code, port, rank, getClients, getRevision) {
+  hostStart(code, port, rank, getClients, getRevision, getPresence) {
     this.stop();
     this.role = 'host'; this.port = port;
     const r = Array.isArray(rank) ? rank : [0, Date.now(), crypto.randomBytes(6).toString('hex')];
     this.rankNow = () => ({ clients: getClients ? getClients() : 1, epoch: r[0], joinedAt: r[1], id: String(r[2]), claim: rank?.claim || null, revision:getRevision?.()||0 });
     this.hostId = crypto.randomBytes(6).toString('hex');
-    const nonces = new Map();
+    const nonces = new Map(), previews = new Map();
     const better = (a, b) => a.claim && b.claim ? compareClaims(a.claim,b.claim)>0 : (a.clients !== b.clients ? a.clients > b.clients : a.epoch !== b.epoch ? a.epoch > b.epoch : a.joinedAt !== b.joinedAt ? a.joinedAt < b.joinedAt : a.id < b.id);
     this.signal = this.makeSignal(code, (m) => {
-      if(m.t==='probe'||m.t==='claim') { this.signal?.send({t:'host',hostId:this.hostId,rank:this.rankNow()});return; }
+      if(m.t==='probe'||m.t==='claim') {
+        const signal=this.signal, hostId=this.hostId;
+        signal?.send({t:'host',hostId,rank:this.rankNow()});
+        if(m.t==='probe'&&getPresence&&typeof m.pv==='string'&&/^[a-f0-9]{16}$/.test(m.pv)){
+          const cover=m.cover===true, now=Date.now();
+          let entry=previews.get(cover);
+          if(!entry||now-entry.at>=1000){entry={at:now,result:Promise.resolve().then(()=>getPresence(cover)).catch(()=>null)};previews.set(cover,entry);}
+          entry.result.then(data=>{
+            if(data&&signal===this.signal&&this.role==='host')signal.send({t:'preview',to:m.pv,hostId,data});
+          });
+        }
+        return;
+      }
       if (m.t === 'host' && m.hostId && m.hostId !== this.hostId && m.rank && typeof m.rank === 'object') {
         if (this.role === 'host' && better(m.rank, this.rankNow())) { this.log('outro anfitrião com prioridade maior, saindo'); this.emit({ type: 'yield' }); }
         return;
@@ -181,9 +210,10 @@ class Tunnel {
     this.role = 'guest';
     this.peerId = crypto.randomBytes(6).toString('hex');
     this.signal = this.makeSignal(code, (m) => {
-      if (m.t === 'answer' && m.to === this.peerId && this.pendingAnswer && m.nonce === this.pendingAnswer.nonce) {
-        const p = this.pendingAnswer; this.pendingAnswer = null; p.resolve(m.sdp);
-      }
+      const p = this.pendingAnswer;
+      if (!p) return;
+      if (m.t === 'host' && m.hostId) p.heardHost = true;
+      if (m.t === 'answer' && m.to === this.peerId && m.nonce === p.nonce) p.finish({ ok: true, sdp: m.sdp });
     }, this.log);
     this.server = net.createServer((sock) => {
       if (!this.ready) return sock.destroy();
@@ -197,21 +227,33 @@ class Tunnel {
     return this.localPort;
   }
   // publica o pedido de entrada até o anfitrião responder
-  guestOffer(sdp, timeoutMs = 20000) {
+  guestOffer(sdp, timeoutMs = 20000, quick = false) {
+    if (this.role !== 'guest') return Promise.resolve({ ok: false, error: 'cancelado' });
     const nonce = crypto.randomBytes(6).toString('hex');
+    this.pendingAnswer?.finish({ ok: false, error: 'cancelado' });
     return new Promise((resolve) => {
       const t0 = Date.now();
-      let timer;
-      this.pendingAnswer = { nonce, resolve: (s) => { clearTimeout(timer); resolve({ ok: true, sdp: s }); } };
+      let timer, quietSince = null;
+      const offer = { nonce, heardHost: false, finish: (result) => {
+        clearTimeout(timer);
+        if (this.pendingAnswer === offer) this.pendingAnswer = null;
+        resolve(result);
+      } };
+      this.pendingAnswer = offer;
       const tick = () => {
-        if (!this.pendingAnswer || this.pendingAnswer.nonce !== nonce) return;
-        if (Date.now() - t0 > timeoutMs) { this.pendingAnswer = null; return resolve({ ok: false, error: this.signal && this.signal.connected() ? 'notfound' : 'nobroker' }); }
-        if (this.signal) this.signal.send({ t: 'join', from: this.peerId, nonce, sdp });
-        timer = setTimeout(tick, 500);
+        if (this.pendingAnswer !== offer) return;
+        const now = Date.now(), connected = this.signal?.connected();
+        if (now - t0 >= timeoutMs) return offer.finish({ ok: false, error: !connected ? 'nobroker' : offer.heardHost ? 'p2p' : 'notfound' });
+        // Ausência é provisória: só encurta a entrada manual, nunca a eleição ou a reconexão.
+        if (connected) {
+          quietSince ??= now;
+          if (quick && !offer.heardHost && now - quietSince >= 3000) return offer.finish({ ok: false, error: 'notfound' });
+          if (quick && !offer.heardHost) this.signal.send({ t: 'probe' });
+          this.signal.send({ t: 'join', from: this.peerId, nonce, sdp });
+        } else quietSince = null;
+        timer = setTimeout(tick, connected ? 500 : 200);
       };
-      // espera algum broker conectar antes de publicar
-      const wait = () => { if (this.signal && this.signal.connected()) tick(); else if (Date.now() - t0 > timeoutMs) resolve({ ok: false, error: 'nobroker' }); else setTimeout(wait, 200); };
-      wait();
+      tick();
     });
   }
   setReady(v) {
@@ -235,7 +277,7 @@ class Tunnel {
 
   stop() {
     clearInterval(this.announceTimer);
-    if (this.pendingAnswer) { this.pendingAnswer.resolve && this.pendingAnswer.resolve(null); this.pendingAnswer = null; }
+    this.pendingAnswer?.finish({ ok: false, error: 'cancelado' });
     if (this.signal) { this.signal.close(); this.signal = null; }
     for (const s of this.sockets.values()) s.destroy();
     this.sockets.clear();

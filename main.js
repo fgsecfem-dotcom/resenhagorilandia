@@ -1,5 +1,6 @@
 const { createAttachmentCache } = require('./server/attachment-cache');
 const { createMobileInvite } = require('./server/mobile-invite');
+const { protocolCode, registerInvite } = require('./server/invite');
 const { createRoomHandlers } = require('./server/room-handlers');
 const { app, BrowserWindow, ipcMain, desktopCapturer, session, shell, globalShortcut, Notification, nativeImage, Menu, Tray, systemPreferences, dialog } = require('electron');
 const IS_MAC = process.platform === 'darwin';
@@ -7,10 +8,13 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { createServer } = require('./server');
-const { DJTools } = require('./server/dj');
 const net = require('./net-tools');
 const Turn = require('node-turn');
+// Rede de segurança: um erro solto (sala, túnel) fica no log em vez de abrir a caixa de erro do Electron e travar a sala.
+process.on('uncaughtException', (e) => console.log('[erro]', e && e.message));
+process.on('unhandledRejection', (e) => console.log('[erro]', e && e.message));
 const { Tunnel } = require('./tunnel-main');
+const { fetchPreview, readPresence } = require('./server/presence');
 const updater = require('./updater');
 const {UpdateManager,busy:updateBusy}=require('./update-manager');
 const { createStartupWindow } = require('./server/startup-launcher');
@@ -18,7 +22,8 @@ const {RoomStore,makeSnapshot,roomIdFor,atomic,backup,norm}=require('./room-stat
 const { mobileTLS } = require('./mobile-tls');
 const QRCode = require('qrcode');
 const { capturePolicy } = require('./capture-policy');
-const { createOverlay } = require('./overlay/main');
+const { createOverlay, createTalkKey } = require('./overlay/main');
+const { shortcutKey, SHORTCUT_ACTIONS } = require('./overlay/detect');
 const os = require('os');
 let tunnel = null;
 
@@ -26,34 +31,33 @@ let tunnel = null;
 const profileArg = process.argv.find((a) => a.startsWith('--profile='));
 if (profileArg) app.setPath('userData', path.join(app.getPath('appData'), 'Resenha-' + profileArg.split('=')[1]));
 const TEST_MODE = !!profileArg;
+const ENABLE_TEST_TRAY = TEST_MODE && process.env.RESENHA_TEST_TRAY === '1';
 let overlay = null;
 // Pasta de dados do Resenha (salas, configurações, logs): continua no AppData de sempre.
 const DATA_DIR = app.getPath('userData');
-// No Windows, a pasta interna do navegador (onde o Widevine do Spotify é instalado) fica fora do AppData:
-// com o Widevine dentro do AppData o Spotify recusa a licença e a música trava em 10 s (testado em 24/10/2026).
-// localStorage, cookies e cache continuam na pasta de sempre (sessionData), então nada se perde.
-if (process.platform === 'win32') {
-  try {
-    const base = path.join(require('os').homedir(), '.resenha' + (profileArg ? '-' + profileArg.split('=')[1] : ''));
-    fs.mkdirSync(path.join(base, 'navegador'), { recursive: true });
-    try { require('child_process').execFile('attrib', ['+h', base], { windowsHide: true }, () => {}); } catch {}
-    app.setPath('userData', path.join(base, 'navegador'));
-    app.setPath('sessionData', DATA_DIR);
-  } catch { /* sem a pasta nova, tudo continua no AppData (o Spotify pode não tocar) */ }
-}
 const roomStore=new RoomStore(DATA_DIR);
 const roomFoldersFile=path.join(DATA_DIR,'room-folders.json');
 let roomFolders={};try{roomFolders=JSON.parse(fs.readFileSync(roomFoldersFile,'utf8'))}catch{}
-const windowPrefsFile=path.join(DATA_DIR,'window-preferences.json');
-let keepHostOnline=false;try{keepHostOnline=!!JSON.parse(fs.readFileSync(windowPrefsFile,'utf8')).keepHostOnline}catch{}
+const windowPrefsFile = path.join(DATA_DIR, 'window-preferences.json');
+let quitOnClose = false, trayHintShown = false;
+try {
+  const prefs = JSON.parse(fs.readFileSync(windowPrefsFile, 'utf8'));
+  quitOnClose = prefs.quitOnClose === true; // a preferência antiga era só para quem hospedava
+  trayHintShown = prefs.trayHintShown === true;
+} catch {}
+function saveWindowPrefs(value = quitOnClose) { atomic(windowPrefsFile, { quitOnClose: value, trayHintShown }); }
 
 const capturePrefsFile = path.join(DATA_DIR, 'capture-preferences.json');
 const captureStateFile = path.join(DATA_DIR, 'capture-state.json');
 let capturePrefs = {}, previousCapture = {};
 try { capturePrefs = JSON.parse(fs.readFileSync(capturePrefsFile, 'utf8')); } catch {}
 try { previousCapture = JSON.parse(fs.readFileSync(captureStateFile, 'utf8')); } catch {}
-const recoveredCapture = !!previousCapture.active;
-const compatibility = process.argv.includes('--compatibility') || !!capturePrefs.compatibility || recoveredCapture;
+const recoveredCapture = !!previousCapture.active; // só para o diagnóstico: não muda mais nada na abertura
+// 2.3.3: o modo compatibilidade (sem placa de vídeo) não liga mais sozinho. Ligava depois de qualquer live
+// interrompida (PC desligado, Windows reiniciando, driver de vídeo reiniciando no jogo) e deixava a live pesada,
+// codificada no processador. Também ignora a preferência salva antiga. Sobra só a saída de emergência manual
+// (abrir-compativel.cmd / --compatibility), para PC em que o driver de vídeo nem deixa o app abrir.
+const compatibility = process.argv.includes('--compatibility');
 if (compatibility) {
   app.disableHardwareAcceleration();
   app.commandLine.appendSwitch('disable-accelerated-video-encode');
@@ -79,11 +83,11 @@ function setCaptureState(active, detail = {}) {
 }
 app.on('child-process-gone', (event, detail) => {
   recordCapture('child-process-gone', { type: detail.type, reason: detail.reason, exitCode: detail.exitCode });
-  if (captureActive && ['GPU', 'Utility'].includes(detail.type) && !['clean-exit', 'killed'].includes(detail.reason)) { captureFailed = true; win?.webContents.send('capture:failure', 'Um processo de captura falhou. A transmissão foi encerrada. Ative o modo de compatibilidade.'); }
+  if (captureActive && ['GPU', 'Utility'].includes(detail.type) && !['clean-exit', 'killed'].includes(detail.reason)) { captureFailed = true; win?.webContents.send('capture:failure', 'Um processo de captura falhou e a transmissão foi encerrada. Tente transmitir de novo.'); }
 });
 
 // Só uma janela do Resenha por vez (abrir de novo traz a que está na bandeja)
-if (!TEST_MODE && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+if ((!TEST_MODE || process.env.RESENHA_TEST_INVITE_LOCK === '1') && !app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
 app.commandLine.appendSwitch('enable-features', 'WebRtcAllowInputVolumeAdjustment');
 // Mostra os IPs reais nos candidatos WebRTC (senão o Chrome esconde atrás de nomes .local e LAN/Radmin falha)
@@ -92,14 +96,28 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 // Identidade do app no Windows (barra de tarefas, atalhos, avisos). Rodando fora do pacote (testes), usa outra: senão o Windows
 // cria um atalho "Electron" com a mesma identidade e passa a mostrar o átomo do Electron no Resenha instalado.
-const APP_ID = app.isPackaged ? 'com.lucas.resenha' : 'com.lucas.resenha.dev';
+const { appUserModelId, migrateNotifications, linkUpdate } = require('./server/identity');
+const APP_ID = appUserModelId(app.isPackaged);
 app.setAppUserModelId(APP_ID);
 
 let win = null;
-let tray = null;
+let tray = null, unreadTotal = 0;
 let startupLauncher = null, startupOpenedCurrent = false, launchIntent = null;
-// O Hub do launcher guarda o que a pessoa escolheu; o app pega uma vez ao iniciar.
-ipcMain.handle('launch:intent', () => { const intent = launchIntent; launchIntent = null; return intent; });
+// O Hub e os convites chegam antes de o cliente estar pronto; ele consome a intenção uma vez.
+let queuedInvite = process.argv.map(protocolCode).find(Boolean) || '';
+function takeInvite(e) {
+  if (e.sender !== win?.webContents) return '';
+  const code = queuedInvite;
+  queuedInvite = '';
+  return code;
+}
+ipcMain.handle('invite:take', takeInvite);
+ipcMain.handle('launch:intent', (e) => {
+  if (e.sender !== win?.webContents) return null;
+  const code = takeInvite(e), intent = launchIntent;
+  launchIntent = null;
+  return code ? { type: 'join', code, invite: true } : intent;
+});
 let quitting = false;
 let updateVoice={}, updateQuitSafe=true;
 const updateManager=new UpdateManager({userData:DATA_DIR,appDir:path.dirname(process.execPath),version:app.getVersion(),log:recordCapture,progress:status=>{win?.webContents.send('update:progress',status);startupLauncher?.progress(status);}});
@@ -107,7 +125,6 @@ const updatePendingAtStartup=!!updateManager.pending();
 const activeForUpdate=()=>({inVoice:!!updateVoice.inVoice,transmitting:captureActive,hostingWithPeople:!!host&&host.server.clientCount()>1});
 let host = null; // { server, mapper, port, hostKey, turn }
 let pendingShare = null; // { id, audio }
-let djTools = null;
 const unpackedIcons = path.join(process.resourcesPath, 'app.asar.unpacked', 'app');
 const iconDirectory = app.isPackaged && fs.existsSync(unpackedIcons) ? unpackedIcons : path.join(__dirname, 'app');
 const ICON = path.join(iconDirectory, 'icon.png');
@@ -176,15 +193,17 @@ function createWindow() {
     if (captureActive) { captureFailed = true; setCaptureState(true, { interrupted: true }); }
     // Do not automatically restart a capture that may be crashing a driver.
   });
-  // X = vai pra bandeja (segundo plano). Sair de verdade: menu da bandeja.
+  // O X mantém uma sala em uso. A opção explícita e o menu da bandeja encerram de verdade.
   win.on('close', (e) => {
-    if (quitting || TEST_MODE) return;
-    if(host && !keepHostOnline){quitting=true;app.quit();return;}
+    if (quitting || (TEST_MODE && !ENABLE_TEST_TRAY)) return;
     e.preventDefault();
+    const roomInUse = host ? host.server.clientCount() > 0 : updateVoice.roomWithPeople === true;
+    if (quitOnClose || !roomInUse) { quitting = true; app.quit(); return; }
     win.hide();
-    if (!app._trayHintShown && Notification.isSupported()) {
-      app._trayHintShown = true;
+    if (!trayHintShown && Notification.isSupported()) {
+      trayHintShown = true;
       new Notification({ title: 'Resenha continua aberto', body: IS_MAC ? 'Ele está no ícone da barra de menus, lá em cima. Pra sair: Cmd+Q ou clique no ícone.' : 'Ele está na bandeja, perto do relógio. Clique direito no ícone pra sair.', silent: true, icon: ICON }).show();
+      try { saveWindowPrefs(); } catch (e) { console.warn('[janela]', e.message); }
     }
   });
   tunnel = new Tunnel(win);
@@ -192,8 +211,8 @@ function createWindow() {
 }
 
 function createTray() {
-  if (TEST_MODE) return;
-  tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: IS_MAC ? 18 : 16, height: IS_MAC ? 18 : 16 }));
+  if (TEST_MODE && !ENABLE_TEST_TRAY && !process.env.RESENHA_TEST_CHAT_TRAY) return;
+  tray = new Tray(trayImage());
   tray.setToolTip('Resenha');
   tray.on('click', showWindow);
   updateTrayMenu({});
@@ -210,10 +229,45 @@ function updateTrayMenu(st) {
     { label: 'Sair do Resenha', click: () => { quitting = true; app.quit(); } },
   ]);
   tray.setContextMenu(menu);
-  tray.setToolTip(st.inVoice ? `Resenha: na call${st.muted ? ' (mutado)' : ''}` : 'Resenha');
+  updateTrayTooltip(st);
+}
+function updateTrayTooltip(st) {
+  const status = st.inVoice ? `Resenha: na call${st.muted ? ' (mutado)' : ''}` : 'Resenha';
+  tray?.setToolTip(unreadTotal ? `${status} · ${unreadLabel()}` : status);
+}
+const unreadLabel = () => `${unreadTotal} ${unreadTotal === 1 ? 'mensagem não lida' : 'mensagens não lidas'}`;
+const trayImage = () => nativeImage.createFromPath(ICON).resize({ width: IS_MAC ? 18 : 16, height: IS_MAC ? 18 : 16 });
+// 3×5: legível no overlay de 16 px e sem fonte/dependência no processo principal.
+const badgeGlyphs = ['75557', '26227', '71747', '71717', '55711', '74717', '74757', '71111', '75757', '75717'];
+function unreadImage(base) {
+  const width = base?.getSize().width || 16;
+  const bitmap = base?.toBitmap() || Buffer.alloc(width * width * 4);
+  const text = unreadTotal > 99 ? '99+' : String(unreadTotal);
+  // Sem ícone de base (overlay do Windows) há 16 px livres: com até 2 dígitos, o desenho dobra de altura.
+  const sy = !base && text.length <= 2 ? 2 : 1, bw = text.length * 4 + 2, bh = 5 * sy + 4;
+  const top = base ? width - bh - 1 : Math.floor((width - bh) / 2), left = Math.floor((width - bw) / 2);
+  const put = (x, y, color) => bitmap.writeUInt32LE(color, (y * width + x) * 4);
+  for (let y = -1; y <= bh; y++) for (let x = -1; x <= bw; x++) {
+    const edge = y < 0 || y === bh || x < 0 || x === bw;
+    if (((y <= 0 || y >= bh - 1) && (x <= 0 || x >= bw - 1)) && !edge) continue;
+    if (edge && (x < 0 || x === bw) && (y < 0 || y === bh)) continue;
+    put(left + x, top + y, edge ? 0xffffffff : 0xff1a1ab4); // anel branco + vermelho mais escuro: contraste com qualquer fundo
+  }
+  [...text].forEach((digit, i) => [...(digit === '+' ? '02720' : badgeGlyphs[digit])].forEach((row, y) => {
+    for (let x = 0; x < 3; x++) if (row & (4 >> x)) for (let k = 0; k < sy; k++) put(left + 2 + i * 4 + x, top + 2 + y * sy + k, 0xffffffff);
+  }));
+  return nativeImage.createFromBitmap(bitmap, { width, height: width });
 }
 
-app.on('second-instance', showWindow);
+app.on('second-instance', (event, argv) => {
+  const code = argv.map(protocolCode).find(Boolean);
+  if (code) {
+    queuedInvite = code;
+    if (win) win.webContents.send('invite:queued');
+    else if (startupLauncher && !quitting) { startupOpenedCurrent = true; createWindow(); return; }
+  }
+  showWindow();
+});
 // Mac: clicar no ícone do Dock traz a janela de volta
 app.on('activate', showWindow);
 
@@ -222,27 +276,36 @@ app.on('activate', showWindow);
 function refreshShortcutIcons() {
   if (process.platform !== 'win32' || !app.isPackaged) return;
   const icon = currentIcon().ico, exe = process.execPath.toLowerCase();
-  const dirs = [path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs'), app.getPath('desktop')];
+  const pinned = path.join(app.getPath('appData'), 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned');
+  const dirs = [path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs'), app.getPath('desktop'), path.join(pinned, 'TaskBar'), path.join(pinned, 'StartMenu')];
+  // O Setup põe o atalho do menu Iniciar numa subpasta (Programs\Resenha\Resenha.lnk): olha um nível abaixo também.
+  try { for (const e of fs.readdirSync(dirs[0], { withFileTypes: true })) if (e.isDirectory()) dirs.push(path.join(dirs[0], e.name)); } catch {}
   for (const dir of dirs) {
     let names = []; try { names = fs.readdirSync(dir).filter((n) => n.toLowerCase().endsWith('.lnk')); } catch { continue; }
     for (const name of names) {
       try {
         const file = path.join(dir, name), link = shell.readShortcutLink(file);
-        if ((link.target || '').toLowerCase() === exe && (link.icon || '').toLowerCase() !== icon.toLowerCase()) shell.writeShortcutLink(file, 'update', { icon, iconIndex: 0 });
+        const patch = linkUpdate(link, exe, icon, APP_ID); // ícone novo e AppUserModelID atual (a 2.5 usava o id antigo)
+        if (patch) shell.writeShortcutLink(file, 'update', patch);
       } catch {}
     }
   }
 }
 
+// 2.5 → 3.0: o id do app mudou; leva a preferência de avisos do Windows para o id novo e apaga a chave do id antigo.
+function migrateLegacyIdentity() {
+  const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe');
+  const reg = (args) => new Promise((resolve) => require('child_process').execFile(exe, args, { windowsHide: true }, (err, out) => resolve({ code: err ? (err.code || 1) : 0, out: String(out || '') })));
+  migrateNotifications(reg).catch(() => {});
+}
+
 app.whenReady().then(async () => {
+  if (!TEST_MODE || process.env.RESENHA_TEST_PROTOCOL === '1') registerInvite(app, process.platform, process.execPath, process.env.PORTABLE_EXECUTABLE_FILE);
   overlay = createOverlay({ app, BrowserWindow, globalShortcut, screen: require('electron').screen, ipcMain, getMain: () => win, isTest: TEST_MODE && !process.env.RESENHA_TEST_OVERLAY }); // ilha por cima do jogo (opcional)
-  const spotify = require('./spotify').createSpotify({ getWindow: () => win }); // música (Spotify): só funciona no Electron da Castlabs
-  // O Widevine precisa estar pronto ANTES de abrir a janela (com ele preparado depois, o Spotify recusa a licença).
-  // Espera no máximo 8 s para não travar a abertura sem internet; nas aberturas seguintes leva poucos milissegundos.
-  await spotify.cdmReady(8000);
   setTimeout(refreshShortcutIcons, 5000);
+  if (process.platform === 'win32' && app.isPackaged && (!TEST_MODE || process.env.RESENHA_TEST_IDENTITY === '1')) migrateLegacyIdentity(); // perfil de teste só com o aviso explícito (mexe no Registro do usuário)
   const ses = session.defaultSession;
-  ses.setPermissionRequestHandler((wc, perm, cb) => cb(['media', 'display-capture', 'notifications', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'speaker-selection', 'mediaKeySystem'].includes(perm)));
+  ses.setPermissionRequestHandler((wc, perm, cb) => cb(['media', 'display-capture', 'notifications', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'speaker-selection'].includes(perm)));
   ses.setPermissionCheckHandler(() => true);
 
   // Compartilhar tela: o app escolhe a tela/janela no seletor próprio e aqui entrega pro getDisplayMedia
@@ -265,15 +328,9 @@ app.whenReady().then(async () => {
   // Downloads de anexos: pergunta onde salvar
   ses.on('will-download', (e, item) => { item.setSaveDialogOptions({ title: 'Salvar arquivo', defaultPath: path.join(app.getPath('downloads'), item.getFilename()) }); });
 
-  djTools = new DJTools({
-    binDir: path.join(DATA_DIR, 'bin'),
-    cacheDir: path.join(app.getPath('temp'), 'resenha-dj'),
-    nodePath: process.execPath, // o próprio Resenha roda como Node (ELECTRON_RUN_AS_NODE) pro yt-dlp
-    log: (...a) => console.log('[dj]', ...a),
-  });
-
-  if ((app.isPackaged || process.env.RESENHA_LAUNCHER) && process.platform === 'win32') {
-    startupLauncher = createStartupWindow({ BrowserWindow, ipcMain, manager:updateManager, hub:true, rooms:()=>roomHandlers.list(),
+  if (!queuedInvite && (app.isPackaged || process.env.RESENHA_LAUNCHER) && process.platform === 'win32') {
+    inspector().warm(); // prepara a consulta do Hub antes da primeira digitação
+    startupLauncher = createStartupWindow({ BrowserWindow, ipcMain, manager:updateManager, hub:true, rooms:()=>roomHandlers.list(), inspect:inspectLauncherRoom,
       version:app.getVersion(), icon:ICON, log:recordCapture, isQuitting:()=>quitting,
       download:page=>shell.openExternal(page),
       check:force=>TEST_MODE&&!process.env.RESENHA_TEST_UPDATE?Promise.resolve({update:false}):updateManager.check(force===true),
@@ -295,7 +352,7 @@ app.on('before-quit', (e) => {
   if (host && !quitStopped) { updateQuitSafe=updateQuitSafe&&!updateBusy(activeForUpdate()); e.preventDefault(); quitStopped = true; stopHost(4003).finally(() => app.quit()); return; }
   if(!updateExitHandled&&updateQuitSafe&&!updateBusy(activeForUpdate())&&updateManager.pending()){e.preventDefault();updateExitHandled=true;updateManager.launch().catch(err=>recordCapture('update-helper-error',{error:err.message})).finally(()=>app.quit());}
 });
-app.on('will-quit', () => { overlay?.dispose(); globalShortcut.unregisterAll(); });
+app.on('will-quit', () => { talkKey.dispose(); overlay?.dispose(); globalShortcut.unregisterAll(); });
 
 const RELAY_RANGE = 300; // portas UDP locais dos relays TURN (não precisam abrir no roteador)
 async function stopHost(code = 4002) {
@@ -311,13 +368,13 @@ async function stopHost(code = 4002) {
 
 // ---------- IPC ----------
 ipcMain.handle('host:start', async (e, opts) => {
-  if(opts.resume){const ticket=pendingClaims.get(norm(opts.code));if(!ticket||ticket.until<Date.now())return {ok:false,error:'A reivindicação expirou. Verifique a sala novamente.'};opts.claim=ticket.claim;pendingClaims.delete(norm(opts.code));}
+  if(opts.resume){const ticket=pendingClaims.get(norm(opts.code));if(!ticket||ticket.until<Date.now())return {ok:false,error:'O tempo para abrir a sala acabou. Tente de novo.'};opts.claim=ticket.claim;pendingClaims.delete(norm(opts.code));}
   await stopHost();
   const hostKey = crypto.randomBytes(16).toString('hex');
   const safeRoom = String(opts.roomName || 'sala').replace(/[^\w\- ]/g, '_').slice(0, 40) || 'sala';
   const legacyDir=path.join(DATA_DIR,'salas',safeRoom);
   const code=norm(opts.code);let cached=code?roomStore.get(code):null;
-  if(cached && (!opts.restore || cached.revision>Number(opts.restore.revision||0)))opts.restore={...cached,...(opts.restore?.dj?{dj:opts.restore.dj}:{})};
+  if(cached && (!opts.restore || cached.revision>Number(opts.restore.revision||0)))opts.restore={...cached};
   const canonicalDir=path.join(DATA_DIR,'salas',roomIdFor(code));
   let legacyIdentity=null;try{legacyIdentity=JSON.parse(fs.readFileSync(path.join(legacyDir,'room.json'),'utf8'))}catch{}
   const known=roomFolders[code];const roomRoot=path.resolve(DATA_DIR,'salas')+path.sep;
@@ -329,7 +386,7 @@ ipcMain.handle('host:start', async (e, opts) => {
   let port = Math.max(1024, Math.min(65000, Number(opts.port) || 7777));
   let server = null;
   for (let tries = 0; ; tries++) {
-    try { server = createServer({ backupRoot,onSnapshot:snap=>roomStore.save(snap), port, password: opts.password || '', roomName: opts.roomName, hostKey, dj: djTools, code: opts.code, epoch: opts.epoch,
+    try { server = createServer({ backupRoot,onSnapshot:snap=>roomStore.save(snap), port, password: opts.password || '', roomName: opts.roomName, hostKey, code: opts.code, epoch: opts.epoch,
       restore: opts.restore, turn: { port, username: 'resenha', credential: turnPass }, dataDir, log: (...a) => console.log('[sala]', ...a) }); }catch(e){return {ok:false,error:e.message}};
     try { await server.listen(); break; } catch (err) {
       try { await server.close(); } catch {}
@@ -356,7 +413,7 @@ ipcMain.handle('host:start', async (e, opts) => {
     host.mobile = await createMobileInvite({ ips, httpsPort, fingerprint: tls.fingerprint, port, QRCode });
   } catch(e) { host.mobile={error:'HTTPS local indisponível: '+e.message}; }
   if(opts.claim){opts.rank=opts.rank||[0,Date.now(),opts.claim.id];opts.rank.claim=opts.claim;}
-  if (opts.code) tunnel.hostStart(opts.code, port, opts.rank, () => server.clientCount(),()=>server.roomInfo().revision);
+  if (opts.code) tunnel.hostStart(opts.code, port, opts.rank, () => server.clientCount(),()=>server.roomInfo().revision,cover=>fetchPreview(port,code,cover,thumbnailForPreview));
   return { ok: true, port, hostKey,room:server.roomInfo() };
 });
 
@@ -366,11 +423,41 @@ const roomHandlers = createRoomHandlers({ roomStore });
 ipcMain.handle('rooms:locations',()=>roomHandlers.locations());
 ipcMain.handle('rooms:list',()=>roomHandlers.list());
 ipcMain.handle('rooms:save',(e,snap)=>roomHandlers.save(snap));
-ipcMain.handle('rooms:inspect',(e,code)=>tunnel.inspect(norm(code)));
+// O Hub ainda não tem uma janela principal. O túnel de consulta não assume papel de participante.
+let probeTunnel = null;
+const inspector = () => tunnel || (probeTunnel ||= new Tunnel(null));
+async function inspectPresence(code, cover) {
+  if (!/^[a-z0-9]{4}-?[a-z0-9]{4}$/i.test(String(code || '').trim())) return { state: 'unknown' };
+  const result = await inspector().inspect(norm(code), { presence: true, cover: !!cover, timeoutMs: 1750, connectMs: 1000 });
+  return { state: result.state, presence: readPresence(result.presence) };
+}
+function inspectLauncherRoom(code, mode) {
+  if (mode === 'presence') return inspectPresence(code, false);
+  return inspector().inspect(code, { connectMs: 1000, timeoutMs: 1700 });
+}
+const thumbCache = new Map();
+function thumbnailForPreview(url, cover) {
+  const key = crypto.createHash('sha256').update((cover ? 'cover:' : 'profile:') + url).digest('hex');
+  if (thumbCache.has(key)) return thumbCache.get(key);
+  let out = '';
+  try {
+    const img = nativeImage.createFromDataURL(url);
+    if (!img.isEmpty()) {
+      const { width, height } = img.getSize(), max = cover ? 240 : 48;
+      const fitted = width >= height ? { width: max } : { height: max };
+      const bytes = img.resize(fitted).toJPEG(cover ? 58 : 68);
+      if (bytes.length > 0 && bytes.length < (cover ? 17500 : 4400)) out = 'data:image/jpeg;base64,' + bytes.toString('base64');
+    }
+  } catch {}
+  thumbCache.set(key, out);
+  if (thumbCache.size > 60) thumbCache.delete(thumbCache.keys().next().value);
+  return out;
+}
+ipcMain.handle('rooms:inspect', (e, code, opts) => opts?.presence ? inspectPresence(code, opts.cover) : inspector().inspect(norm(code)));
 ipcMain.handle('rooms:claim',async(e,{code,id})=>{
   const snap=roomStore.get(code);if(!snap)return {state:'missing'};
   const claim={id:String(id).slice(0,40)+'-'+roomActor,revision:snap.revision};
-  const result=await tunnel.inspect(snap.code,{claim});
+  const result=await tunnel.inspect(snap.code,{claim,connectMs:3000});
   if(result.state==='won')pendingClaims.set(snap.code,{claim,until:Date.now()+30000});
   return {...result,snapshot:snap};
 });
@@ -393,11 +480,17 @@ ipcMain.handle('rooms:import',(e,codes)=>{
  }
  return imported;
 });
-ipcMain.handle('window:host-background',(e,value)=>{if(typeof value==='boolean'){keepHostOnline=value;atomic(windowPrefsFile,{keepHostOnline});}return {keepHostOnline};});
+ipcMain.handle('window:quit-on-close', (e, value) => {
+  if (e.sender === win?.webContents && typeof value === 'boolean') {
+    saveWindowPrefs(value);
+    quitOnClose = value;
+  }
+  return quitOnClose;
+});
 
 // ---------- Túnel (código da sala) ----------
 ipcMain.handle('tun:guest-start', (e, code) => tunnel.guestStart(code));
-ipcMain.handle('tun:guest-offer', (e, sdp, ms) => tunnel.guestOffer(sdp, Math.max(3000, Math.min(60000, Number(ms) || 20000))));
+ipcMain.handle('tun:guest-offer', (e, sdp, ms, quick) => tunnel.guestOffer(sdp, Math.max(3000, Math.min(60000, Number(ms) || 20000)), quick === true));
 ipcMain.handle('tun:host-answer', (e, a) => tunnel.hostAnswer(a.peerId, a.nonce, a.sdp));
 ipcMain.handle('tun:stop', () => { if (tunnel.role === 'guest') tunnel.stop(); });
 ipcMain.on('tun:ready', (e, v) => tunnel.setReady(!!v));
@@ -474,27 +567,62 @@ ipcMain.handle('capture:compatibility', (e, enabled) => {
   app.relaunch({ args }); quitting = true; app.quit();
 });
 
+const sendShortcut = (action) => { if (win && !win.isDestroyed()) win.webContents.send('shortcut', action); };
+const talkKey = createTalkKey(sendShortcut);
 ipcMain.handle('shortcuts:set', (e, map) => {
+  if (!win || e.sender !== win.webContents) return {};
   globalShortcut.unregisterAll();
-  const res = {};
-  for (const [action, accel] of Object.entries(map || {})) {
-    if (!accel) continue;
-    try { res[action] = globalShortcut.register(accel, () => win && win.webContents.send('shortcut', action)); } catch { res[action] = false; }
+  overlay?.syncHotkey();
+  const res = {}, reserved = new Set([overlay?.hotkey()?.toUpperCase(), 'CONTROL+I', 'CONTROL+,']);
+  for (const action of SHORTCUT_ACTIONS) {
+    const raw = map?.[action];
+    if (!raw) continue;
+    const accel = shortcutKey(raw, action === 'ptt');
+    if (!accel || reserved.has(accel.toUpperCase()) || (action === 'ptt' && process.platform !== 'win32')) { res[action] = false; continue; }
+    try {
+      res[action] = globalShortcut.register(accel, () => {
+        if (action === 'ptt') { if (updateVoice.inVoice) talkKey.press(); return; }
+        if (action === 'liveFull') {
+          // O atalho físico é um gesto do usuário; a API de tela cheia do Chromium o exige.
+          if (win && !win.isDestroyed()) win.webContents.executeJavaScript('window.__resenha?.toggleLiveFullscreen()', true).catch(() => {});
+        } else sendShortcut(action);
+      });
+    } catch { res[action] = false; }
   }
-  overlay?.syncHotkey(); // unregisterAll acima também tirou o atalho da ilha
+  talkKey.setKey(res.ptt ? map.ptt : '');
   return res;
 });
 
-ipcMain.on('voice-state', (e, st) => {updateVoice=st||{};updateTrayMenu(updateVoice);});
+ipcMain.on('voice-state', (e, st) => { if (e.sender !== win?.webContents) return; updateVoice = st || {}; if (!updateVoice.inVoice) talkKey.cancel(); updateTrayMenu(updateVoice); });
 
-ipcMain.handle('notify', (e, { title, body }) => {
-  if (!win || (win.isFocused() && win.isVisible())) return;
+ipcMain.on('chat:badge', (e, count) => {
+  if (!win || e.sender !== win.webContents || !Number.isSafeInteger(count) || count < 0 || count === unreadTotal) return;
+  unreadTotal = count;
+  if (process.platform === 'win32') win.setOverlayIcon(count ? unreadImage() : null, count ? unreadLabel() : '');
+  else app.setBadgeCount(count);
+  if (tray) { const base = trayImage(); tray.setImage(count ? unreadImage(base) : base); updateTrayTooltip(updateVoice); }
+});
+
+const chatNotifications = new Set();
+ipcMain.handle('notify', (e, { title, body, target } = {}) => {
+  if (!win || e.sender !== win.webContents || (win.isFocused() && win.isVisible())) return;
+  if (typeof title !== 'string' || typeof body !== 'string') return;
+  const hasTarget = target && ['room', 'channelId', 'messageId'].every(key => typeof target[key] === 'string' && target[key].length > 0 && target[key].length <= 256);
   win.flashFrame(true);
-  if (Notification.isSupported()) {
-    const n = new Notification({ title, body, silent: true, icon: nativeImage.createFromPath(ICON) });
-    n.on('click', showWindow);
-    n.show();
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title: title.slice(0, 160), body: body.slice(0, 240), silent: true, icon: nativeImage.createFromPath(ICON) });
+  if (chatNotifications.size >= 16) {
+    const oldest = chatNotifications.values().next().value;
+    chatNotifications.delete(oldest); oldest.close();
   }
+  chatNotifications.add(n);
+  const release = () => chatNotifications.delete(n);
+  n.once('close', release); n.once('failed', release);
+  n.once('click', () => {
+    release(); showWindow();
+    if (hasTarget && win?.webContents === e.sender) win.webContents.send('chat:jump', target);
+  });
+  n.show();
 });
 ipcMain.handle('download', (e, url) => { if (/^https?:/.test(url)) win.webContents.downloadURL(url); });
 ipcMain.handle('open-external', (e, url) => { if (/^https?:/.test(url)) shell.openExternal(url); });

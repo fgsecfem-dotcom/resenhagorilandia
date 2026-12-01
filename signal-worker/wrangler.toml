@@ -1,4 +1,8 @@
+# Descoberta de salas e desempenho do Resenha. Conta do Felipe (resenhagorilandia): URL final
+# https://resenha-signal.resenhagorilandia.workers.dev (wss://.../ws e POST /perf).
 name = "resenha-signal"
+account_id = "5fb50b9259dda38676ab583e823f1458"
+workers_dev = true
 main = "src/index.js"
 compatibility_date = "2026-09-01"
 
@@ -9,3 +13,13 @@ class_name = "Hub"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Hub"]
+
+# Desempenho anônimo (rota /perf). O banco antigo era de outra conta e NÃO existe na conta do Felipe.
+# Banco criado e migrado na conta do Felipe em 01/12 (id abaixo).
+# imprimir e rode `sh tools/wrangler.sh d1 migrations apply resenha-perf --remote`.
+# Com o id de exemplo, `wrangler dev` (banco local) funciona, mas `deploy` falha de propósito.
+[[d1_databases]]
+binding = "PERF"
+database_name = "resenha-perf"
+database_id = "861d896a-ff22-4671-a9bc-5fac1c15ce55"
+migrations_dir = "migrations"

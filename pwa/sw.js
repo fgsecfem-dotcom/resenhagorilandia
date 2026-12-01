@@ -7,8 +7,8 @@ const FILES = __FILES__;
 const BASE = new URL('./', self.location).pathname;
 
 self.addEventListener('install', (e) => {
-  // Guardar para abrir offline é "melhor esforço": se falhar, a ponte com o túnel continua funcionando.
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => BASE + f))).catch((err) => console.warn('[sw] cache', err)));
+  // Uma versão só fica disponível se a interface inteira puder abrir offline.
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => BASE + f))));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
@@ -25,23 +25,50 @@ async function viaTunnel(event) {
   const body = ['GET', 'HEAD'].includes(req.method) ? null : await req.arrayBuffer();
   const headers = [...req.headers].filter(([k]) => /^(range|content-type|if-none-match|if-modified-since)$/i.test(k));
   const ch = new MessageChannel();
-  const reply = new Promise((res) => { ch.port1.onmessage = (m) => res(m.data); setTimeout(() => res({ error: 'tempo' }), 130000); });
-  client.postMessage({ t: 'tun-fetch', method: req.method, path: url.pathname.slice((BASE + 'tun').length) + url.search, headers, body }, [ch.port2, ...(body ? [body] : [])]);
+  // O corpo chega aos pedaços (stream): anexos grandes tocam sem ficar inteiros na memória do celular.
+  let ctrl = null; const early = [];
+  const push = (d) => {
+    if (!ctrl) return early.push(d);
+    try {
+      if (d.t === 'chunk') ctrl.enqueue(new Uint8Array(d.body));
+      else if (d.t === 'end') ctrl.close();
+      else if (d.t === 'abort') ctrl.error(new Error(d.error || 'interrompido'));
+    } catch {}
+  };
+  const stream = new ReadableStream({ start(c) { ctrl = c; for (const d of early.splice(0)) push(d); }, cancel() { try { ch.port1.close(); } catch {} } });
+  const reply = new Promise((res) => {
+    const t = setTimeout(() => res({ error: 'tempo' }), 130000);
+    ch.port1.onmessage = (m) => {
+      const d = m.data || {};
+      if (d.t === 'head' || d.t === 'error' || !d.t) { clearTimeout(t); res(d); } // sem "t": página antiga, resposta inteira
+      else push(d);
+    };
+  });
+  client.postMessage({ t: 'tun-fetch', stream: true, method: req.method, path: url.pathname.slice((BASE + 'tun').length) + url.search, headers, body }, [ch.port2, ...(body ? [body] : [])]);
   const r = await reply;
   if (r.error) return new Response('', { status: 502, statusText: r.error });
   const empty = [101, 204, 205, 304].includes(r.status) || req.method === 'HEAD';
-  return new Response(empty ? null : r.body, { status: r.status, statusText: r.statusText, headers: r.headers });
+  const out = empty ? null : r.t === 'head' ? stream : r.body;
+  return new Response(out, { status: r.status, statusText: r.statusText, headers: r.headers });
 }
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith(BASE + 'tun/')) return event.respondWith(viaTunnel(event));
-  // App: primeiro o que está guardado; páginas caem no index.html.
+  if (event.request.method !== 'GET' || !url.pathname.startsWith(BASE)) return;
+  // Só os arquivos desta versão, nunca uma versão que ainda está esperando.
   event.respondWith((async () => {
-    const hit = await caches.match(event.request, { ignoreSearch: event.request.mode === 'navigate' }).catch(() => null);
+    const options = { cacheName: CACHE, ignoreSearch: event.request.mode === 'navigate' };
+    const hit = await caches.match(event.request, options).catch(() => null);
     if (hit) return hit;
     try { return await fetch(event.request); }
-    catch { if (event.request.mode === 'navigate') return caches.match(BASE + 'index.html'); throw new Error('offline'); }
+    catch {
+      if (event.request.mode !== 'navigate') return Response.error();
+      const app = await caches.match(BASE + 'index.html', options).catch(() => null);
+      if (app) return app;
+      // O sistema pode liberar o cache quando o armazenamento estiver cheio.
+      return new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Resenha · Sem internet</title><style>body{background:#0e0f13;color:#f5f4f2;font:16px system-ui;margin:3rem max(1.25rem,env(safe-area-inset-left))}a{color:#ffb36b;display:inline-grid;align-items:center;min-height:44px}</style><main><h1>Sem internet</h1><p>Conecte-se à rede para voltar à sala.</p><a href="./">Tentar novamente</a></main></html>`, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    }
   })());
 });

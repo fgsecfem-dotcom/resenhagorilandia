@@ -24,7 +24,7 @@ Na primeira vez o Windows pergunta sobre o Firewall: clique em **Permitir**.
 | Mutar som e microfone | Botão do fone. **Clique direito** escolhe o fone/caixa |
 | Atalhos globais (dentro do jogo) | Configurações > Atalhos (desligados até você escolher) |
 | Volume de cada amigo (0 a 200%) | Clique direito no nome ou no quadrado da pessoa |
-| Compartilhar tela | Botão da tela. Vai o som do PC, mas **sem** a voz dos amigos, o DJ e os sons do Resenha |
+| Compartilhar tela | Botão da tela. Vai o som do PC, mas **sem** a voz dos amigos e os sons do Resenha |
 | Ver a tela de alguém | Clique em **Entrar na transmissão**. Você pode ampliar ou sair quando quiser; o áudio da call continua |
 | Sua própria prévia | Começa pausada. **Mostrar prévia** / **Ocultar prévia** controla apenas sua visualização. Minimizar pausa a prévia, mantendo o envio aos amigos |
 | Jogos | Novo perfil **720p60** com limite de 3,5 Mbps por espectador |
@@ -35,8 +35,6 @@ Na primeira vez o Windows pergunta sobre o Firewall: clique em **Permitir**.
 | Mensagens | Passe o mouse (ou clique direito) na mensagem: responder, mencionar, editar, excluir. Seta pra cima edita a última |
 | Marcar alguém | Digite `@` e escolha. `@todos` avisa todo mundo. Menções a você ficam destacadas e tocam um som |
 | Canais | `+` ao lado de "Canais de texto/voz" cria. Engrenagem ao passar o mouse (ou clique direito) edita ou exclui |
-| DJ Resenha | Botão **Chamar DJ** no canto da call. Cole link do YouTube, Spotify (música, álbum, playlist) ou o nome da música |
-| DJ: pular / remover | Clique no DJ: controle direto por qualquer participante da call do DJ. Músicas que falharem aparecem com **Tentar novamente** |
 | Segundo plano | O X esconde o Resenha na bandeja (perto do relógio). Pra sair: clique direito no ícone > Sair |
 | Atualizações | No Windows, a janela da Pipoca confere o GitHub ao abrir, baixa, confere o SHA-256 e instala sozinha. Se a instalação automática não funcionar neste PC, o app abre a versão atual e oferece **Baixar pelo site** |
 | Anexos | Botão `+`, arrastar arquivo ou `Ctrl+V`. Imagem e vídeo aparecem no chat (até 2 GB) |
@@ -67,12 +65,6 @@ A voz e a tela tentam ir direto entre os amigos. Quando não dá, passam pelo PC
 - Histórico do chat e anexos: `%APPDATA%\Resenha\salas\<nome da sala>\` no PC de quem hospeda.
 - Quando o anfitrião fecha o app, a sala fecha. Ao reabrir com o mesmo nome, o histórico volta.
 
-## DJ Resenha
-
-- Roda no PC de quem abriu a sala. Na primeira vez ele baixa o yt-dlp sozinho (uns 18 MB).
-- Spotify não deixa tocar a música direto: o DJ lê o nome da faixa e toca a mesma música do YouTube.
-- Todo mundo na call ouve sincronizado. Sai sozinho se a call ficar vazia por 2 minutos.
-
 ## Publicar versão nova
 
 As releases ficam em `fgsecfem-dotcom/resenhagorilandia` (definido em `update-source.json`). O passo a passo completo, com os scripts de `tools/release/`, está em [docs/RELEASE.md](docs/RELEASE.md).
@@ -86,7 +78,7 @@ npm install
 npm start                 # abre o app
 npx electron-builder --win dir   # gera dist/win-unpacked (base do ZIP distribuído)
 npm test                  # todos os testes (ou: sh tools/test.sh)
-node test/e2e2.js         # abre 2 instâncias e testa tudo (voz, chat, tela, DJ)
+node test/e2e2.js         # abre 2 instâncias e testa tudo (voz, chat, tela)
 ```
 
 Testar 2 instâncias no mesmo PC: `Resenha.exe --profile=teste`.
