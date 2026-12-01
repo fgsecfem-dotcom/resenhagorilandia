@@ -11,7 +11,12 @@
     const xx = scale * cos, xy = depth * sin, yx = -scale * sin, yy = depth * cos, zy = -scale * Math.cos(b);
     return { xx, xy, yx, yy, zy, point: (x, y, z) => [xx * x + yx * y, xy * x + yy * y + zy * z] };
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { orbit, projection }; return; }
+  const zoomLimit = (value) => limit(value, .8, 1.5, 1);
+  function cameraBox([x, y, w, h], zoom) {
+    const k = zoomLimit(zoom), width = w / k, height = h / k;
+    return [x + (w - width) / 2, y + (h - height) / 2, width, height];
+  }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { orbit, projection, cameraBox }; return; }
 
   let uid = 0;
   // Motor isométrico do tema Apê: caixas em coordenadas de mundo (x,y,z), ordenadas por separação real
@@ -825,7 +830,7 @@
       <div class="ap-workarea">
         <section class="ap-center" aria-label="Maquete e transmissão">
           <div class="ap-display">
-            <div class="ap-roomstage"><div class="ap-scene-holder" tabindex="0" role="group" aria-label="Câmera da maquete" aria-describedby="ap-camera-help"><canvas class="ap-orbit-preview" aria-hidden="true" hidden></canvas></div><p class="ap-camera-help" id="ap-camera-help">Arraste ou use as setas para girar</p></div>
+            <div class="ap-roomstage"><div class="ap-scene-holder" tabindex="0" role="group" aria-label="Câmera da maquete" aria-describedby="ap-camera-help"><canvas class="ap-orbit-preview" aria-hidden="true" hidden></canvas></div><p class="ap-camera-help" id="ap-camera-help">Arraste ou use as setas · Roda ou + / − para zoom</p></div>
             <div class="ap-livestage" hidden>
               <div class="ap-screen-space"><div class="ap-screen">
                 <div class="ap-picture"><video autoplay playsinline muted aria-label="Transmissão de tela"></video><div class="ap-connect" role="status">Conectando à transmissão…</div></div>${theaterCat}
@@ -861,7 +866,7 @@
     let model, currentRoom, currentLive, selectedLive = '', chatOpen = false, art, scene, pets, tokenLayer, audienceSVG, tvTarget;
     let artKey, watchKey, lobbyKey, profileKey, roomBadgeKey, chatKey, chatChannel, motionKey, streamState, audienceCount;
     const holder = ui['scene-holder'], preview = $('.ap-orbit-preview');
-    let angle = orbit(), engine = iso, gesture, orbitFrame = 0, roomId, architecture;
+    let angle = orbit(), zoom = 1, engine = iso, gesture, orbitFrame = 0, roomId, architecture;
     let bulbs = [], lit = -1, lightTimer = 0;
     const clearLight = () => { clearTimeout(lightTimer); lightTimer = 0; bulbs[lit]?.classList.remove('ap-bulb-lit'); };
     function twinkle() {
@@ -946,7 +951,7 @@
       preview.hidden = true; preview.width = preview.height = 1;
       holder.classList.remove('ap-orbiting');
       if (commit && setAngle(g.next)) return;
-      scene.setAttribute('viewBox', boxString(art.vb));
+      setFraming(art.vb);
       placeRoomTokens(engine.P);
     }
     function setAngle(next) {
@@ -959,7 +964,7 @@
     function previewOrbit() {
       orbitFrame = 0;
       if (blocked() || stillCamera()) { finishOrbit(); return; }
-      const camera = projection(gesture.next), vb = framing(camera);
+      const camera = projection(gesture.next), vb = cameraBox(framing(camera), zoom);
       paintProxy(preview, gesture.ctx, gesture.mesh, camera, vb);
       scene.setAttribute('viewBox', boxString(vb));
       placeRoomTokens(camera.point);
@@ -991,8 +996,24 @@
     });
     on(holder, 'pointerup', ev => { if (gesture?.id === ev.pointerId) finishOrbit(!blocked() && !stillCamera()); });
     for (const type of ['pointercancel', 'lostpointercapture']) on(holder, type, ev => { if (gesture?.id === ev.pointerId) finishOrbit(); });
+    const setFraming = vb => setAttr(scene, 'viewBox', boxString(cameraBox(vb, zoom)));
+    function setZoom(value) {
+      const next = zoomLimit(value);
+      if (next !== zoom) { zoom = next; setFraming(art.vb); }
+    }
+    holder.addEventListener('wheel', ev => {
+      if (!art || gesture || blocked() || ev.ctrlKey || ev.metaKey || !ev.deltaY) return;
+      ev.preventDefault();
+      const delta = ev.deltaY * (ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? 120 : 1);
+      setZoom(zoom * Math.exp(-limit(delta, -220, 220) / 850));
+    }, { signal, passive: false });
     on(holder, 'keydown', ev => {
       if (ev.target !== holder || blocked() || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      if (ev.key === '+' || ev.key === '=' || ev.key === '-' || ev.key === '−') {
+        ev.preventDefault(); finishOrbit();
+        setZoom(zoom * ((ev.key === '-' || ev.key === '−') ? 1 / 1.12 : 1.12));
+        return;
+      }
       const deltas = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, 5], ArrowDown: [0, -5] }[ev.key];
       if (!deltas) return;
       ev.preventDefault();
@@ -1114,7 +1135,7 @@
           scene.append(architecture, tokenLayer); holder.append(scene);
         }
         scene.setAttribute('aria-label', `Maquete: ${KIND[kind].name}`);
-        scene.setAttribute('viewBox', boxString(art.vb));
+        setFraming(art.vb);
         architecture.innerHTML = art.svg;
         tvTarget?.remove();
         tvTarget = null;
@@ -1253,7 +1274,8 @@
         const { call, voice } = model;
         currentRoom = voice.find(ch => ch.here || (call.joined && ch.id === call.channel)) || voice[0];
         if (roomId !== currentRoom?.id) {
-          finishOrbit(); roomId = currentRoom?.id; angle = orbit(); engine = iso;
+          finishOrbit(); roomId = currentRoom?.id; angle = orbit(); zoom = 1; engine = iso;
+          if (art) setFraming(art.vb);
         }
         const people = currentRoom?.users || [], kind = roomKind(currentRoom?.name);
         const title = currentRoom?.name || 'Sala de estar';

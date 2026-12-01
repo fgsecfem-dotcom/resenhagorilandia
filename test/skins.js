@@ -35,3 +35,11 @@ for (const p of [left, base, right]) {
   near(q[0] + s[0], sum[0]); near(q[1] + s[1], sum[1]);
 }
 console.log('PASS: câmera do Apê conserva o padrão e projeta a órbita dentro do corte');
+
+const { cameraBox } = require('../app/skins/ape.js');
+const field = [0, -100, 200, 400], zoomed = cameraBox(field, 1.25);
+assert.deepEqual(zoomed, [20, -60, 160, 320], 'zoom preserva o centro e a proporção');
+assert.deepEqual(cameraBox(field, 99), cameraBox(field, 1.5), 'zoom máximo de 150%');
+assert.deepEqual(cameraBox(field, 0), cameraBox(field, .8), 'zoom mínimo de 80%');
+assert.deepEqual(cameraBox(field, NaN), field, 'zoom inválido volta ao normal');
+console.log('PASS: zoom do Apê mantém centro e respeita os limites');
