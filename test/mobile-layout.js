@@ -191,6 +191,7 @@ app.whenReady().then(async () => {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
     localStorage.setItem('resenha.profile', JSON.stringify({name:'Layout',color:'#935536'}));
     localStorage.setItem('resenha.settings', JSON.stringify({reduceMotion:true}));
+    localStorage.setItem('resenha.usoAviso', 'true'); // consentimento já mostrado: sem ele a contagem não começa
     window.qaInviteTouches = 0;
     document.addEventListener('touchend', e => { if (e.isTrusted && e.target.id === 'btn-join') window.qaInviteTouches++; }, true);
     Object.defineProperty(window, 'RESENHA_PWA', { configurable:true, set(pwa) {

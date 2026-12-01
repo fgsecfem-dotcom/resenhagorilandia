@@ -63,6 +63,8 @@ html.reduce-motion #call #call-stage .tile.is-voice button.live-join { transitio
 
 /* Nota única e não modal; não participa da altura do palco. */
 #perf-note { position: absolute; z-index: 4; right: 16px; bottom: 16px; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 32px); padding: 4px 4px 4px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-float); color: var(--text); font-size: 12px; }
+#perf-note.fixed { position: fixed; z-index: 60; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); max-width: none; flex-wrap: wrap; justify-content: flex-end; padding: 8px 8px 8px 12px; }
+#perf-note.fixed span { flex: 1 1 100%; }
 #perf-note span { line-height: 1.3; }
 #perf-note button { min-height: 28px; padding: 0 8px; white-space: nowrap; }
 
