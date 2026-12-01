@@ -9,7 +9,7 @@ const PUNCT = { Backquote: '`', Quote: "'", Comma: ',', Period: '.', Minus: '-',
 const CODE_OF = Object.fromEntries(Object.entries(PUNCT).map(([c, a]) => [a, c]));
 
 export function createOverlayClient(d) {
-  const { native, settings, saveSettings, S, V, DJ_ID, isSpeaking, setMuted, setDeafened, applyUserVolume, renderAll, music, initials, openModal, icon, esc, $, $$, toast } = d;
+  const { native, settings, saveSettings, S, V, DJ_ID, isSpeaking, setMuted, setDeafened, applyUserVolume, renderAll, music, initials, openModal, icon, esc, $, $$, toast, applyGameMode } = d;
   const supported = !!native?.overlay && native.platform === 'win32';
   const cfg = settings.overlay = Object.assign({}, DEFAULTS, settings.overlay || {});
   let last = {}, training = null, usedThisHold = false, layout = null, duckNow = null;
@@ -18,7 +18,14 @@ export function createOverlayClient(d) {
   const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
   const send = (msg) => { if (supported) native.overlay.push(msg); };
   const save = () => { saveSettings(); pushConfig(); };
-  function pushConfig() { if (supported) native.overlay.config({ ...cfg, key: cfg.key || defaultKey }).catch?.(() => {}); }
+  const appMotionReduced = () => document.documentElement.classList.contains('reduce-motion');
+  let appReduceMotion;
+  function pushConfig() {
+    if (!supported) return;
+    appReduceMotion = appMotionReduced();
+    native.overlay.config({ ...cfg, key: cfg.key || defaultKey, gameModeEnabled: settings.gameModeEnabled === true, appReduceMotion })
+      .then((s) => applyGameMode?.(s.gameMode === true)).catch(() => {});
+  }
   const live = () => supported && (cfg.enabled || !!training);
 
   // O atalho vale pela posição da tecla; o que aparece na tela é o caractere que ela escreve no layout da pessoa.
@@ -60,7 +67,9 @@ export function createOverlayClient(d) {
       else if (a.k === 'event') { usedThisHold = true; training?.event(a.type); }
     });
     native.overlay.onEvent((ev) => {
-      if (ev.type === 'hold') { usedThisHold = false; training?.event('hold'); }
+      if (ev.type === 'game-mode') applyGameMode?.(ev.active === true);
+      else if (ev.type === 'helper-ready' && ev.ready) { const mode = $('#ov-mode'); if (mode) mode.textContent = ''; }
+      else if (ev.type === 'hold') { usedThisHold = false; training?.event('hold'); }
       else if (ev.type === 'release') {
         if (usedThisHold && cfg.hintsLeft > 0 && !training) { cfg.hintsLeft--; save(); }
         training?.event('release');
@@ -95,7 +104,7 @@ export function createOverlayClient(d) {
     const m = openModal(`<div class="ov-train"><h2>Treino da ilha</h2>
       <p class="muted">Aparece no canto da sua tela, por cima de qualquer coisa. Experimente agora, com dados de mentira.</p>
       <ol>${steps.map(([k, t]) => `<li data-k="${k}"><span class="ov-ck"></span>${t}</li>`).join('')}</ol>
-      <p class="muted small ov-ok hidden">Pronto! Dentro do jogo é igual. Para a ilha não cobrir nada importante, segure a tecla e arraste a alça para outro canto: cada jogo lembra o seu.</p>
+      <p class="muted small ov-ok hidden">Pronto! Em jogos compatíveis, funciona do mesmo jeito. Para a ilha não cobrir nada importante, segure a tecla e arraste a alça para outro canto: cada jogo lembra o seu.</p>
       <footer><button class="btn" data-close>Fechar</button><button class="btn primary ov-on hidden">Ativar a ilha</button></footer></div>`, { onClose: () => stopDemo() });
     const mark = (k) => { done.add(k); $(`li[data-k="${k}"]`, m.el)?.classList.add('done'); };
     const finish = () => { $('.ov-ok', m.el).classList.remove('hidden'); $('.ov-on', m.el).classList.remove('hidden'); };
@@ -113,7 +122,7 @@ export function createOverlayClient(d) {
     if (!supported) return '';
     return `<div class="tp hidden" data-p="ilha"><div class="settings-grid">
       <div class="field"><label class="check"><input type="checkbox" id="ov-en" ${cfg.enabled ? 'checked' : ''}> Mostrar overlay no jogo</label>
-        <p class="muted small">Veja quem está falando e qual música está tocando sem sair do jogo.</p></div>
+        <p class="muted small">Veja quem está falando e qual música está tocando sem sair do jogo. Se não aparecer em tela cheia exclusiva, use janela sem bordas.</p></div>
       <div class="field"><label for="ov-key">Tecla do overlay</label><button type="button" class="kbd" id="ov-key">${esc(keyLabel())}</button>
         <p class="muted small">Segure <strong id="ov-key-name">${esc(keyLabel())}</strong> para usar os controles. Se o jogo usa essa tecla, escolha outra.</p><p class="muted small" id="ov-mode"></p></div>
       <div class="field"><label>Mostrar em</label>${sel('ov-mode-sel', [['jogos', 'Só nos jogos'], ['sempre', 'Sempre, em qualquer programa']], cfg.mode)}<p class="muted small">No modo "Sempre" a tecla fica reservada para a ilha em todos os programas (menos navegadores e similares). Prefira uma tecla F ou Insert.</p></div>
@@ -180,10 +189,13 @@ export function createOverlayClient(d) {
   }
   function start() {
     if (!supported) return;
-    let tt; new MutationObserver(() => { clearTimeout(tt); tt = setTimeout(pushTheme, 300); }).observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-theme'] });
+    let tt; new MutationObserver(() => {
+      if (appMotionReduced() !== appReduceMotion) pushConfig();
+      clearTimeout(tt); tt = setTimeout(pushTheme, 300);
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-theme'] });
     pushTheme();
     detectKey().then(() => { pushConfig(); sync(true); });
     music.watch && send({ k: 'music', m: music.overlayInfo?.() || null });
   }
-  return { supported, tabHTML, panelHTML, bindPanel, sync, syncSpeaking, start, trainingModal, get cfg() { return cfg; } };
+  return { supported, tabHTML, panelHTML, bindPanel, sync, syncSpeaking, start, trainingModal, syncPreferences: pushConfig, get cfg() { return cfg; } };
 }

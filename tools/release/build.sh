@@ -22,6 +22,8 @@ export PATH="$T/nodeshim:$WS/work/tooling/shims:$PATH" npm_config_cache="$W\\wor
   ELECTRON_BUILDER_CACHE="$W\\work\\builder-cache" CSC_IDENTITY_AUTO_DISCOVERY=false ELECTRON_NO_ASAR=1
 rm -rf "work/build-release$N" "work/build-linux$N" "work/mac-build-$N"
 
+echo "== Leitor da ilha (compilação determinística)"
+node "$R/tools/build-island-helper.js" || exit 1
 echo "== Windows (Electron ECS, para o Spotify)"
 ELECTRON_RUN_AS_NODE=1 "$E" "$T/eb-wrap.js" "$CLI" --projectDir work/resenhaapp --win dir --publish never \
   "--config.electronDist=$W\\work\\ecs-probe-20261024\\runtime" --config.electronVersion=44.9.3 \

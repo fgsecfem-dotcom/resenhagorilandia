@@ -1,45 +1,88 @@
 // Ilha do Resenha (processo principal): janela transparente por cima do jogo, atalho de segurar e detecção do jogo.
-// Tudo opcional: só roda com a ilha ligada nas configurações. Só Windows (o ajudante usa a API do sistema).
+// No Windows, o detector também atende ao modo jogo, mesmo com a ilha desligada.
 const path = require('path');
 const { spawn } = require('child_process');
+const os = require('os');
 const { isGame, vkFor, validKey, place, snap, createHold } = require('./detect');
 
 const startWindowsHelper = () => spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'helper.ps1')], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
-// Só observar a troca de foco não detecta entrar/sair da tela cheia sem trocar de janela.
-const POLL_MS = 3000, SHRINK_DELAY = 360, IDLE_DESTROY_MS = 20000;
+const startForegroundHelper = () => spawn(path.join(__dirname, 'foreground.exe'), [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+const SHRINK_DELAY = 250, IDLE_DESTROY_MS = 20000;
 
-function createOverlay({ app, BrowserWindow, globalShortcut, screen, ipcMain, getMain, isTest }) {
-  const enabledPlatform = process.platform === 'win32';
-  let cfg = { enabled: false, key: '`', mode: 'jogos', fullscreen: false, games: [], corner: 'tc', perGame: {}, opacity: 85, musicRest: 'sempre', reduceMotion: false, hintsLeft: 3 };
-  let helper = null, helperReady = false, waiters = [], holdTimer = null, lastToggle = 0, ctlDuck = null;
-  let win = null, fg = null, active = false, demo = false, demoTimer = null, registered = '', idleTimer = null, pollTimer = null, shrinkTimer = null;
-  let size = { w: 0, h: 0 }, cache = {}, dragBase = null;
+function createOverlay({ BrowserWindow, globalShortcut, screen, ipcMain, getMain, isTest,
+  platform = process.platform, startHelper = startForegroundHelper,
+  setRendererPriority = (pid, on, previous) => {
+    if (!on) { os.setPriority(pid, previous); return; }
+    const rank = os.getPriority(pid);
+    os.setPriority(pid, Math.max(rank, os.constants.priority.PRIORITY_BELOW_NORMAL));
+    return rank;
+  },
+}) {
+  const enabledPlatform = platform === 'win32';
+  let cfg = { enabled: false, gameModeEnabled: false, key: '`', mode: 'jogos', fullscreen: false, games: [], corner: 'tc', perGame: {}, opacity: 85, musicRest: 'sempre', reduceMotion: false, hintsLeft: 3 };
+  let helper = null, helperReady = false, waiters = [], holdTimer = null, lastToggle = 0, retryTimer = null, retrySpent = false;
+  let win = null, fg = null, active = false, gameMode = false, priorityPid = 0, priorityBefore = 0, demo = false, demoTimer = null, registered = '', idleTimer = null, shrinkTimer = null;
+  let size = { w: 0, h: 0 }, cache = {}, dragBase = null, anchorSent = '';
+  const wantsHelper = () => enabledPlatform && (demo || (!isTest && (cfg.enabled || cfg.gameModeEnabled)));
 
-  // ---- ajudante do Windows ----
-  function startHelper() {
+  // ---- leitor do Windows: envia foco e mudanças de geometria por evento ----
+  function dropHelper(p) {
+    if (helper !== p) return;
+    helper = null; helperReady = false;
+    for (const w of waiters.splice(0)) { clearTimeout(w.timer); w.fn(null); }
+    try { p.stdin.end(); p.kill(); } catch {}
+    fg = null; hold.cancel(); decide();
+  }
+  function ensureHelper() {
     if (helper || !enabledPlatform) return;
     let p;
-    try {
-      p = helper = startWindowsHelper();
-    } catch { helper = null; return; }
-    let buf = ''; // cada processo tem o seu: o "exit" de um ajudante antigo não pode mexer no novo
+    try { p = helper = startHelper(); } catch { return; }
+    let buf = '';
     p.stdout.setEncoding('utf8');
-    p.stdout.on('data', (d) => { if (helper !== p) return; buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i).replace(/\r$/, ''); buf = buf.slice(i + 1); onLine(line); } });
-    const gone = () => { if (helper !== p) return; helper = null; helperReady = false; waiters.splice(0).forEach((w) => w.fn(null)); hold.cancel(); };
-    p.on('exit', gone); p.on('error', gone);
-    ask('ping', (l) => { if (helper === p) helperReady = l === 'pong'; });
+    p.stdout.on('data', (d) => {
+      if (helper !== p) return;
+      buf += d; let i;
+      while (helper === p && (i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).replace(/\r$/, ''); buf = buf.slice(i + 1); onLine(line);
+      }
+    });
+    const gone = (error) => {
+      if (helper !== p) return;
+      dropHelper(p);
+      if (!retrySpent && wantsHelper() && !['ENOENT', 'EACCES'].includes(error?.code)) {
+        retrySpent = true; retryTimer = setTimeout(ensureHelper, 2000);
+      }
+    };
+    p.on('exit', () => gone()); p.on('error', gone); p.stdout.on('error', gone); p.stdin.on('error', gone);
+    ask('ping', (l) => {
+      if (helper !== p) return;
+      if (!l) return gone();
+      helperReady = true; retrySpent = false; write('fg'); emit({ type: 'helper-ready', ready: true });
+    });
   }
-  function stopHelper() { const p = helper; helper = null; helperReady = false; waiters.splice(0).forEach((w) => w.fn(null)); try { p?.stdin.end(); p?.kill(); } catch {} }
+  function stopHelper() { clearTimeout(retryTimer); retryTimer = null; if (helper) dropHelper(helper); }
+  function write(cmd) { try { helper?.stdin.write(cmd + '\n'); } catch {} }
   function onLine(line) {
+    if (line.startsWith('fg|')) {
+      if (!helperReady) return;
+      const [pid, fs, l, t, r, b, exe] = line.slice(3).split('|');
+      if (fg?.pid !== +pid || fg?.exe !== exe) { hold.cancel(); dragBase = null; }
+      fg = exe ? { pid: +pid, fs: fs === '1', rect: { l: +l, t: +t, r: +r, b: +b }, exe, name: path.win32.basename(exe).toLowerCase(), self: +pid === process.pid } : null;
+      decide(); return;
+    }
     const i = waiters.findIndex((w) => w.test(line));
-    if (i >= 0) waiters.splice(i, 1)[0].fn(line);
+    if (i >= 0) { const [w] = waiters.splice(i, 1); clearTimeout(w.timer); w.fn(line); }
   }
-  function ask(cmd, fn, expect) {
+  function ask(cmd, fn) {
     if (!helper) return fn(null);
-    const prefix = expect || cmd.split(' ')[0];
+    const prefix = cmd.split(' ')[0];
     const test = prefix === 'w' ? (l) => l === 'up' : prefix === 'ping' ? (l) => l === 'pong' : (l) => l.startsWith(prefix + '|');
-    const w = { test, fn }; waiters.push(w);
-    try { helper.stdin.write(cmd + '\n'); } catch { waiters.splice(waiters.indexOf(w), 1); fn(null); }
+    const w = { test, fn, timer: setTimeout(() => { waiters = waiters.filter((x) => x !== w); fn(null); }, prefix === 'w' ? 31000 : 3500) };
+    waiters.push(w); write(cmd);
+  }
+  function stopKeyWatch() {
+    waiters = waiters.filter((w) => { if (!w.test('up')) return true; clearTimeout(w.timer); return false; });
+    if (helperReady) write('cancel-key');
   }
 
   // ---- atalho de segurar ----
@@ -51,7 +94,7 @@ function createOverlay({ app, BrowserWindow, globalShortcut, screen, ipcMain, ge
       ask('w ' + vk, () => hold.released());
     },
     onHold: () => { setInteractive(true); clearTimeout(holdTimer); holdTimer = setTimeout(() => hold.cancel(), 35000); toWin({ k: 'hold' }); emit({ type: 'hold' }); }, // 35 s: rede de segurança contra tecla presa
-    onRelease: () => { clearTimeout(holdTimer); setInteractive(false); toWin({ k: 'release' }); emit({ type: 'release' }); },
+    onRelease: () => { clearTimeout(holdTimer); stopKeyWatch(); dragBase = null; setInteractive(false); toWin({ k: 'release' }); emit({ type: 'release' }); },
   });
   let toggleTimer = null;
   function onKey() {
@@ -84,11 +127,16 @@ function createOverlay({ app, BrowserWindow, globalShortcut, screen, ipcMain, ge
   const anchorNow = () => (cfg.perGame && cfg.perGame[gameKey()]) || cfg.corner || 'tc';
   function reposition(immediate) {
     if (!win || win.isDestroyed()) return;
+    if (dragBase) return;
     if (size.w < 2 || size.h < 2) { if (win.isVisible()) win.hide(); return; }
-    const b = place(anchorNow(), size, displayArea());
+    const anchor = anchorNow();
+    if (anchor !== anchorSent) { anchorSent = anchor; toWin({ k: 'anchor', a: anchor }); }
+    const b = place(anchor, size, displayArea());
     clearTimeout(shrinkTimer);
     const cur = win.getBounds(), grows = b.width >= cur.width && b.height >= cur.height;
-    const apply = () => { if (win && !win.isDestroyed()) win.setBounds(b, false); };
+    const target = win;
+    const apply = () => { if (win === target && !target.isDestroyed()) target.setBounds(b, false); };
+    if (Object.keys(b).every((k) => b[k] === cur[k]) && win.isVisible()) return;
     if (immediate || grows || !win.isVisible()) apply(); else shrinkTimer = setTimeout(apply, SHRINK_DELAY);
     if (!win.isVisible()) win.showInactive();
   }
@@ -98,19 +146,19 @@ function createOverlay({ app, BrowserWindow, globalShortcut, screen, ipcMain, ge
     win = new BrowserWindow({
       width: 10, height: 10, x: -100, y: -100, show: false, frame: false, transparent: true, resizable: false, movable: false, skipTaskbar: true,
       focusable: false, hasShadow: false, alwaysOnTop: true, fullscreenable: false, backgroundColor: '#00000000',
-      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: true, spellcheck: false },
     });
     win.setAlwaysOnTop(true, 'screen-saver');
     win.setIgnoreMouseEvents(true, { forward: false });
     win.loadFile(path.join(__dirname, 'index.html'));
     win.webContents.on('did-finish-load', () => {
       toWin({ k: 'cfg', cfg: publicCfg() }); toWin({ k: 'anchor', a: anchorNow() });
-      for (const m of Object.values(cache)) if (m.k !== 'cfg') win.webContents.send('overlay:msg', m);
+      for (const m of Object.values(cache)) if (m.k !== 'cfg' && m.k !== 'anchor') win.webContents.send('overlay:msg', m);
     });
     win.on('closed', () => { win = null; size = { w: 0, h: 0 }; });
   }
-  function destroyWindow() { clearTimeout(idleTimer); idleTimer = null; hold.cancel(); if (win && !win.isDestroyed()) win.destroy(); win = null; size = { w: 0, h: 0 }; }
-  const publicCfg = () => ({ musicRest: cfg.musicRest, opacity: cfg.opacity, reduceMotion: cfg.reduceMotion, hintsLeft: cfg.hintsLeft, demo });
+  function destroyWindow() { clearTimeout(idleTimer); clearTimeout(shrinkTimer); idleTimer = null; dragBase = null; anchorSent = ''; hold.cancel(); if (win && !win.isDestroyed()) win.destroy(); win = null; size = { w: 0, h: 0 }; }
+  const publicCfg = () => ({ musicRest: cfg.musicRest, opacity: cfg.opacity, reduceMotion: !!(cfg.reduceMotion || cfg.appReduceMotion || gameMode), hintsLeft: cfg.hintsLeft, demo, gameMode });
 
   // ---- decisão: mostrar ou não ----
   function register(on) {
@@ -119,35 +167,43 @@ function createOverlay({ app, BrowserWindow, globalShortcut, screen, ipcMain, ge
     if (registered) { try { globalShortcut.unregister(registered); } catch {} registered = ''; }
     if (want) { try { if (globalShortcut.register(want, onKey)) registered = want; } catch {} }
   }
+  function applyPriority(on) {
+    const m = getMain();
+    if (!on && !priorityPid) return;
+    const currentPid = m && !m.isDestroyed() ? m.webContents.getOSProcessId() : 0;
+    const pid = on ? currentPid : 0;
+    if (pid === priorityPid) return;
+    // Não restaurar um PID que já não pertence ao renderer (o Windows pode reutilizá-lo).
+    if (priorityPid && priorityPid === currentPid) { try { setRendererPriority(priorityPid, false, priorityBefore); } catch {} }
+    priorityPid = 0;
+    if (pid > 0) { try { priorityBefore = setRendererPriority(pid, true); priorityPid = pid; } catch {} }
+  }
   function decide() {
-    const prev = active;
-    const self = !!(fg && (fg.self || /^(resenha|electron)\.exe$/.test(fg.name || '')));
-    active = demo || (cfg.enabled && !!fg && !self && isGame({ exe: fg.exe, fs: fg.fs }, cfg));
-    // O atalho só existe enquanto a ilha está ativa: fora do jogo, a tecla volta a funcionar normalmente (digitar ' etc.).
+    const prev = active, prevGameMode = gameMode;
+    const self = !!(fg && (fg.self || /^(resenha|electron)\.exe$/.test(fg.name)));
+    const external = !isTest && fg && !self;
+    gameMode = !!(external && cfg.gameModeEnabled && isGame(fg, { games: cfg.games }));
+    active = !!(demo || (external && cfg.enabled && isGame(fg, cfg)));
+    applyPriority(gameMode);
+    if (prevGameMode !== gameMode) { emit({ type: 'game-mode', active: gameMode }); toWin({ k: 'cfg', cfg: publicCfg() }); }
+    // Fora do jogo a tecla volta ao programa em primeiro plano.
     register(active);
     if (active) { ensureWindow(); reposition(); }
-    else if (prev && !idleTimer) { hold.cancel(); if (win && !win.isDestroyed()) win.hide(); idleTimer = setTimeout(destroyWindow, IDLE_DESTROY_MS); }
+    else if (prev && !idleTimer) {
+      hold.cancel(); clearTimeout(shrinkTimer);
+      if (win && !win.isDestroyed()) win.hide();
+      idleTimer = setTimeout(destroyWindow, IDLE_DESTROY_MS);
+    }
     if (prev !== active) emit({ type: 'active', active, game: gameKey() });
   }
-  function poll() {
-    if (!cfg.enabled && !demo) return;
-    if (!helper) startHelper(); // se o ajudante morreu, sobe de novo; enquanto isso a ilha fica inativa (e a tecla livre)
-    ask('fg', (l) => {
-      if (!l) fg = null;
-      else {
-        const p = l.slice(3).split('|'); // pid|fs|l|t|r|b|exe|title
-        const exe = p[6] || '';
-        fg = { pid: +p[0], fs: p[1] === '1', rect: { l: +p[2], t: +p[3], r: +p[4], b: +p[5] }, exe, name: exe.split('\\').pop().toLowerCase(), title: p.slice(7).join('|'), self: +p[0] === process.pid };
-      }
-      decide();
-    });
-  }
-  function startPolling() { if (pollTimer || !enabledPlatform) return; startHelper(); poll(); pollTimer = setInterval(poll, POLL_MS); }
-  function stopPolling() { clearInterval(pollTimer); pollTimer = null; }
   function applyEnabled() {
-    if (cfg.enabled && enabledPlatform && !isTest) startPolling();
-    else if (!demo) { stopPolling(); register(false); active = false; destroyWindow(); stopHelper(); }
+    if (wantsHelper()) ensureHelper(); else stopHelper();
+    decide();
+    if (!cfg.enabled && !demo) destroyWindow();
   }
+  function displayChanged() { if (helperReady) write('fg'); if (active) reposition(true); }
+  const displayEvents = ['display-added', 'display-removed', 'display-metrics-changed'];
+  for (const event of displayEvents) screen.on(event, displayChanged);
 
   // ---- IPC ---- (cada canal só aceita quem deve: a janela do app ou a própria ilha)
   const fromMain = (e) => { const m = getMain(); return !!m && !m.isDestroyed() && e.sender === m.webContents; };
@@ -156,26 +212,29 @@ function createOverlay({ app, BrowserWindow, globalShortcut, screen, ipcMain, ge
     const wasKey = cfg.key;
     if (!fromMain(e)) return { supported: false };
     cfg = { ...cfg, ...(next || {}) };
+    cfg.gameModeEnabled = cfg.gameModeEnabled === true;
     cfg.games = (Array.isArray(cfg.games) ? cfg.games : []).map((g) => String(g).toLowerCase()).slice(0, 200);
     if (!validKey(cfg.key)) cfg.key = wasKey;
     if (!enabledPlatform) return { supported: false };
+    if (wasKey !== cfg.key) hold.cancel();
+    applyEnabled();
     toWin({ k: 'cfg', cfg: publicCfg() });
-    applyEnabled(); register(active); if (active) reposition(true);
-    return { supported: true, helper: helperReady };
+    return { supported: true, helper: helperReady, gameMode };
   });
-  ipcMain.handle('overlay:state', (e) => !fromMain(e) ? {} : ({ supported: enabledPlatform, helper: helperReady, active, game: gameKey(), registered: !!registered }));
+  ipcMain.handle('overlay:state', (e) => !fromMain(e) ? {} : ({ supported: enabledPlatform, helper: helperReady, active, game: gameKey(), registered: !!registered, gameMode }));
   ipcMain.handle('overlay:procs', (e) => new Promise((res) => {
     if (!fromMain(e)) return res([]);
-    const was = !!helper; if (!was) startHelper();
-    ask('procs', (l) => { if (!was && !cfg.enabled) stopHelper(); res(l ? l.slice(6).split('\u0002').filter(Boolean).map((r) => { const [name, exe, title] = r.split('\u0001'); return { name, exe, title }; })
+    ensureHelper();
+    ask('procs', (l) => { if (!wantsHelper()) stopHelper(); res(l ? l.slice(6).split('\u0002').filter(Boolean).map((r) => { const [name, exe, title] = r.split('\u0001'); return { name, exe, title }; })
       .filter((r) => !/^(resenha|electron)\.exe$/i.test(r.name)) : []); });
   }));
   ipcMain.handle('overlay:demo', (e, on) => {
     if (!fromMain(e)) return false;
     clearTimeout(demoTimer);
     demo = !!on;
-    if (demo) { startHelper(); demoTimer = setTimeout(() => { demo = false; applyEnabled(); decide(); emit({ type: 'demo-end' }); }, 5 * 60 * 1000); ensureWindow(); decide(); }
-    else { hold.cancel(); decide(); applyEnabled(); }
+    hold.cancel();
+    if (demo) demoTimer = setTimeout(() => { demo = false; hold.cancel(); applyEnabled(); emit({ type: 'demo-end' }); }, 5 * 60 * 1000);
+    applyEnabled();
     toWin({ k: 'cfg', cfg: publicCfg() });
     return true;
   });
@@ -188,9 +247,13 @@ function createOverlay({ app, BrowserWindow, globalShortcut, screen, ipcMain, ge
   ipcMain.on('overlay:drag', (e, d) => {
     if (!win || win.isDestroyed() || !d || !fromIsland(e)) return;
     const area = displayArea();
-    if (d.phase === 'start') { dragBase = win.getBounds(); return; }
+    if (d.phase === 'start' && hold.holding) { dragBase = { bounds: win.getBounds(), cursor: screen.getCursorScreenPoint() }; return; }
     if (!dragBase) return;
-    if (d.phase === 'move') { win.setPosition(Math.round(dragBase.x + d.dx), Math.round(dragBase.y + d.dy), false); return; }
+    if (d.phase === 'cancel') { dragBase = null; reposition(true); return; }
+    if (d.phase === 'move') {
+      const cursor = screen.getCursorScreenPoint(), start = dragBase;
+      win.setPosition(start.bounds.x + cursor.x - start.cursor.x, start.bounds.y + cursor.y - start.cursor.y, false); return;
+    }
     if (d.phase === 'end') {
       const b = win.getBounds(), a = snap({ x: b.x + b.width / 2, y: b.y + (b.y > area.y + area.height / 2 ? b.height : 0) }, { x: area.x, y: area.y, width: area.width, height: area.height });
       dragBase = null;
@@ -201,7 +264,11 @@ function createOverlay({ app, BrowserWindow, globalShortcut, screen, ipcMain, ge
     }
   });
 
-  return { hotkey: () => cfg.enabled ? cfg.key : '', syncHotkey: () => { registered = ''; register(active); }, dispose: () => { stopPolling(); register(false); [demoTimer, toggleTimer, shrinkTimer, holdTimer, idleTimer].forEach(clearTimeout); destroyWindow(); stopHelper(); }, isActive: () => active };
+  return { hotkey: () => cfg.enabled ? cfg.key : '', syncHotkey: () => { registered = ''; register(active); }, dispose: () => {
+    cfg.enabled = false; cfg.gameModeEnabled = false; demo = false;
+    stopHelper(); applyPriority(false); register(false); [demoTimer, toggleTimer, holdTimer].forEach(clearTimeout); destroyWindow();
+    for (const event of displayEvents) screen.removeListener(event, displayChanged);
+  }, isActive: () => active };
 }
 
 // Usa o mesmo leitor da ilha, em outro processo: esperar a ilha soltar não pode atrasar o corte do microfone.

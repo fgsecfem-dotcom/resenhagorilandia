@@ -22,6 +22,8 @@ jobs:
       - run: npm ci
       - name: Testar funcionalidades antes de empacotar
         run: npm test
+      - name: Compilar o leitor da ilha (foreground.exe, SHA conferido)
+        run: npm run build:helper
       - name: Gerar Resenha.exe
         run: npx electron-builder --win portable --publish never
         env:

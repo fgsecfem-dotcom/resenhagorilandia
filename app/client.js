@@ -47,7 +47,7 @@ const settings = Object.assign({
   voiceFx: 'normal', pitchSemis: 0, theme: 'resenha', themeColor: 'auto', stageStyle: 'roda',
   ...Object.fromEntries(Object.values(SHORTCUTS).map(([k]) => [k, ''])), pttRelease: 0, chatWidth: 360, sidebarWidth: 264,
   layout: ['sidebar', 'call', 'chat'], tileOrder: [], pipCorner: 'br', fontScale: 100, compact: false, reduceMotion: 'auto', keepAnimatingInBackground: false, appIcon: 'quentinha', translucent: true,
-  userVolumes: {}, userMuted: {}, streamVolumes: {}, perfTelemetry: true,
+  userVolumes: {}, userMuted: {}, streamVolumes: {}, perfTelemetry: true, gameModeEnabled: false,
 }, LS.get('settings', {}));
 // Migração do antigo padrão desligado; o desligado explícito da nova opção é preservado.
 if (!LS.get('motionAuto', false)) { if (settings.reduceMotion === false) settings.reduceMotion = 'auto'; LS.set('settings', settings); LS.set('motionAuto', true); }
@@ -1812,7 +1812,7 @@ function skinModel() {
     live,
     chat: { channel: txt ? { id: txt.id, name: txt.name } : null,
       messages: curMessages().slice(-60).map((m) => ({ id: m.id, uid: m.bot ? DJ_ID : m.userId, name: m.name, color: m.color, nameColor: S.users.get(m.userId)?.nameColor || m.color, text: m.text || '', ts: m.ts, me: m.userId === S.myId, bot: !!m.bot, system: !!m.system, files: (m.attachments || []).length })) },
-    reduceMotion: document.documentElement.classList.contains('reduce-motion'),
+    reduceMotion: gameMode.active || document.documentElement.classList.contains('reduce-motion'),
   };
 }
 const skinActions = {
@@ -2233,7 +2233,7 @@ function leaveVoice(silentSwitch) {
   renderAll();
 }
 function teardownVoice() {
-  if (perf.timer) perfStop();
+  if (perf.startedAt) perfStop();
   clearTimeout(S.peerSweep); S.peerSweep = null;
   clearTimeout(pttTimer); pttPressed = false; updatePttTrack();
   djPanel?.close();
@@ -3819,13 +3819,13 @@ function updateDJProgress() {
 // ---------------- Desempenho anônimo (ligado por padrão; Configurações > Voz) ----------------
 // Uma leitura a cada 30 s durante a call e um resumo de ~2 KB no fim, em segundo plano. Se falhar, descarta.
 const PERF_URL = 'https://resenha-signal.resenha-signal.workers.dev/perf';
-const perf = { timer: null, samples: [], startedAt: 0, sys: null, lt: null, obs: null };
+const perf = { timer: null, generation: 0, samples: [], startedAt: 0, sys: null, lt: null, obs: null };
 // 2.5: travadinhas na tela durante a call (tarefas de mais de 50 ms): o CPU médio baixo esconde isso.
 function perfWatchJank(on) {
   try { perf.obs?.disconnect(); } catch {}
   perf.obs = null;
   if (!on || typeof PerformanceObserver !== 'function') return;
-  perf.lt = { n: 0, totalMs: 0, maxMs: 0, over200: 0 };
+  perf.lt ??= { n: 0, totalMs: 0, maxMs: 0, over200: 0 };
   try {
     perf.obs = new PerformanceObserver((list) => { for (const e of list.getEntries()) { const d = Math.round(e.duration); perf.lt.n++; perf.lt.totalMs += d; if (d > perf.lt.maxMs) perf.lt.maxMs = d; if (d > 200) perf.lt.over200++; } });
     perf.obs.observe({ type: 'longtask' });
@@ -3838,11 +3838,14 @@ function perfInstall() {
   return id;
 }
 async function perfTick() {
-  if (!V.joined) return;
+  if (!V.joined || gameMode.active || !perf.timer) return;
+  const generation = perf.generation;
   try {
-    const n = await native.performanceSample(); perf.sys = n.system;
+    const n = await native.performanceSample();
+    if (perf.generation !== generation) return;
+    perf.sys = n.system;
     const media = await window.readMediaStats(V.peers);
-    if (!perf.timer) return;
+    if (perf.generation !== generation) return;
     perf.samples.push(window.ResenhaPerf.sample(n, media, { peers: V.peers.size, sharing: !!V.screen, quality: V.screen ? V.screenQName || null : null, viewers: V.screenSenders.size, watching: V.watching.size, host: !!S.isHost, viaRelay: V.relayVia.size, directOnly: V.directOnly.size, relaying: V.relayOut.size }));
     if (perf.samples.length > 240) perf.samples.splice(1, 1); // call de mais de 2 h: fica com as leituras mais recentes
   } catch {}
@@ -3861,14 +3864,23 @@ function renderPerfNotice() {
 function perfStart() {
   perfStop(false);
   if (!perfOn()) return;
-  perf.startedAt = Date.now(); perf.timer = setInterval(perfTick, 30000); perfTick(); perfWatchJank(true);
+  perf.startedAt = Date.now(); perfSyncCollection();
+}
+function perfPause() {
+  clearInterval(perf.timer); perf.timer = null; perf.generation++; perfWatchJank(false);
+}
+function perfSyncCollection() {
+  if (gameMode.active) { if (perf.timer) perfPause(); return; }
+  if (!V.joined || !perf.startedAt || !perfOn() || perf.timer) return;
+  perf.timer = setInterval(perfTick, 30000); perfTick(); perfWatchJank(true);
 }
 function perfStop(send = true) {
-  clearInterval(perf.timer); perf.timer = null; perfWatchJank(false);
+  perfPause();
+  const startedAt = perf.startedAt; perf.startedAt = 0;
   const samples = perf.samples, jank = perf.lt; perf.samples = []; perf.lt = null;
   if (!send || !perfOn() || samples.length < 3) return;
   const meta = {
-    install: perfInstall(), durationMin: Math.round((Date.now() - perf.startedAt) / 60000),
+    install: perfInstall(), durationMin: Math.round((Date.now() - startedAt) / 60000),
     noise: settings.aiNoise ? (wantsDeepFilterNet() && V.dfnReady ? 'dfn' : V.rnReady ? 'rnnoise' : 'carregando') : 'desligado',
     theme: String(settings.theme || '').slice(0, 30), glass: document.documentElement.classList.contains('glass'), translucent: settings.translucent !== false,
     reduceMotion: document.documentElement.classList.contains('reduce-motion'), overlay: !!overlayClient?.cfg?.enabled, longTasks: jank, ...window.ResenhaPerf.system(perf.sys),
@@ -4040,7 +4052,7 @@ async function openSettings(tab = 'voz') {
   const fxBtns = Object.entries(FX).map(([k, f]) => `<button class="fx-btn ${settings.voiceFx === k ? 'sel' : ''}" data-fx="${k}">${esc(f.name)}${f.semis ? `<span>${f.semis > 0 ? '+' : ''}${f.semis}</span>` : ''}</button>`).join('');
   if ($('.overlay:not([inert]) > .settings-dialog')) return;
   const tabButton = ([id, name]) => `<button type="button" class="tab" data-t="${id}" id="st-tab-${id}" role="tab" aria-controls="st-panel-${id}" tabindex="-1">${name}</button>`;
-  const tabs = [['voz', 'Voz'], ['filtros', 'Filtros de voz'], ['aparencia', 'Aparência'], ['perfil', 'Perfil'], ...(native ? [['atalhos', 'Atalhos'], ['janela', 'Janela']] : [])];
+  const tabs = [['voz', 'Voz'], ['filtros', 'Filtros de voz'], ['aparencia', 'Aparência'], ['perfil', 'Perfil'], ...(native ? [['atalhos', 'Atalhos'], ['janela', 'Janela']] : []), ...(overlayClient?.supported ? [['desempenho', 'Desempenho']] : [])];
   let cancelAppearance, cancelShortcutRecording;
   const closeSettingsMic = () => { if (!V.joined && V.src) { V.raw.getTracks().forEach((t) => t.stop()); V.src.disconnect(); V.src = null; V.raw = null; } };
   const stopFilterMonitor = () => { if (!V.testing) return; V.testing = false; setMonitor(false); closeSettingsMic(); applyNoiseMode(); syncVoiceTimers(); };
@@ -4128,6 +4140,11 @@ async function openSettings(tab = 'voz') {
         <div class="field"><label for="st-ptt-release">Atraso ao soltar <output id="st-ptt-ms">${pttDelay()} ms</output></label><input id="st-ptt-release" type="range" min="0" max="500" step="10" value="${pttDelay()}"></div>
         <p class="muted small">No Windows, escolha uma tecla só para falar. Com o atalho definido, mantenha o microfone ligado e segure a tecla para transmitir.</p>
       </div>
+      ${overlayClient?.supported ? `<div class="tp hidden" data-p="desempenho"><div class="settings-grid">
+        <div class="field"><label class="check"><input type="checkbox" id="st-game-mode" aria-describedby="st-game-note" ${settings.gameModeEnabled === true ? 'checked' : ''}> Modo jogo automático (experimental)</label>
+          <p class="muted small" id="st-game-note">Desligado por padrão. Ligado, quando um jogo está em primeiro plano o Resenha pausa os efeitos visuais e dá prioridade ao jogo; voz, live e DJ continuam. Só então ele acompanha a janela em foco.</p>
+          <p class="muted small" id="st-game-status" role="status" ${gameMode.active ? '' : 'hidden'}>Modo jogo ativo</p></div>
+      </div></div>` : ''}
       ${overlayClient ? overlayClient.panelHTML() : ''}
     </div>
     <div class="settings-undo" hidden><span role="status"></span><button type="button">Desfazer</button></div>
@@ -4219,6 +4236,9 @@ async function openSettings(tab = 'voz') {
   if ($('#st-glass', el)) $('#st-glass', el).onchange = (e) => { settings.translucent = e.target.checked; saveSettings(); applyWindowMaterial(); };
   if ($('#st-perf', el)) $('#st-perf', el).onchange = (e) => { settings.perfTelemetry = e.target.checked; saveSettings(); if (!e.target.checked) perfStop(false); else if (V.joined) perfStart(); };
   $('#st-motion', el).onchange = (e) => { const v = e.target.value; settings.reduceMotion = v === 'auto' ? v : v === 'true'; saveSettings(); applyReduceMotion(); syncSkinSoon(); };
+  if ($('#st-game-mode', el)) $('#st-game-mode', el).onchange = (e) => {
+    settings.gameModeEnabled = e.target.checked; saveSettings(); overlayClient?.syncPreferences();
+  };
   $('#st-bg-motion', el).onchange = (e) => { settings.keepAnimatingInBackground = e.target.checked; saveSettings(); syncBgPaused(); };
   cancelAppearance = bindAppearance(el);
   $('#st-fs', el).onchange = (e) => { settings.fontScale = +e.target.value; saveSettings(); applyLayout(); };
@@ -4746,11 +4766,19 @@ async function maybeWhatsNew() {
 maybeWhatsNew();
 native?.onCaptureFailure?.((message) => { stopShare(); toast(message, 'err', 10000); });
 // Só a aparência desacelera ao perder o foco. Voz e live não dependem deste estado.
+const gameMode = { active: false };
+function applyGameMode(active) {
+  if (gameMode.active === active) return;
+  gameMode.active = active;
+  document.documentElement.classList.toggle('game-mode', active);
+  const status = $('#st-game-status'); if (status) status.hidden = !active;
+  syncBgPaused(); syncSkinSoon(); perfSyncCollection();
+}
 let bgBlurTimer = null;
 function syncBgPaused() {
   const classes = document.documentElement.classList;
   const wasPaused = classes.contains('bg-paused');
-  const paused = !V.windowVisible || document.hidden || (!!V.windowIdle && !settings.keepAnimatingInBackground);
+  const paused = gameMode.active || !V.windowVisible || document.hidden || (!!V.windowIdle && !settings.keepAnimatingInBackground);
   classes.toggle('bg-paused', paused);
   window.resenhaAmbient?.setPaused(paused);
   if (wasPaused && !paused) refreshSpeaking();
@@ -4786,7 +4814,7 @@ document.addEventListener('wheel', (e) => {
 }, { passive: false });
 const music = createMusic({ settings, saveSettings, icon, toast, roomUI, native, esc,
   room: { users: () => [...S.users.values()].filter((u) => u.id !== DJ_ID), me: () => S.myId, now: serverNow, send: (to, data) => sig(to, { listen: data }) } }); window.__resenha.music = music;
-overlayClient = createOverlayClient({ native, settings, saveSettings, S, V, DJ_ID, isSpeaking, setMuted, setDeafened, applyUserVolume, renderAll, music, initials, openModal, openSettings, icon, esc, $, $$, toast }); // ilha por cima do jogo (opcional)
+overlayClient = createOverlayClient({ native, settings, saveSettings, S, V, DJ_ID, isSpeaking, setMuted, setDeafened, applyUserVolume, renderAll, music, initials, openModal, openSettings, icon, esc, $, $$, toast, applyGameMode }); // ilha por cima do jogo (opcional)
 // Wide windows show the conversation next to the call; narrower ones open it on demand.
 if (innerWidth >= 1180) roomUI.open('chat');
 initHome();
@@ -4856,7 +4884,7 @@ registerShortcuts();
 document.addEventListener('fullscreenchange', () => { renderCall(); document.fullscreenElement?.revealControls?.(); });
 setTimeout(checkUpdates, 2500);
 setInterval(checkUpdates, 30 * 60 * 1000);
-window.addEventListener('beforeunload', () => { try { if (perf.timer) perfStop(); } catch {} try { if (S.ws) S.ws.close(); } catch {} });
+window.addEventListener('beforeunload', () => { try { if (perf.startedAt) perfStop(); } catch {} try { if (S.ws) S.ws.close(); } catch {} });
 
 // Acknowledge only after the client has initialized and remained alive for five seconds.
 if(native?.updateReady)setTimeout(()=>native.updateReady(),5000);

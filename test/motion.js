@@ -80,9 +80,9 @@ console.log('PASS: Reduzir animações aceita auto, ligado e desligado, e acompa
   const { declaration } = require('./helpers/characterization-client');
   const src = fs.readFileSync(require.resolve('../app/client.js'), 'utf8');
   let next = 0, paused = false; const timers = new Map();
-  const V = { windowVisible: true }, settings = { keepAnimatingInBackground: false };
+  const V = { windowVisible: true }, settings = { keepAnimatingInBackground: false }, gameMode = { active: false };
   const classList = { toggle(name, on) { paused = on; return paused; }, contains: () => paused };
-  const ctx = vm.createContext({ V, settings, window: {}, document: { hidden: false, documentElement: { classList } }, refreshSpeaking() {},
+  const ctx = vm.createContext({ V, settings, gameMode, window: {}, document: { hidden: false, documentElement: { classList } }, refreshSpeaking() {},
     setTimeout(fn, ms) { assert.equal(ms, 5000); timers.set(++next, fn); return next; }, clearTimeout(id) { timers.delete(id); } });
   vm.runInContext('let bgBlurTimer = null;\n' + ['syncBgPaused', 'setBackgroundFocus'].map((n) => declaration(src, n)).join('\n'), ctx);
   const blur = () => ctx.setBackgroundFocus(false), focus = () => ctx.setBackgroundFocus(true);
@@ -91,5 +91,7 @@ console.log('PASS: Reduzir animações aceita auto, ligado e desligado, e acompa
   blur(); elapsed(); assert.equal(paused, true); assert.equal(V.windowVisible, true, 'não esconde a live');
   focus(); assert.equal(paused, false, 'volta na hora');
   settings.keepAnimatingInBackground = true; blur(); elapsed(); assert.equal(paused, false);
+  gameMode.active = true; ctx.syncBgPaused(); assert.equal(paused, true, 'modo jogo ignora a opção de continuar animando atrás');
+  gameMode.active = false; ctx.syncBgPaused(); assert.equal(paused, false, 'ao sair do modo jogo a preferência volta a valer');
   V.windowVisible = false; ctx.syncBgPaused(); assert.equal(paused, true, 'minimizar ainda pausa');
 }

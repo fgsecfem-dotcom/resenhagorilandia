@@ -8,3 +8,4 @@ resenha-data/
 signal-worker/node_modules/
 .wrangler/
 signal-worker/.wrangler/
+overlay/foreground.exe
