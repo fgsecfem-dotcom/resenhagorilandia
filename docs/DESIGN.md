@@ -3,7 +3,7 @@
 Leia antes de mexer em qualquer coisa visual (label `visual`, CSS, temas, animações e ícones).
 
 ## O que é o Resenha
-É um app para usar com amigos, sem custo, com cara de produto profissional. É um "Discord sem servidor": call de voz, transmissão de tela (muito usada em jogos como LoL), chat, DJ, Spotify e salas por código.
+É um app para usar com amigos, sem custo, com cara de produto profissional. É um "Discord sem servidor": call de voz, transmissão de tela (muito usada em jogos como LoL), chat e salas por código.
 - **Sala:** a call fica em primeiro plano, o chat é uma gaveta à direita e os controles ficam num dock central e unificado.
 - **Barra lateral:** salas favoritas numa fileira de bolinhas no topo, com "+" e casa. Nada de coluna larga como a do Discord.
 - **Tela inicial:** saudação e "Minhas salas" como fileira de cards.
@@ -31,7 +31,7 @@ Leia antes de mexer em qualquer coisa visual (label `visual`, CSS, temas, anima�
   - Janelas soltas com raio de 24–28 px, filete de luz no topo e sombra. Texto branco em três níveis (100%, 62%, 42%).
   - Barra da call como ornamento: cápsula de vidro, botões redondos sem borda, encerrar em vermelho. É o único blur ao vivo.
   - Ação principal em branco (Convidar, enviar).
-- **Fundo vivo (`app/ambient.js`):** a luz de fundo vem da call: tela transmitida > câmera de quem fala > capa da música > grafite com luz de cima. Canvas de 16x9 lido 2 vezes por segundo, sem blur ao vivo.
+- **Fundo vivo (`app/ambient.js`):** a luz de fundo vem da call: tela transmitida > câmera de quem fala > grafite com luz de cima. Canvas de 16x9 lido 2 vezes por segundo, sem blur ao vivo.
 - **O Felipe rejeitou:** paletas copiadas de referência sem contexto, "assinaturas" inventadas (grão, brilho de horizonte, etiquetas), visual chapado de app corporativo (Whereby: botões quadrados com rótulo, cor sólida no fundo) e fotos de paisagem como fundo.
 
 ## Temas
@@ -51,4 +51,4 @@ Leia antes de mexer em qualquer coisa visual (label `visual`, CSS, temas, anima�
 - **Trabalhe em lotes pequenos, uma tela por vez,** com aprovação antes do próximo.
 - **Primeira abertura:** o visual é opcional e fica no mesmo passo de nome e cor, com recortes reais. No celular, a escolha inicial é só Resenha ou Vidro; as salas inteiras não aparecem como prévia de celular.
 - **Novidades da versão:** para quem atualiza, use um cartão na home, depois da entrada e das salas favoritas. Um clique fecha, sem modal nem mudança de foco ao aparecer. O aviso de update pode mostrar as mesmas notas quando aberto pela pessoa.
-- **Ícones:** use os do `app/icons.js` (estilo Lucide). Ícones de marca (Spotify etc.) seguem a referência oficial, sem adaptar.
+- **Ícones:** use os do `app/icons.js` (estilo Lucide). Ícones de marca de terceiros seguem a referência oficial, sem adaptar.

@@ -1,6 +1,6 @@
 # Ilha e modo jogo (Windows)
 
-- **Configurações › Desempenho › Modo jogo automático** vem **desligado** (opt-in; o gate de FPS no Path of Exile 2 ainda não passou). Com ele e a ilha desligados não existe leitor Win32. Ao focar um jogo, o Resenha adia a coleta anônima, pausa os visuais e reduz a prioridade apenas da janela principal. Voz, live e DJ continuam. Ao mudar de programa, o Resenha retoma a aparência anterior.
+- **Configurações › Desempenho › Modo jogo automático** vem **desligado** (opt-in; o gate de FPS no Path of Exile 2 ainda não passou). Com ele e a ilha desligados não existe leitor Win32. Ao focar um jogo, o Resenha adia a coleta anônima, pausa os visuais e reduz a prioridade apenas da janela principal. Voz e live continuam. Ao mudar de programa, o Resenha retoma a aparência anterior.
 - **Overlay no jogo** continua opcional. Para um jogo não reconhecido, adicione o executável em **Meus jogos**; isso ajuda tanto a ilha quanto o modo jogo. A opção de mostrar a ilha em qualquer tela cheia não transforma outros programas em jogos.
 - Se a ilha não aparecer na tela cheia exclusiva, use uma janela sem bordas. A ilha é uma janela do próprio Resenha; não carrega DLL no jogo nem instala gancho de teclado. O leitor do atalho de microfone é separado.
 
