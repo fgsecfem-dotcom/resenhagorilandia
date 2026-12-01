@@ -358,12 +358,13 @@ app.whenReady().then(async () => {
   };
   const setTheme = async theme => {
     await settings();
+    await click('#st-tab-aparencia');
     await click(`[data-web-theme=${theme}]`);
     await wait(`document.documentElement.dataset.tk === '${theme}'`);
     const labels = await ev(`({
-      titles:[...document.querySelectorAll('${modal} .section-title')].map(x => x.textContent),
+      titles:[...document.querySelectorAll('${modal} .settings-row-title')].map(x => x.textContent),
       note:document.querySelector('${modal} .web-theme-note')?.textContent || '',
-      colorOnly:[...document.querySelectorAll('${modal} .web-theme-note + .theme-grid [data-web-theme]')].map(x => x.dataset.webTheme),
+      colorOnly:[...(document.querySelector('${modal} .web-theme-note')?.closest('.settings-row').querySelectorAll('[data-web-theme]') || [])].map(x => x.dataset.webTheme),
       skinActive:window.ResenhaSkins?.active || null,
       roomMap:!!document.querySelector('#web-nav [data-mobile-pane=call]')
     })`);

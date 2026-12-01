@@ -4,6 +4,7 @@ import { esc, clamp, fmtCode } from './format-utils.js';
 import { setScreenRemoteDescription } from './screen-startup.js';
 import { createRoomUI } from './room-ui.js';
 import { createOverlayClient } from './overlay-client.js';
+import { settingsPage, settingsCard, settingsRow, settingsSwitch, settingsRange } from './settings-page.js';
 import { badgeText, createUnread } from './chat-state.js';
 import { mentionMatches, mentionContext, mentionSuggestions } from './chat-mentions.js';
 import { createChatSearch } from './chat-search.js';
@@ -3804,12 +3805,15 @@ function paletteRowHTML() {
     + Object.entries(RESENHA_PALETTES).map(([k, p]) => swatch(k, p.name, `<span class="settings-swatch" style="--p60:${p.c[0]};--p30:${p.c[1]};--p10:${p.c[2]}"></span>`)).join('');
 }
 function appearanceHTML(attr = 'data-theme') {
-  const group = (name, keys, note = '') => `<div class="section-title">${name}</div>${note ? `<p class="muted small web-theme-note">${note}</p>` : ''}<div class="theme-grid settings-theme-grid">${keys.map((k) => themeCardHTML(k, attr)).join('')}</div>`;
+  const group = (name, keys, note = '') => settingsCard(settingsRow(name,
+    `<div class="theme-grid settings-theme-grid">${keys.map((k) => themeCardHTML(k, attr)).join('')}</div>`,
+    { wide: true, description: note && `<span class="web-theme-note">${note}</span>` }));
   const light = VISIBLE_THEMES.filter((k) => !THEMES[k].skin), full = VISIBLE_THEMES.filter((k) => THEMES[k].skin);
-  // No celular a sala não troca de arranjo: esses temas entram só como variantes de cor, e a tela diz isso.
+  // No celular a sala não troca de arranjo: esses temas entram só como variantes de cor.
   const themes = WEB_VIEWER ? group('Temas', light) + group('Variantes de cor', full, 'No celular, estes temas mudam só as cores. A sala inteira (arranjo, desenhos e movimento) aparece no app do PC.') : group('Só visual', light) + group('Sala inteira', full);
-  return `${themes}
-    <div class="pal-block" ${settings.theme === 'resenha' ? '' : 'hidden'}><div class="section-title" id="st-palette-title">Cores do Resenha</div><p class="muted small pal-note">As cores se ajustam para o texto ficar legível</p><div class="settings-palettes" role="group" aria-labelledby="st-palette-title">${paletteRowHTML()}</div></div>`;
+  return `${themes}<div class="pal-block" ${settings.theme === 'resenha' ? '' : 'hidden'}>${settingsCard(settingsRow(
+    '<span id="st-palette-title">Cores do Resenha</span>', `<div class="settings-palettes" role="group" aria-labelledby="st-palette-title">${paletteRowHTML()}</div>`,
+    { wide: true, description: 'As cores se ajustam para o texto ficar legível.' }))}</div>`;
 }
 let appearanceTransition, appearanceRevision = 0;
 function displayAppearance(theme, color) {
@@ -3846,7 +3850,7 @@ function bindAppearance(el, attr = 'data-theme', { animate = true } = {}) {
   };
   const choice = (b) => ({ theme: b.getAttribute(attr) || 'resenha', color: b.dataset.palette || settings.themeColor });
   const updatePreview = (e) => {
-    if (e.pointerType !== 'mouse' || el.inert || !el.classList.contains('with-appearance')) return;
+    if (WEB_VIEWER || e.pointerType !== 'mouse' || el.inert || $('.settings-dialog', el)?.dataset.section !== 'aparencia') return;
     // View Transitions retarget synthetic enter/leave while snapshotting; real motion keeps the preview stable.
     const b = e.target.closest?.(`[${attr}], [data-palette]`);
     if (!b || !el.contains(b)) { cancel(); return; }
@@ -3884,8 +3888,21 @@ function bindAppearance(el, attr = 'data-theme', { animate = true } = {}) {
   return () => { cancel(); if (el.inert) clearTimeout(undoTimer); };
 }
 function openViewerSettings(tab) {
+  if ($('.overlay:not([inert]) > .settings-dialog')) return;
   const install = window.ResenhaInstall && !window.ResenhaInstall.standalone();
-  const m = openModal(`<header><div><h2>Configurações</h2><p>Perfil e aparência neste aparelho</p></div><button class="icon-btn" data-close>${icon('x')}</button></header><div class="body"><div class="web-profile-fields"><div class="field"><label for="web-name">Seu nome</label><input id="web-name" maxlength="32" value="${esc(me.name)}"></div><div class="field"><label for="web-color">Cor</label><input id="web-color" type="color" value="${esc(me.color)}"></div></div><div class="field"><label for="web-motion">Reduzir animações</label><select id="web-motion"><option value="auto">Seguir o aparelho</option><option value="yes">Sempre</option><option value="no">Nunca</option></select></div>${WEB_VOICE ? '<button type="button" class="btn" id="web-mic-test">Testar microfone</button>' : ''}${appearanceHTML('data-web-theme')}${install ? '<button class="btn" id="web-install">Instalar na tela inicial</button>' : ''}</div><footer><p class="web-appearance-status" role="status" aria-atomic="true"></p><button class="btn primary" data-close>Pronto</button></footer>`, {cls:'web-settings'});
+  const sections = [
+    { id: 'perfil', name: 'Perfil', glyph: 'user', description: 'Seu nome e sua cor neste aparelho.', content: settingsCard(
+      settingsRow('Seu nome', `<input id="web-name" maxlength="32" value="${esc(me.name)}">`, { id: 'web-name', description: 'Como a galera vê você na sala.' }),
+      settingsRow('Cor', `<input id="web-color" type="color" value="${esc(me.color)}">`, { id: 'web-color', description: 'A cor do seu perfil.' })) },
+    { id: 'aparencia', name: 'Aparência', glyph: 'palette', description: 'Temas, cores e animações.', content: appearanceHTML('data-web-theme') + settingsCard(
+      settingsRow('Reduzir animações', '<select id="web-motion"><option value="auto">Seguir o aparelho</option><option value="yes">Sempre</option><option value="no">Nunca</option></select>', { id: 'web-motion', description: 'Diminui os movimentos das transições.' })) },
+    ...(WEB_VOICE ? [{ id: 'voz', name: 'Voz', glyph: 'mic', description: 'Confira seu microfone.', content: settingsCard(
+      settingsRow('Entrada de áudio', '<button type="button" class="btn" id="web-mic-test">Testar microfone</button>', { description: 'Confira se o Resenha está recebendo sua voz.' })) }] : []),
+    ...(install ? [{ id: 'app', name: 'Aplicativo', glyph: 'download', description: 'Abra o Resenha pela tela inicial.', content: settingsCard(
+      settingsRow('Acesso rápido', '<button class="btn" id="web-install">Instalar na tela inicial</button>', { description: 'Adicione um atalho do Resenha neste aparelho.' })) }] : []),
+  ];
+  const m = settingsPage({ openModal, icon, sections, initial: tab, mobile: true,
+    footer: '<p class="web-appearance-status" role="status" aria-atomic="true"></p>' });
   $('#web-name', m.el).onchange = (e) => { const name = e.target.value.trim(); if (name) { me.name = name; LS.set('profile',me); $('#home-name').value = name; sendProfile(); renderAll(); } };
   $('#web-color', m.el).oninput = (e) => { me.color=e.target.value; LS.set('profile',me); sendProfile(); renderAll(); };
   const motion = $('#web-motion', m.el);
@@ -3894,9 +3911,8 @@ function openViewerSettings(tab) {
   if (WEB_VOICE) $('#web-mic-test', m.el).onclick = () => openMicCheck();
   if (install) $('#web-install', m.el).onclick = () => mobileUI?.openInstall();
   bindAppearance(m.el, 'data-web-theme');
-  if (tab === 'aparencia') $('.settings-theme-grid .theme-card', m.el)?.focus();
 }
-async function openSettings(tab = 'voz') {
+async function openSettings(tab) {
   if (WEB_VIEWER) return openViewerSettings(tab);
   const opener = document.activeElement;
   if ($('.overlay:not([inert]) > .settings-dialog')) return;
@@ -3906,131 +3922,81 @@ async function openSettings(tab = 'voz') {
   const opt = (list, cur) => `<option value="default">Padrão do Windows</option>` + list.map((d) => `<option value="${esc(d.deviceId)}" ${d.deviceId === cur ? 'selected' : ''}>${esc(d.label || 'Dispositivo')}</option>`).join('');
   const fxBtns = Object.entries(FX).map(([k, f]) => `<button class="fx-btn ${settings.voiceFx === k ? 'sel' : ''}" data-fx="${k}">${esc(f.name)}${f.semis ? `<span>${f.semis > 0 ? '+' : ''}${f.semis}</span>` : ''}</button>`).join('');
   if ($('.overlay:not([inert]) > .settings-dialog')) return;
-  const tabButton = ([id, name]) => `<button type="button" class="tab" data-t="${id}" id="st-tab-${id}" role="tab" aria-controls="st-panel-${id}" tabindex="-1">${name}</button>`;
-  const tabs = [['voz', 'Voz'], ['filtros', 'Filtros de voz'], ['aparencia', 'Aparência'], ['perfil', 'Perfil'], ...(native ? [['atalhos', 'Atalhos'], ['janela', 'Janela']] : []), ...(overlayClient?.supported ? [['desempenho', 'Desempenho']] : [])];
   let cancelAppearance, cancelShortcutRecording;
   const closeSettingsMic = () => { if (!V.joined && V.src) { V.raw.getTracks().forEach((t) => t.stop()); V.src.disconnect(); V.src = null; V.raw = null; } };
   const stopFilterMonitor = () => { if (!V.testing) return; V.testing = false; setMonitor(false); closeSettingsMic(); applyNoiseMode(); syncVoiceTimers(); };
-  const m = openModal(`<header><h2 id="st-title">Configurações</h2><button class="icon-btn" data-close aria-label="Fechar configurações">${icon('x')}</button></header>
-    <div class="tabs" role="tablist" aria-label="Seções de configurações">${tabs.map(tabButton).join('')}${overlayClient ? overlayClient.tabHTML() : ''}</div>
-    <div class="body">
-      <div class="tp" data-p="aparencia">
-        ${appearanceHTML()}
-        <details class="settings-more"><summary>Mais opções</summary>
-        <div class="section-title">Ícone do app</div>
-        <div class="icon-grid">${globalThis.PIPOCA ? Object.entries(PIPOCA.VARIANTS).map(([k, v]) => `<button class="icon-card ${settings.appIcon === k ? 'sel' : ''}" data-app-icon="${k}"><img src="${PIPOCA.dataURL(k, 64)}" alt=""><span>${esc(v.name)}</span></button>`).join('') : ''}</div>
-        <div class="section-title">Layout</div>
-        <div class="settings-grid">
-          <div class="field"><label>Tamanho da interface <span id="st-fs-v">${settings.fontScale}%</span></label><input type="range" id="st-fs" min="85" max="125" step="5" value="${settings.fontScale}"></div>
-          <div class="field"><label>Densidade</label><label class="check"><input type="checkbox" id="st-compact" ${settings.compact ? 'checked' : ''}> Modo compacto (mais coisa na tela)</label></div>
-          ${native?.setWindowMaterial ? `<div class="field"><label>Janela</label><label class="check"><input type="checkbox" id="st-glass" ${settings.translucent !== false ? 'checked' : ''}> Janela translúcida (vidro do Windows 11 sobre o papel de parede)</label></div>` : ''}
-          <div class="field"><label for="st-motion">Reduzir animações</label><select id="st-motion">${[['auto','Seguir o Windows'], ['true','Ligado'], ['false','Desligado']].map(([v, name]) => `<option value="${v}" ${String(settings.reduceMotion) === v ? 'selected' : ''}>${name}</option>`).join('')}</select></div>
-          <div class="field"><label class="check"><input type="checkbox" id="st-bg-motion" ${settings.keepAnimatingInBackground ? 'checked' : ''}> Continuar animando com o Resenha em segundo plano</label></div>
-        </div>
-        <p class="muted small" style="margin:4px 0 10px">Dá para <b>segurar e arrastar</b> os canais da lista, os quadrados da call e a miniatura da tela. As bordas entre os painéis mudam a largura.</p>
-        <button class="btn" id="st-reset-layout">Voltar layout ao padrão</button></details>
-      </div>
-      <div class="tp" data-p="perfil">
-        <div class="home-profile" style="margin:0">
-          <div class="avatar" id="st-av" aria-hidden="true"></div>
-          <div class="field grow"><label>Nome</label><input id="st-name" maxlength="32" value="${esc(me.name)}"></div>
-          <div class="field"><label>Cor</label><input type="color" id="st-color" value="${esc(me.color)}"></div>
-        </div>
-        <div class="profile-editor">
-          <div class="profile-fields">
-            <div class="row profile-image-actions"><button class="btn" id="st-photo" aria-label="Escolher foto de perfil">Foto</button><button class="btn" id="st-banner" aria-label="Escolher banner">Banner</button></div>
-            <div class="field"><label>Banner</label>
-              <div class="swatches" id="st-bcolors">${BANNER_COLORS.map((c) => `<button class="swatch ${me.bannerColor === c ? 'sel' : ''}" data-c="${c}" style="background:${c}" aria-label="Cor do banner ${c}"></button>`).join('')}</div>
-              <button class="btn" id="st-banner-x">Remover banner</button>
-              <p class="muted small" style="margin:6px 0 0">Até 8 MB. GIFs ficam animados.</p></div>
-            <div class="field"><label>Cor do nome</label>
-              <div class="swatches" id="st-ncolors">${NAME_COLORS.map((c) => `<button class="swatch ${(me.nameColor || '') === c ? 'sel' : ''} ${c ? '' : 'none'}" data-c="${c}" style="background:${c || 'transparent'}" aria-label="${c ? 'Cor do nome ' + c : 'Cor padrão'}">${c ? '' : 'Aa'}</button>`).join('')}</div></div>
-            <div class="field"><label>Efeito do nome</label>
-              <div class="nfx-grid" id="st-nfx">${Object.entries(NAME_FX).map(([k, n]) => `<button class="nfx ${(me.nameFx || '') === k ? 'sel' : ''}" data-nfx="${k}" aria-pressed="${(me.nameFx || '') === k}"><span class="uname${k ? ' fx-' + k : ''}" style="--nc:${me.nameColor || 'var(--text-hi)'}" data-text="${esc(n)}">${esc(n)}</span></button>`).join('')}</div>
-              <p class="muted small" style="margin:6px 0 0">Aparece na lista de voz, na call, no chat e no seu cartão.</p></div>
-            <div class="field"><label for="st-status">Status</label><input id="st-status" maxlength="40" placeholder="🎮 jogando LoL" value="${esc(me.status || '')}"></div>
-            <div class="field"><label for="st-bio">Recado</label><textarea id="st-bio" maxlength="140" rows="3" placeholder="Algo que a galera deve saber">${esc(me.bio || '')}</textarea></div>
-          </div>
-          <div class="profile-preview"><span class="muted small">Como a galera vê</span><div id="st-card"></div></div>
-        </div>
-      </div>
-      <div class="tp" data-p="voz">
-        <div class="settings-grid">
-          <div class="field"><label>Microfone</label><select id="st-in">${opt(inDevs, settings.inputDevice)}</select></div>
-          <div class="field"><label>Saída (fone/caixa)</label><select id="st-out">${opt(outDevs, settings.outputDevice)}</select></div>
-          <div class="field"><label>Volume do microfone <span id="st-mg-v">${settings.micGain}%</span></label><input type="range" id="st-mg" min="0" max="200" value="${settings.micGain}"></div>
-          <div class="field"><label for="st-mic-test">Confira a entrada</label><button type="button" class="btn" id="st-mic-test">${icon('mic', 16)} Testar microfone</button></div>
-        </div>
-        <div class="ns-box">
-          <label class="check big"><input type="checkbox" id="st-ai" ${settings.aiNoise ? 'checked' : ''}> <span><b>Supressão de ruído com IA</b><br><span class="muted small">Tira teclado, ventilador, cachorro e barulho de fundo. Quando você não está falando, não sai som nenhum.</span></span></label>
-          ${WEB_VIEWER ? '' : `<div class="field" id="st-noise-mode-box"><label for="st-noise-mode">Filtro de ruído</label><select id="st-noise-mode"><option value="rnnoise" ${settings.noiseMode === 'rnnoise' ? 'selected' : ''}>Leve (recomendado)</option><option value="dfn" ${settings.noiseMode === 'dfn' ? 'selected' : ''}>Qualidade máxima (usa mais CPU)</option></select></div>`}
-          <div class="field" id="st-vad-box"><label>Exigência pra reconhecer voz <span id="st-vad-v">${settings.vadSens}%</span></label><input type="range" id="st-vad" min="10" max="95" value="${settings.vadSens}"><div class="small muted">Mais alto = só passa voz bem clara. Mais baixo = passa até sussurro.</div></div>
-          <div id="st-sens-box">
-            <label class="check"><input type="checkbox" id="st-auto" ${settings.autoSens ? 'checked' : ''}> Sensibilidade automática</label>
-            <input type="range" id="st-thr" min="-80" max="-10" value="${settings.threshold}" ${settings.autoSens ? 'disabled' : ''}>
-          </div>
-        </div>
-        <div class="settings-switches">
-          <label class="check"><input type="checkbox" id="st-ec" ${settings.echoCancellation ? 'checked' : ''}> Cancelamento de eco</label>
-          <label class="check"><input type="checkbox" id="st-ag" ${settings.autoGain ? 'checked' : ''}> Ganho automático</label>
-          <label class="check"><input type="checkbox" id="st-snd" ${settings.sounds ? 'checked' : ''}> Sons de entrar/sair</label>
-          ${native?.performanceSample ? `<label class="check"><input type="checkbox" id="st-perf" aria-describedby="st-perf-note" ${settings.perfTelemetry !== false ? 'checked' : ''}> Enviar dados anônimos de desempenho</label><p class="muted small settings-switch-note" id="st-perf-note">CPU, memória e qualidade da call. Sem nome, sala, IP ou mensagens. Ajuda a deixar o Resenha mais leve.</p>` : ''}
-        </div>
-      </div>
-      <div class="tp" data-p="filtros">
-        <p class="muted small" style="margin-top:0">Muda sua voz pra todo mundo da call. Use o botão de teste pra se ouvir (use fone).</p>
-        <div class="fx-grid">${fxBtns}</div>
-        <div class="field" id="st-semis-box"><label>Tom personalizado <span id="st-semis-v">${settings.pitchSemis > 0 ? '+' : ''}${settings.pitchSemis}</span> semitons</label><input type="range" id="st-semis" min="-12" max="12" step="1" value="${settings.pitchSemis}"></div>
-        <button class="btn" id="st-monitor">${icon('headphones', 16)} Testar: ouvir minha voz</button>
-      </div>
-      ${native ? `<div class="tp" data-p="janela">
-        <label class="check"><input type="checkbox" id="st-quit-on-close" aria-describedby="st-quit-on-close-note" disabled> Sair de verdade ao fechar</label>
-        <p class="muted small" id="st-quit-on-close-note">Por padrão, em uma sala em uso, fechar a janela mantém o Resenha aberto na bandeja. Para sair sem mudar essa opção, use o menu da bandeja.</p>
-      </div>` : ''}
-      <div class="tp" data-p="atalhos">
-        <p class="muted small">Escolha uma combinação para usar mesmo com o jogo aberto. Esc limpa a tecla.</p>
-        <div class="settings-shortcuts">${Object.entries(SHORTCUTS).map(([a, [k, title]]) => `<div class="settings-key-row"><label for="st-key-${a}">${title}</label><button type="button" class="kbd" id="st-key-${a}" data-key="${a}">${esc(settings[k] || 'Nenhum')}</button></div>`).join('')}</div>
-        <p class="settings-key-note muted small" id="st-key-note" role="status"></p>
-        <div class="field"><label for="st-ptt-release">Atraso ao soltar <output id="st-ptt-ms">${pttDelay()} ms</output></label><input id="st-ptt-release" type="range" min="0" max="500" step="10" value="${pttDelay()}"></div>
-        <p class="muted small">No Windows, escolha uma tecla só para falar. Com o atalho definido, mantenha o microfone ligado e segure a tecla para transmitir.</p>
-      </div>
-      ${overlayClient?.supported ? `<div class="tp hidden" data-p="desempenho"><div class="settings-grid">
-        <div class="field"><label class="check"><input type="checkbox" id="st-game-mode" aria-describedby="st-game-note" ${settings.gameModeEnabled !== false ? 'checked' : ''}> Modo jogo automático</label>
-          <p class="muted small" id="st-game-note">Ligado por padrão. Quando um jogo está em primeiro plano, o Resenha pausa os efeitos visuais e dá prioridade ao jogo; voz e live continuam. No nosso teste com Path of Exile 2, o jogo rodou com o mesmo FPS de quando estava sozinho.</p>
-          <p class="muted small" id="st-game-status" role="status" ${gameMode.active ? '' : 'hidden'}>Modo jogo ativo</p></div>
-      </div></div>` : ''}
-      ${overlayClient ? overlayClient.panelHTML() : ''}
-    </div>
-    <div class="settings-undo" hidden><span role="status"></span><button type="button">Desfazer</button></div>
-    <footer><span class="muted small" style="margin-right:auto" id="st-ver"></span>${native ? '<button class="btn" id="st-updates">Atualizações</button>' : ''}<button class="btn primary" data-close>Pronto</button></footer>`, { label: 'st-title', cls: 'settings-dialog', opener, onClose: () => { cancelAppearance?.(); cancelShortcutRecording?.(); stopFilterMonitor(); } });
-  const el = m.el;
+  const appearance = { id: 'aparencia', name: 'Aparência', glyph: 'palette', content: `${appearanceHTML()}
+      <details class="settings-more settings-card"><summary>Mais opções</summary>
+        ${settingsRow('Ícone do app', `<div class="icon-grid">${globalThis.PIPOCA ? Object.entries(PIPOCA.VARIANTS).map(([k, v]) => `<button class="icon-card ${settings.appIcon === k ? 'sel' : ''}" data-app-icon="${k}"><img src="${PIPOCA.dataURL(k, 64)}" alt=""><span>${esc(v.name)}</span></button>`).join('') : ''}</div>`, { wide: true, description: 'Escolha a Pipoca que aparece na janela e nos atalhos.' })}
+        ${settingsRange('Tamanho da interface', 'st-fs', 85, 125, settings.fontScale, { step: 5, unit: '%', description: 'Amplia ou reduz textos e controles no app.' })}
+        ${settingsSwitch('Modo compacto', 'st-compact', settings.compact, { description: 'Mostra mais coisa na tela.' })}
+        ${native?.setWindowMaterial ? settingsSwitch('Janela translúcida', 'st-glass', settings.translucent !== false, { description: 'Usa o vidro do Windows 11 sobre o papel de parede.' }) : ''}
+        ${settingsRow('Reduzir animações', `<select id="st-motion">${[['auto','Seguir o Windows'], ['true','Ligado'], ['false','Desligado']].map(([v, name]) => `<option value="${v}" ${String(settings.reduceMotion) === v ? 'selected' : ''}>${name}</option>`).join('')}</select>`, { id: 'st-motion', description: 'Diminui os movimentos das transições.' })}
+        ${settingsSwitch('Animar em segundo plano', 'st-bg-motion', settings.keepAnimatingInBackground, { description: 'Continua animando mesmo quando o Resenha não está em foco.' })}
+        ${settingsRow('Posição dos painéis', '<button class="btn" id="st-reset-layout">Voltar layout ao padrão</button>', { description: 'Arraste os canais, os quadrados da call e a miniatura da tela. Use as bordas para mudar a largura dos painéis.' })}
+      </details>` };
+  const profile = { id: 'perfil', name: 'Perfil', glyph: 'user', content:
+      settingsCard(
+        settingsRow('Nome', `<input id="st-name" maxlength="32" value="${esc(me.name)}">`, { id: 'st-name', description: 'Como a galera chama você na sala.' }),
+        settingsRow('Cor', `<input type="color" id="st-color" value="${esc(me.color)}">`, { id: 'st-color', description: 'A cor do seu perfil.' }),
+        settingsRow('Foto de perfil', '<div class="avatar" id="st-av" aria-hidden="true"></div><button class="btn" id="st-photo" aria-label="Escolher foto de perfil">Foto</button>', { description: 'Escolha a imagem que aparece no seu avatar.' }),
+        settingsRow('Status', `<input id="st-status" maxlength="40" placeholder="🎮 jogando LoL" value="${esc(me.status || '')}">`, { id: 'st-status', description: 'Diga o que você está fazendo.' }),
+        settingsRow('Recado', `<textarea id="st-bio" maxlength="140" rows="3" placeholder="Algo que a galera deve saber">${esc(me.bio || '')}</textarea>`, { id: 'st-bio', description: 'Deixe uma mensagem no seu cartão.' })) +
+      settingsCard(
+        settingsRow('Imagem do banner', '<button class="btn" id="st-banner" aria-label="Escolher banner">Banner</button><button class="btn" id="st-banner-x">Remover banner</button>', { description: 'Até 8 MB. GIFs ficam animados.' }),
+        settingsRow('Cor do banner', `<div class="swatches" id="st-bcolors">${BANNER_COLORS.map((c) => `<button class="swatch ${me.bannerColor === c ? 'sel' : ''}" data-c="${c}" style="background:${c}" aria-label="Cor do banner ${c}"></button>`).join('')}</div>`, { description: 'A cor de fundo quando não há imagem.' }),
+        settingsRow('Cor do nome', `<div class="swatches" id="st-ncolors">${NAME_COLORS.map((c) => `<button class="swatch ${(me.nameColor || '') === c ? 'sel' : ''} ${c ? '' : 'none'}" data-c="${c}" style="background:${c || 'transparent'}" aria-label="${c ? 'Cor do nome ' + c : 'Cor padrão'}">${c ? '' : 'Aa'}</button>`).join('')}</div>`, { description: 'Destaque o seu nome com outra cor.' }),
+        settingsRow('Efeito do nome', `<div class="nfx-grid" id="st-nfx">${Object.entries(NAME_FX).map(([k, n]) => `<button class="nfx ${(me.nameFx || '') === k ? 'sel' : ''}" data-nfx="${k}" aria-pressed="${(me.nameFx || '') === k}"><span class="uname${k ? ' fx-' + k : ''}" style="--nc:${me.nameColor || 'var(--text-hi)'}" data-text="${esc(n)}">${esc(n)}</span></button>`).join('')}</div>`, { description: 'Aparece na lista de voz, na call, no chat e no seu cartão.' })) +
+      settingsCard(settingsRow('Como a galera vê', '<div id="st-card"></div>', { wide: true })) };
+  const sections = [
+    { id: 'voz', name: 'Voz', glyph: 'mic', content:
+      settingsCard(
+        settingsRow('Microfone', `<select id="st-in">${opt(inDevs, settings.inputDevice)}</select>`, { id: 'st-in', description: 'Dispositivo usado para falar na call.' }),
+        settingsRow('Saída (fone/caixa)', `<select id="st-out">${opt(outDevs, settings.outputDevice)}</select>`, { id: 'st-out', description: 'Dispositivo usado para ouvir a call.' }),
+        settingsRange('Volume do microfone', 'st-mg', 0, 200, settings.micGain, { unit: '%', description: 'Ajuste o volume da sua voz.' }),
+        settingsRow('Confira a entrada', `<button type="button" class="btn" id="st-mic-test">${icon('mic', 16)} Testar microfone</button>`, { description: 'Veja se sua voz chega com clareza.' })) +
+      settingsCard(
+        settingsSwitch('Supressão de ruído com IA', 'st-ai', settings.aiNoise, { description: 'Não deixa passar teclado, ventilador, cachorro nem outros ruídos de fundo.' }),
+        settingsRow('Filtro de ruído', `<select id="st-noise-mode"><option value="rnnoise" ${settings.noiseMode === 'rnnoise' ? 'selected' : ''}>Leve (recomendado)</option><option value="dfn" ${settings.noiseMode === 'dfn' ? 'selected' : ''}>Qualidade máxima (usa mais CPU)</option></select>`, { id: 'st-noise-mode', rowId: 'st-noise-mode-box', child: true, description: 'Escolha o equilíbrio entre qualidade e uso de CPU.' }),
+        settingsRange('Exigência pra reconhecer voz', 'st-vad', 10, 95, settings.vadSens, { unit: '%', rowId: 'st-vad-box', child: true, description: 'Mais alto só deixa passar voz bem clara. Mais baixo deixa passar até sussurro.' }),
+        settingsSwitch('Sensibilidade automática', 'st-auto', settings.autoSens, { rowId: 'st-sens-box', description: 'Define o limite quando a supressão com IA está desligada.' }),
+        settingsRange('Sensibilidade manual', 'st-thr', -80, -10, settings.threshold, { unit: ' dB', child: true, description: 'Disponível com a IA e a sensibilidade automática desligadas.' })) +
+      settingsCard(
+        settingsSwitch('Cancelamento de eco', 'st-ec', settings.echoCancellation, { description: 'Evita que o som da call volte pelo microfone.' }),
+        settingsSwitch('Ganho automático', 'st-ag', settings.autoGain, { description: 'Compensa variações no volume da sua voz.' }),
+        settingsSwitch('Sons de entrar/sair', 'st-snd', settings.sounds, { description: 'Toca um aviso quando alguém entra ou sai da call.' }),
+        native?.performanceSample ? settingsSwitch('Enviar dados anônimos de desempenho', 'st-perf', settings.perfTelemetry !== false, { descriptionId: 'st-perf-note', description: 'CPU, memória e qualidade da call. Sem nome, sala, IP ou mensagens. Ajuda a deixar o Resenha mais leve.' }) : '') },
+    { id: 'filtros', name: 'Filtros de voz', glyph: 'wave', content: settingsCard(
+      settingsRow('Efeito de voz', `<div class="fx-grid">${fxBtns}</div>`, { wide: true, description: 'Muda sua voz pra todo mundo da call.' }),
+      settingsRange('Tom personalizado', 'st-semis', -12, 12, settings.pitchSemis, { unit: ' semitons', signed: true, rowId: 'st-semis-box', child: true, description: 'Disponível quando você escolhe o efeito Personalizado.' }),
+      settingsRow('Escute o efeito', `<button class="btn" id="st-monitor">${icon('headphones', 16)} Testar: ouvir minha voz</button>`, { description: 'Use fone de ouvido para evitar retorno.' })) },
+    appearance, profile,
+    ...(native ? [
+      { id: 'atalhos', name: 'Atalhos', glyph: 'keyboard', content: settingsCard(
+        ...Object.entries(SHORTCUTS).map(([a, [k, title]]) => settingsRow(title,
+          `<button type="button" class="kbd" id="st-key-${a}" data-key="${a}">${esc(settings[k] || 'Nenhum')}</button>`,
+          { id: `st-key-${a}`, description: a === 'ptt' ? 'No Windows, escolha uma tecla só. Com o microfone ligado, segure a tecla para transmitir.' : 'Use mesmo com o jogo aberto. Esc limpa a tecla.' })),
+        settingsRange('Atraso ao soltar', 'st-ptt-release', 0, 500, pttDelay(), { step: 10, unit: ' ms', valueId: 'st-ptt-ms', description: 'Mantém o microfone aberto por um instante após soltar o atalho.' })) +
+        '<p class="settings-key-note" id="st-key-note" role="status"></p>' },
+      { id: 'janela', name: 'Janela', glyph: 'screen', content: settingsCard(
+        settingsSwitch('Sair de verdade ao fechar', 'st-quit-on-close', false, { disabled: true, descriptionId: 'st-quit-on-close-note', description: 'Por padrão, em uma sala em uso, fechar a janela mantém o Resenha na bandeja. Para sair sem mudar essa opção, use o menu da bandeja.' })) },
+    ] : []),
+    ...(overlayClient?.supported ? [
+      { id: 'desempenho', name: 'Desempenho', glyph: 'signal', content: settingsCard(settingsSwitch('Modo jogo automático', 'st-game-mode', settings.gameModeEnabled !== false, {
+        descriptionId: 'st-game-note', description: `Ligado por padrão. Quando um jogo está em primeiro plano, o Resenha pausa os efeitos visuais e dá prioridade ao jogo; voz e live continuam. No teste com Path of Exile 2, o jogo rodou com o mesmo FPS de quando estava sozinho.<span id="st-game-status" role="status" ${gameMode.active ? '' : 'hidden'}>Modo jogo ativo</span>` })) },
+      { id: 'ilha', name: 'Overlay no jogo', glyph: 'layers', content: overlayClient.panelHTML() },
+    ] : []),
+  ];
+  const { el } = settingsPage({ openModal, icon, sections, initial: tab || 'voz', opener,
+    footer: `<span class="small" id="st-ver"></span>${native ? '<button class="btn" id="st-updates">Atualizações</button>' : ''}`,
+    notice: '<div class="settings-undo" hidden><span role="status"></span><button type="button">Desfazer</button></div>',
+    onNavigate: (t) => {
+      if (t !== 'aparencia') cancelAppearance?.();
+      if (t !== 'filtros' && V.testing) { stopFilterMonitor(); $('#st-monitor', el).innerHTML = `${icon('headphones', 16)} Testar: ouvir minha voz`; }
+    },
+    onClose: () => { cancelAppearance?.(); cancelShortcutRecording?.(); stopFilterMonitor(); },
+  });
   overlayClient?.bindPanel(el);
-  const tabEls = $$('[role="tab"]', el), panels = $$('[data-p]', el);
-  for (const panel of panels) {
-    panel.id = 'st-panel-' + panel.dataset.p; panel.setAttribute('role', 'tabpanel');
-    panel.setAttribute('aria-labelledby', 'st-tab-' + panel.dataset.p);
-  }
-  const showTab = (t) => {
-    if (t !== 'aparencia') cancelAppearance?.();
-    if (t !== 'filtros' && V.testing) { stopFilterMonitor(); $('#st-monitor', el).innerHTML = `${icon('headphones', 16)} Testar: ouvir minha voz`; }
-    el.classList.toggle('with-appearance', t === 'aparencia');
-    for (const x of tabEls) {
-      const on = x.dataset.t === t;
-      x.classList.toggle('active', on); x.tabIndex = on ? 0 : -1; x.setAttribute('aria-selected', String(on));
-    }
-    for (const x of panels) { x.hidden = x.dataset.p !== t; x.classList.toggle('hidden', x.hidden); }
-    $('.body', el).scrollTop = 0;
-  };
-  tabEls.forEach((x) => x.onclick = () => showTab(x.dataset.t));
-  $('[role="tablist"]', el).onkeydown = (e) => {
-    const i = tabEls.indexOf(e.target), count = tabEls.length;
-    if (i < 0) return;
-    const next = { ArrowLeft: (i + count - 1) % count, ArrowRight: (i + 1) % count, Home: 0, End: count - 1 }[e.key];
-    if (next == null) return;
-    e.preventDefault(); e.stopPropagation(); showTab(tabEls[next].dataset.t); tabEls[next].focus();
-  };
-  $$('label.check input[type="checkbox"]', el).forEach((input) => input.setAttribute('role', 'switch'));
-  showTab(tabEls.some((x) => x.dataset.t === tab) ? tab : 'voz');
   if(native){native.version().then(v=>$('#st-ver',el).textContent='Resenha v'+v);$('#st-updates',el).onclick=openUpdateSettings;}
   setAvatarEl($('#st-av', el), me);
   $('#st-photo', el).onclick = () => pickAvatar(() => { setAvatarEl($('#st-av', el), me); renderAll(); previewCard(); });
@@ -4061,14 +4027,18 @@ async function openSettings(tab = 'voz') {
   $('#st-in', el).onchange = (e) => { settings.inputDevice = e.target.value; remic(); };
   $('#st-out', el).onchange = (e) => { settings.outputDevice = e.target.value; saveSettings(); applyOutputDevice(); };
   $('#st-mg', el).oninput = (e) => { settings.micGain = +e.target.value; $('#st-mg-v', el).textContent = e.target.value + '%'; if (V.micGain) V.micGain.gain.value = settings.micGain / 100; saveSettings(); };
-  const nsUI = () => { $('#st-noise-mode-box', el)?.classList.toggle('hidden', !settings.aiNoise); $('#st-vad-box', el).classList.toggle('hidden', !settings.aiNoise); $('#st-sens-box', el).classList.toggle('hidden', settings.aiNoise); };
+  const nsUI = () => {
+    $('#st-noise-mode', el).disabled = $('#st-vad', el).disabled = !settings.aiNoise;
+    $('#st-auto', el).disabled = settings.aiNoise;
+    $('#st-thr', el).disabled = settings.aiNoise || settings.autoSens;
+  };
   nsUI();
   $('#st-ai', el).onchange = (e) => { settings.aiNoise = e.target.checked; saveSettings(); applyNoiseMode(); loadDeepFilterNet(); nsUI(); };
   const noiseSelect = $('#st-noise-mode', el);
   if (noiseSelect) noiseSelect.onchange = () => { settings.noiseMode = noiseModeFromSettings({ noiseMode: noiseSelect.value }); saveSettings(); applyNoiseMode(); loadDeepFilterNet(); };
   $('#st-vad', el).oninput = (e) => { settings.vadSens = +e.target.value; $('#st-vad-v', el).textContent = e.target.value + '%'; saveSettings(); applyNoiseMode(); };
-  $('#st-auto', el).onchange = (e) => { settings.autoSens = e.target.checked; $('#st-thr', el).disabled = e.target.checked; saveSettings(); };
-  $('#st-thr', el).oninput = (e) => { settings.threshold = +e.target.value; saveSettings(); };
+  $('#st-auto', el).onchange = (e) => { settings.autoSens = e.target.checked; nsUI(); saveSettings(); };
+  $('#st-thr', el).oninput = (e) => { settings.threshold = +e.target.value; $('#st-thr-v', el).textContent = `${settings.threshold} dB`; saveSettings(); };
   for (const [id, k] of [['st-ec', 'echoCancellation'], ['st-ag', 'autoGain']]) $('#' + id, el).onchange = (e) => { settings[k] = e.target.checked; remic(); };
   $('#st-snd', el).onchange = (e) => { settings.sounds = e.target.checked; saveSettings(); };
   $$('[data-app-icon]', el).forEach((b) => b.onclick = async () => {
@@ -4099,10 +4069,16 @@ async function openSettings(tab = 'voz') {
   $('#st-compact', el).onchange = (e) => { settings.compact = e.target.checked; saveSettings(); applyLayout(); };
   $('#st-reset-layout', el).onclick = () => { resetLayout(); toast('Layout padrão restaurado', 'ok', 1500); };
   // Filtros
-  const fxUI = () => { $$('.fx-btn', el).forEach((b) => b.classList.toggle('sel', b.dataset.fx === settings.voiceFx)); $('#st-semis-box', el).classList.toggle('hidden', settings.voiceFx !== 'custom'); };
+  const fxUI = () => {
+    for (const b of $$('.fx-btn', el)) {
+      const on = b.dataset.fx === settings.voiceFx;
+      b.classList.toggle('sel', on); b.setAttribute('aria-pressed', String(on));
+    }
+    $('#st-semis', el).disabled = settings.voiceFx !== 'custom';
+  };
   fxUI();
   $$('.fx-btn', el).forEach((b) => b.onclick = () => { settings.voiceFx = b.dataset.fx; saveSettings(); applyVoiceFx(); fxUI(); });
-  $('#st-semis', el).oninput = (e) => { settings.pitchSemis = +e.target.value; $('#st-semis-v', el).textContent = (settings.pitchSemis > 0 ? '+' : '') + settings.pitchSemis; saveSettings(); applyVoiceFx(); };
+  $('#st-semis', el).oninput = (e) => { settings.pitchSemis = +e.target.value; $('#st-semis-v', el).textContent = `${settings.pitchSemis > 0 ? '+' : ''}${settings.pitchSemis} semitons`; saveSettings(); applyVoiceFx(); };
   $('#st-monitor', el).onclick = async (e) => {
     const btn = e.currentTarget;
     if (V.monitor) stopFilterMonitor();
@@ -4360,8 +4336,11 @@ async function checkUpdates(manual=false){
  else if(manual)toast(r?.reason||'Nenhuma atualização disponível.');
 }
 async function openUpdateSettings(){
+ const opener=document.activeElement;
  const status=await native.updateStatus();
- const m=openModal(`<header><h2>Atualizações</h2><button class="icon-btn" data-close>${icon('x')}</button></header><div class="body"><p>Resenha v${esc(status.version)}</p><div class="field"><label>Canal de atualizações</label><select id="update-channel"><option value="stable">Estável</option><option value="preview">Previews</option></select></div><p class="muted small">Trocar de canal não instala versões mais antigas. Downloads completos no Windows; no Mac, download pelo site.</p><button class="btn primary" id="update-check">Verificar atualizações agora</button><p class="muted small">Depois instala ao sair pela bandeja ou na próxima abertura. Fechar só a janela pode manter o app aberto.</p></div>`);
+ const m=openModal(`<header><h2 id="st-update-title">Atualizações</h2><button class="icon-btn" data-close aria-label="Fechar atualizações">${icon('x')}</button></header><div class="body">${settingsCard(
+   settingsRow('Canal de atualizações', '<select id="update-channel"><option value="stable">Estável</option><option value="preview">Previews</option></select>', { id: 'update-channel', description: 'Trocar de canal não instala versões mais antigas. Downloads completos no Windows; no Mac, download pelo site.' }),
+   settingsRow(`Resenha v${esc(status.version)}`, '<button class="btn primary" id="update-check">Verificar atualizações agora</button>', { description: 'Depois instala ao sair pela bandeja ou na próxima abertura. Fechar só a janela pode manter o app aberto.' }))}</div>`, { label: 'st-update-title', cls: 'settings-secondary', opener });
  $('#update-channel',m.el).value=status.channel;$('#update-channel',m.el).onchange=async e=>{await native.updateChannel(e.target.value);await checkUpdates(true);};
  $('#update-check',m.el).onclick=async e=>{e.target.disabled=true;await checkUpdates(true);e.target.disabled=false;};
 }

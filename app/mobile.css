@@ -198,10 +198,29 @@ html.reduce-motion .web-viewer #modal-root .overlay > .modal { animation: none; 
 .web-viewer #modal-root .modal > header [data-close] { flex: none; }
 .web-viewer #modal-root .modal > .body { min-height: 0; overflow: auto; padding: 10px 16px 16px; overflow-wrap: anywhere; }
 .web-viewer #modal-root .modal > footer { flex: none; padding: 8px 16px; }
-.web-viewer .web-profile-fields { display: grid; grid-template-columns: minmax(0,1fr) 50px; gap: 12px; }
-.web-viewer .web-profile-fields #web-color { width: 50px; }
-.web-viewer .web-settings .theme-grid { grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr)); }
-.web-viewer .web-settings .settings-palettes { display: flex; flex-wrap: wrap; }
+.web-viewer #modal-root .overlay > .modal.web-settings {
+  --settings-inset: 14px; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  width: min(100%, 40rem); height: 100%; margin: 0 auto; border-radius: 20px 20px 0 0;
+}
+.web-viewer #modal-root .web-settings > header { grid-area: 1 / 1; padding-inline: var(--settings-inset); }
+.web-viewer #modal-root .web-settings > header h2 { font-size: clamp(22px, 6vw, 28px); }
+.web-viewer #modal-root .web-settings > :is(.settings-nav, .body) { grid-area: 2 / 1; padding: 4px var(--settings-inset) 16px; scrollbar-gutter: auto; }
+.web-viewer #modal-root .web-settings > footer { grid-area: 3 / 1; padding-inline: var(--settings-inset); }
+.web-settings .settings-nav { border: 0; background: transparent; }
+.web-settings .settings-nav-items { margin: 0; gap: 0; border: 1px solid var(--line); background: var(--bg-panel); border-radius: 12px; }
+.web-settings .settings-nav-items button { min-height: 62px; padding: 10px 12px; font-size: 16px; }
+.web-settings .settings-nav-items button + button { border-top: 1px solid var(--line); }
+.web-settings .settings-nav-items button > span { flex: 1; min-width: 0; }
+.web-settings .settings-nav-items small { display: block; color: var(--muted); font-size: 13px; margin-top: 3px; }
+.web-settings .settings-row { gap: 8px; grid-template-columns: minmax(0, 1fr) auto; }
+.web-settings .settings-row-wide, .web-settings .settings-row:has(:is(input:not([type]), select)) { grid-template-columns: minmax(0, 1fr); }
+.web-settings .settings-row:has(:is(input:not([type]), select)) .settings-control { justify-content: stretch; }
+.web-settings .settings-control :is(select,input:not([type])) { width: 100%; }
+.web-settings .settings-control .btn { max-width: 150px; }
+.web-settings .settings-card { padding-inline: 10px; }
+.web-viewer #modal-root .web-settings :is(button, summary, select, input, textarea) { min-width: 44px; min-height: 44px; }
+.web-viewer #modal-root .web-settings :is(select, input, textarea) { font-size: 16px; }
+.web-settings > header .icon-btn { padding: 0; }
 .web-viewer .web-theme-sample {
   display: block; height: 24px; border-radius: 7px; border: 1px solid var(--line);
   background: linear-gradient(90deg, var(--sample-bg) 60%, var(--sample-fg) 60% 90%, var(--sample-accent) 90%);
