@@ -76,8 +76,15 @@
 .ap-display { flex: 1; min-height: 0; position: relative; }
 .ap-roomstage, .ap-livestage { position: absolute; inset: 0; }
 .ap-roomstage { display: block; }
-.ap-scene-holder { display: flex; justify-content: center; height: 100%; }
-.ap-scene { display: block; width: 100%; height: 100%; max-width: 920px; overflow: visible; }
+.ap-scene-holder { position: relative; display: flex; justify-content: center; height: 100%; overflow: hidden; cursor: grab; touch-action: none; }
+.ap-scene-holder:focus-visible { outline-offset: -3px; border-radius: 12px; }
+.ap-scene-holder.ap-orbiting { cursor: grabbing; }
+.ap-scene { position: relative; display: block; width: 100%; height: 100%; max-width: 920px; overflow: visible; }
+.ap-orbit-preview { position: absolute; inset: 0; margin-inline: auto; width: 100%; height: 100%; max-width: 920px; pointer-events: none; }
+.ap-orbiting :is(.ap-architecture, .ap-tv-watch) { display: none; }
+.ap-camera-help { pointer-events: none; position: absolute; left: 8px; bottom: 0; margin: 0; color: var(--ap-note); font-size: 11px; }
+.ap-camera-reset { position: absolute; right: 3px; bottom: 0; min-height: 34px; width: 34px; padding: 0; }
+.ap-camera-reset .ic { width: 16px; height: 16px; }
 .ap-tok, .ap-pet, .ap-tv-cat, .ap-tv-watch { cursor: pointer; }
 .ap-tv-watch rect { fill: #251b55; stroke: #b695c9; stroke-width: 1.3; }
 .ap-tv-watch :is(path, text) { fill: var(--ap-cream); }
@@ -164,9 +171,7 @@
 .ap-composer input::placeholder { color: var(--ap-note); }
 .ap-submit { width: 34px; min-width: 34px; padding: 0; border: 0; }
 
-/* Só os pequenos sinais luminosos e os bichos têm movimento. */
-.ap-scene .ap-bulb { opacity: .78; transition: opacity 200ms var(--ap-ease); }
-.ap-scene .ap-bulb-lit { opacity: 1; }
+/* Reações curtas dos bichos e de quem está falando. */
 .ap-ring { transform-box: fill-box; transform-origin: center; opacity: 0; }
 .ap-is-speaking .ap-ring { animation: ap-ring 700ms var(--ap-ease) both; }
 .ap-zz { fill: #e6daff; paint-order: stroke; stroke: #31234a; stroke-width: 2px; font-size: 12px; font-weight: 750; }
