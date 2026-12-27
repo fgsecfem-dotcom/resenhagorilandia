@@ -337,7 +337,12 @@ async function renderMyRooms(check=false) {
   storedRooms=await native.rooms.list();
   const showOld=!!renderMyRooms.showOld,rooms=showOld?storedRooms:visibleRooms(storedRooms),hiddenCount=storedRooms.length-visibleRooms(storedRooms).length;
   const root=$('#my-rooms');if(!root)return;
-  root.classList.toggle('hidden',!storedRooms.length);
+  if(!storedRooms.length){ // nenhuma sala ainda: um convite para criar a primeira no lugar da fileira
+    shownRooms=[];root.classList.remove('hidden');
+    root.innerHTML=`<button class="rooms-empty" type="button"><span class="re-ic" aria-hidden="true">${icon('plusSmall',22)}</span><span class="re-txt"><b>Crie a primeira sala da galera</b><span>Ela ganha um código fixo para mandar aos amigos e fica salva aqui.</span></span></button>`;
+    $('.rooms-empty',root).onclick=()=>showCreate(true);
+    renderRecent();return;
+  }
   shownRooms=rooms;
   // Fileira de cards (estilo Apple TV): arte com a cor ou o ícone da sala, nome, status e botão.
   root.innerHTML='<h2>Minhas salas</h2><div class="shelf-wrap"><button class="shelf-arrow prev" aria-label="Salas anteriores">'+icon('chevronLeft',18)+'</button><div class="room-shelf">'+rooms.map((r,i)=>`<div class="saved-room ${r.look?.cover ? 'has-cover' : ''}" data-room-row="${i}" style="--room-color:${r.look?.color || serverColor(r.code)}${r.look?.cover ? `;--room-cover:url('${esc(r.look.cover)}')` : ''}"><button class="saved-room-hide" data-hide-room="${esc(normCode(r.code))}" title="Ocultar esta sala da lista (não apaga nada)" aria-label="Ocultar sala">${icon('x',13)}</button><div class="saved-room-art">${r.icon?`<img src="${esc(r.icon)}" alt="">`:`<span class="saved-room-badge" aria-hidden="true">${esc(initials(r.name))}</span>`}${normCode(r.code)===favoriteCode()?`<i class="saved-room-fav" title="Abre ao iniciar">${icon('star',11)}</i>`:''}<span class="saved-room-live" data-room-live="${i}" hidden>Ao vivo</span></div><div class="saved-room-info"><b>${esc(r.name)}</b><span class="saved-room-status" data-room-status="${i}" title="${esc(fmtCode(r.code))}">${check?'Procurando…':esc(fmtCode(r.code))}</span><div class="saved-room-pv" data-room-pv="${i}"></div></div><button class="btn" data-open-room="${i}">Abrir sala</button></div>`).join('')+'</div><button class="shelf-arrow next" aria-label="Mais salas">'+icon('chevronLeft',18)+'</button></div>'
@@ -4087,7 +4092,7 @@ async function openSettings(tab) {
         ${settingsRow('Ícone do app', `<div class="icon-grid">${globalThis.PIPOCA ? Object.entries(PIPOCA.VARIANTS).map(([k, v]) => `<button class="icon-card ${settings.appIcon === k ? 'sel' : ''}" data-app-icon="${k}"><img src="${PIPOCA.dataURL(k, 64)}" alt=""><span>${esc(v.name)}</span></button>`).join('') : ''}</div>`, { wide: true, description: 'Escolha a Pipoca que aparece na janela e nos atalhos.' })}
         ${settingsRange('Tamanho da interface', 'st-fs', 85, 125, settings.fontScale, { step: 5, unit: '%', description: 'Amplia ou reduz textos e controles no app.' })}
         ${settingsSwitch('Modo compacto', 'st-compact', settings.compact, { description: 'Mostra mais coisa na tela.' })}
-        ${native?.setWindowMaterial ? settingsSwitch('Janela translúcida', 'st-glass', settings.translucent !== false, { description: 'Usa o vidro do Windows 11 sobre o papel de parede.' }) : ''}
+        ${native?.setWindowMaterial ? settingsSwitch('Janela translúcida', 'st-glass', materialSupported && settings.translucent !== false, { disabled: !materialSupported, description: materialSupported ? 'Usa o vidro do Windows 11 sobre o papel de parede.' : 'Não funciona com a janela de cantos arredondados.' }) : ''}
         ${settingsRow('Reduzir animações', `<select id="st-motion">${[['auto','Seguir o Windows'], ['true','Ligado'], ['false','Desligado']].map(([v, name]) => `<option value="${v}" ${String(settings.reduceMotion) === v ? 'selected' : ''}>${name}</option>`).join('')}</select>`, { id: 'st-motion', description: 'Diminui os movimentos das transições.' })}
         ${settingsSwitch('Animar em segundo plano', 'st-bg-motion', settings.keepAnimatingInBackground, { description: 'Continua animando mesmo quando o Resenha não está em foco.' })}
         ${settingsRow('Posição dos painéis', '<button class="btn" id="st-reset-layout">Voltar layout ao padrão</button>', { description: 'Arraste os canais, os quadrados da call e a miniatura da tela. Use as bordas para mudar a largura dos painéis.' })}
@@ -4728,9 +4733,10 @@ window.__resenha = { icon, openModal, toggleLiveFullscreen, showUpdateState, ope
 applyTheme(settings.theme,settings.themeColor);
 skinReady = true; syncSkin();
 // Janela translúcida: o vidro do sistema aparece atrás do fundo do tema (Windows 11 22H2+).
+let materialSupported = false; // com a janela de cantos arredondados o acrílico não existe: a opção fica bloqueada nas Configurações
 async function applyWindowMaterial() {
   if (!native?.setWindowMaterial) return;
-  try { const r = await native.setWindowMaterial(settings.translucent !== false); document.documentElement.classList.toggle('acrylic', !!r?.on); } catch {}
+  try { const r = await native.setWindowMaterial(settings.translucent !== false); materialSupported = !!r?.supported; document.documentElement.classList.toggle('acrylic', !!r?.on); } catch {}
 }
 applyWindowMaterial();
 

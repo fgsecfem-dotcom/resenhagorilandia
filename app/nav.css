@@ -277,7 +277,9 @@ html.reduce-motion .settings-switch > span::before { transition: none; }
 .modal.invite-dialog .invite-primary { display: inline-flex; align-items: center; background: #ff8a3d; color: #20140c; }
 .modal.invite-dialog .invite-primary:hover { background: #ff9c60; }
 .modal.invite-dialog .invite-primary svg { margin-right: 4px; }
-.invite-dialog .invite-phone { display: flex; align-items: center; gap: 16px; padding: 12px; }
+.invite-dialog .code-box { padding: 22px; border-radius: 18px; }
+.invite-dialog .code-box .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; margin: 14px 4px 0; vertical-align: top; }
+.invite-dialog .invite-phone { display: flex; align-items: center; gap: 18px; padding: 18px 0 0; }
 .invite-phone img { flex: none; background: #fff; border-radius: 8px; }
 
 

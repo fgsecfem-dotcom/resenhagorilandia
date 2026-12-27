@@ -6,7 +6,7 @@ Leia antes de mexer em qualquer coisa visual (label `visual`, CSS, temas, anima�
 É um app para usar com amigos, sem custo, com cara de produto profissional. É um "Discord sem servidor": call de voz, transmissão de tela (muito usada em jogos como LoL), chat e salas por código.
 - **Sala:** a call fica em primeiro plano, o chat é uma gaveta à direita e os controles ficam num dock central e unificado.
 - **Barra lateral:** salas favoritas numa fileira de bolinhas no topo, com "+" e casa. Nada de coluna larga como a do Discord.
-- **Tela inicial:** saudação e "Minhas salas" como fileira de cards.
+- **Tela inicial:** saudação e "Minhas salas" como fileira de cards. No computador, a distância do topo é fixa (nada pula quando um bloco abre), só há uma ação principal por vez e quem não tem sala vê um convite para criar a primeira.
 - **Sala personalizada:** capa, ícone, nome, descrição e cor, definidos pelo anfitrião.
 - **Perfis:** status, recado, cor e efeito do nome, banner em foto ou GIF.
 - **Ícone:** a "Pipoquinha" (floco de pipoca com carinha), na variação "Quentinha" laranja. As outras variações ficam em Configurações > Aparência.
