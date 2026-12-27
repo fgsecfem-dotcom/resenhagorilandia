@@ -38,6 +38,7 @@ jobs:
           mv "$(ls -d dist/mac*/Resenha.app | head -1)" /Applications/Resenha.app
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          CSC_FOR_PULL_REQUEST: 'true' # sem isto o montador não assina dentro de um PR (a assinatura é a gratuita, sem segredo)
       - name: Instalar a versão publicada com o instalador
         if: matrix.origem == 'publicado'
         run: |
