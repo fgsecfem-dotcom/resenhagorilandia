@@ -1,0 +1,63 @@
+name: Abrir o app num Mac de verdade
+
+# Não publica nada. Abre o Resenha em Macs do GitHub (Apple e Intel), cria uma sala, entra na call e guarda prints e logs.
+# "codigo": app montado a partir desta branch. "publicado": o ZIP da última release, como as pessoas baixam.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['fix/mac*']
+
+permissions:
+  contents: read
+
+jobs:
+  abrir:
+    strategy:
+      fail-fast: false
+      matrix:
+        maquina: [macos-latest, macos-15-intel]
+        origem: [codigo, publicado]
+    runs-on: ${{ matrix.maquina }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Montar o app desta branch
+        if: matrix.origem == 'codigo'
+        run: |
+          npm ci
+          ARCH=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)
+          npx electron-builder --mac dir --$ARCH --publish never
+          mv "$(ls -d dist/mac*/Resenha.app | head -1)" /Applications/Resenha.app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Baixar o ZIP publicado
+        if: matrix.origem == 'publicado'
+        run: |
+          TIPO=$([ "$(uname -m)" = arm64 ] && echo apple || echo intel)
+          gh release download -R "$GITHUB_REPOSITORY" -p "*-mac-$TIPO.zip" -p 'SHA256SUMS-mac.txt'
+          grep "mac-$TIPO" SHA256SUMS-mac.txt | shasum -a 256 -c -
+          mkdir zip && ditto -x -k *-mac-$TIPO.zip zip && mv zip/Resenha.app /Applications/Resenha.app
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Assinatura e Info.plist
+        if: always()
+        run: |
+          sw_vers; uname -m
+          codesign --verify --deep --strict --verbose=2 /Applications/Resenha.app
+          codesign -d --entitlements - /Applications/Resenha.app 2>&1 | head -40
+          plutil -p /Applications/Resenha.app/Contents/Info.plist | grep -E 'Usage|Version|Identifier|IconFile|URLScheme|resenha' || true
+      - name: Abrir, criar sala e entrar na call
+        if: always()
+        run: node tools/release/mac/abrir-no-mac.mjs /Applications/Resenha.app prints
+      - name: Testes do projeto no Mac
+        if: always() && matrix.origem == 'codigo'
+        run: npm test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-${{ matrix.origem }}-${{ matrix.maquina }}
+          path: prints
