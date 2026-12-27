@@ -14,7 +14,7 @@ TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 curl -fsSL "$BASE/SHA256SUMS-mac.txt" | tr -d '\r' > "$TMP/somas" || falha "sem acesso ao GitHub."
 LINHA=$(grep -E "^[0-9a-f]{64}  Resenha-[0-9.]+-mac-$TIPO\.zip$" "$TMP/somas") || falha "a última versão não tem pacote para este Mac."
 NOME=${LINHA#*  }
-echo "Baixando $NOME…"
+echo "Baixando ${NOME}..."
 curl -fL --progress-bar "$BASE/$NOME" -o "$TMP/$NOME" || falha "o download não terminou."
 (cd "$TMP" && echo "$LINHA" | shasum -a 256 -c - >/dev/null 2>&1) || falha "o arquivo baixado não confere com o publicado."
 ditto -x -k "$TMP/$NOME" "$TMP/novo"
@@ -25,7 +25,7 @@ DEST=/Applications; [ -w "$DEST" ] || { DEST="$HOME/Applications"; mkdir -p "$DE
 [ ! -d "$DEST/Resenha.app" ] || mv "$DEST/Resenha.app" "$TMP/antigo.app"
 if ! mv "$TMP/novo/Resenha.app" "$DEST/Resenha.app"; then
   [ ! -d "$TMP/antigo.app" ] || mv "$TMP/antigo.app" "$DEST/Resenha.app"
-  falha "não consegui gravar em $DEST."
+  falha "não consegui gravar em ${DEST}."
 fi
-echo "Pronto: Resenha instalado em $DEST. Suas salas e configurações continuam onde estavam."
+echo "Pronto: Resenha instalado em ${DEST}. Suas salas e configurações continuam onde estavam."
 [ -n "${RESENHA_NAO_ABRIR:-}" ] || open "$DEST/Resenha.app"
