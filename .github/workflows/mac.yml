@@ -4,8 +4,12 @@ name: Abrir o app num Mac de verdade
 # "codigo": app montado a partir desta branch. "publicado": a última release, posta pelo tools/instalar-mac.sh.
 on:
   workflow_dispatch:
-  push:
-    branches: ['fix/mac*']
+  pull_request:
+    paths: ['.github/workflows/mac.yml', 'tools/instalar-mac.sh', 'tools/release/mac/**', 'main.js', 'update-mac.js']
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -38,8 +42,11 @@ jobs:
         if: matrix.origem == 'publicado'
         run: |
           RESENHA_NAO_ABRIR=1 sh tools/instalar-mac.sh
-          RESENHA_NAO_ABRIR=1 sh tools/instalar-mac.sh # de novo: precisa trocar a que já está lá
-          ls /Applications | grep Resenha
+          sh tools/instalar-mac.sh # de novo: precisa trocar a que já está lá e abrir como um clique duplo, sem o aviso
+          sleep 12; mkdir -p prints; screencapture -x prints/0-instalado.png || true
+          xattr /Applications/Resenha.app | grep quarantine && exit 1
+          pgrep -x Resenha > /dev/null && echo 'ABRIU sem o aviso do macOS'
+          pkill -x Resenha; sleep 2
       - name: Assinatura e Info.plist
         if: always()
         run: |
@@ -50,6 +57,8 @@ jobs:
       - name: Abrir, criar sala e entrar na call
         if: always()
         run: node tools/release/mac/abrir-no-mac.mjs /Applications/Resenha.app prints
+        env:
+          SO_AVISAR_VISUAL: ${{ matrix.origem == 'publicado' && '1' || '' }} # defeito visual já corrigido no código não reprova a release antiga
       - name: Como o macOS trata o app baixado pelo navegador
         if: always()
         timeout-minutes: 2
