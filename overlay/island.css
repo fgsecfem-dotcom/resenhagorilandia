@@ -1,15 +1,16 @@
-:root{--bg:rgba(15,18,28,.86);--fg:#fff;--soft:rgba(255,255,255,.14);--ring:#7ee0a8;--acc:#5865f2;--rest:.85}
+@font-face { font-family: Figtree; src: url('../app/fonts/Figtree-variable.ttf') format('truetype'); font-weight: 300 900; font-style: normal; font-display: swap; }
+:root{--bg:rgba(28,28,30,.94);--fg:#fff;--soft:rgba(255,255,255,.14);--ring:#7ee0a8;--acc:#ff914d;--rest:.85}
 *{box-sizing:border-box;margin:0}
-html,body{background:transparent;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;color:var(--fg);user-select:none;-webkit-user-select:none}
+html,body{background:transparent;overflow:hidden;font-family:-apple-system,Figtree,sans-serif;color:var(--fg);user-select:none;-webkit-user-select:none}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:default}
 #wrap{display:flex;width:100vw;height:100vh}
 #wrap.a-tl,#wrap.a-bl{justify-content:flex-start}#wrap.a-tr,#wrap.a-br{justify-content:flex-end}#wrap.a-tc{justify-content:center}
 #wrap.a-bl,#wrap.a-br{align-items:flex-end}
-#isl{width:max-content;max-width:420px;border-radius:19px;background:var(--bg);overflow:hidden;opacity:var(--rest);transition:opacity .2s,box-shadow .15s}
+#isl{width:max-content;max-width:420px;border-radius:12px;background:var(--bg);overflow:hidden;opacity:var(--rest);transition:opacity .2s,box-shadow .15s}
 #isl.empty{display:none}
 #isl.hold{opacity:1;box-shadow:0 0 0 1.5px var(--acc)}
 #top{display:flex;align-items:center;height:38px;padding:0 5px;gap:2px;white-space:nowrap}
-#zp{display:flex;align-items:center;gap:7px;height:30px;border-radius:15px;padding:0 6px}
+#zp{display:flex;align-items:center;gap:7px;height:30px;border-radius:8px;padding:0 6px}
 .hold #zp,.hold #ctl button,.hold #grip{cursor:pointer}
 .hold #zp:hover,.hold #ctl button:hover,.hold #grip:hover{background:var(--soft)}
 #zp.on{background:rgba(255,255,255,.2)}
@@ -40,3 +41,5 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;heigh
 .reduce *,.reduce *::before{transition:none!important;animation:none!important}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 #grip svg{stroke-width:3.4}
+
+@media (prefers-reduced-motion: reduce) { * { transition:none } }

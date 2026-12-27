@@ -2,9 +2,9 @@
 (() => {
   const KEY = 'resenha.firstRoomTips';
   const tips = [
-    { title: 'Entre na call', text: 'Abra um canal de voz para falar com a galera.', anchors: '#call [data-join] .btn, [data-ap-join], .cd-enter, .mg-voice button, [data-vch]', done: () => !!window.__resenha?.V?.joined },
-    { title: 'Chame a galera', text: 'Use Convidar para mandar o código ou o link da sala.', anchors: '#btn-invite, [data-ap-invite], .sn-invite, .cd-invite, .mg-invite' },
-    { title: 'Assista à live', text: 'Escolha a transmissão de quem está ao vivo para ver a tela.', anchors: '#call button.live-join, #call [data-watch], button[data-ap-watch], .sn-watch, .cd-watch, .mg-watch', done: () => (window.__resenha?.V?.watching?.size || 0) > 0 },
+    { title: 'Entre na call', text: 'Abra um canal de voz para falar com a galera.', anchors: '#call [data-join] .btn, [data-vch]', done: () => !!window.__resenha?.V?.joined },
+    { title: 'Chame a galera', text: 'Use Convidar para mandar o código ou o link da sala.', anchors: '#btn-invite' },
+    { title: 'Assista à live', text: 'Escolha a transmissão de quem está ao vivo para ver a tela.', anchors: '#call button.live-join, #call [data-watch]', done: () => (window.__resenha?.V?.watching?.size || 0) > 0 },
   ];
   let step = null, timer = null, box = null;
   try {

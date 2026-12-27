@@ -14,6 +14,7 @@ assert(/nameFx: cleanNameFx\(me\.nameFx\)/.test(src), 'perfil envia o efeito (j�
 assert(/cleanNameFx\(u\?\.nameFx\)/.test(src), 'o app limpa o efeito de quem vem de fora');
 assert(/me\.nameFx && cleanNameFx\(me\.nameFx\) !== me\.nameFx/.test(src), 'perfil salvo com efeito retirado migra para Nenhum');
 assert(src.includes('id="st-photo"'), 'a foto tem botão na mesma linha do banner');
-const css = fs.readFileSync(require.resolve('../app/glass.css'), 'utf8');
+const css = fs.readFileSync(require.resolve('../app/system.css'), 'utf8');
+for (const k of NAME_FX) assert(css.includes(`.uname.fx-${k}`));
 assert(!/\.uname\.fx-(holo|rainbow|neon|fogo|glitch)\s*[{,]/.test(css), 'os cinco efeitos retirados saíram do CSS');
 console.log('PASS: efeitos do nome: ' + NAME_FX.join(', ') + '; valores desconhecidos e retirados viram vazio');

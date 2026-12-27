@@ -11,16 +11,16 @@ const electron = localRequire('electron');
 const phase = 'ids';
 const tmp = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'config-cdp-'));
 const profile = `config-cdp-${process.pid}`;
-const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
+const env = { ...process.env, APPDATA:tmp, XDG_CONFIG_HOME:tmp }; delete env.ELECTRON_RUN_AS_NODE;
 const net = require('node:net');
 const freePort = () => new Promise((r,e)=>{const s=net.createServer().once('error',e).listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>r(p));});});
 let PD, PW, PP;
 const children = [], sockets = [];
 const pause = ms => new Promise(r => setTimeout(r,ms));
 const controls = `e => [...e.querySelectorAll('button,input,select,textarea,summary')].filter(x=>!x.matches('[data-t],[data-settings-back]')).map(x=>x.id || ['theme','web-theme','palette','app-icon','fx','c','nfx','i','close'].map(k=>x.hasAttribute('data-'+k)?(k==='c' ? x.parentElement.id+'/' : '')+k+':'+x.getAttribute('data-'+k):'').find(Boolean) || (x.matches('summary')?'summary:'+x.textContent.trim():'' )).filter(Boolean).sort()`;
-const themes = ['resenha','vidro','ape'];
+const themes = ['pipoca','gelo'];
 function launch(args) {
-  const child = spawn(electron, args, { cwd:root, env, stdio:['ignore','ignore','inherit'] });
+  const child = spawn(electron, process.env.FOTOS_ISOLADO ? ["--no-sandbox","--disable-gpu", ...args] : args, { cwd:root, env, stdio:['ignore','ignore','inherit'] });
   children.push(child); child.finished = new Promise(r=>child.once('exit',r)); return child;
 }
 async function wait(f) {
@@ -49,7 +49,9 @@ async function main() {
   
   [PD, PW, PP] = [await freePort(), await freePort(), await freePort()];
   const fixtures = {};
-  const desktop = launch([root, `--profile=${profile}`, '--remote-debugging-port='+PD]);
+  const isolate = path.join(tmp,'isolate.cjs');
+  fs.writeFileSync(isolate,"require('electron').app.setPath('appData',process.env.APPDATA)");
+  const desktop = launch(['-r',isolate,`--user-data-dir=${path.join(tmp,'desktop')}`,root, `--profile=${profile}`, '--remote-debugging-port='+PD]);
   const d = await attach(PD, 'file:');
   await wait(()=>d.run('!!window.__resenha'));
   await d.run(`localStorage.setItem('resenha.profile',JSON.stringify({name:'Lia', color:'#d9703f'}));`);
@@ -72,10 +74,10 @@ async function main() {
     assert.equal(await d.run(`document.activeElement.matches(':focus-visible')`),true);
   }
   await pause(400); const layout = [];
-  for(const [width,height] of []) {
+  for(const [width,height] of [[980,600],[1400,860]]) {
     await d.size(width,height,false); await wait(()=>d.run(`innerWidth===${width} && innerHeight===${height}`));
     for(const theme of phase==='antes'?['resenha']:themes) {
-      await d.run(`applyTheme('${theme}','pipoca')`);
+      await d.run(`applyTheme('resenha','${theme}')`);
       let frame;
       for(const tab of desktopSections) {
         await d.click(`#st-tab-${tab}`); await pause(frame ? 185 : 700);
@@ -124,8 +126,8 @@ async function main() {
   fixtures.pwa = await p.run(`(${controls})(document.querySelector('${sheet}')).filter(x=>!x.startsWith('close:'))`);
   if(phase==='antes') await p.shot('390x844-resenha-pwa');
   else {
-    for(const theme of []) {
-      await p.run(`applyTheme('${theme}','pipoca')`); await pause(170);
+    for(const theme of themes) {
+      await p.run(`applyTheme('resenha','${theme}')`); await pause(170);
       assert.ok(await p.run(`!!document.querySelector('${sheet} .settings-nav').getClientRects().length`));
       await p.shot(`390x844-${theme}-menu`);
       const tabs=await p.run(`[...document.querySelectorAll('${sheet} [data-t]')].map(x=>x.dataset.t)`);
@@ -149,7 +151,7 @@ main().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{
   for(const child of children) if(child.exitCode===null && child.signalCode===null)child.kill();
   await Promise.all(children.map(c=>c.finished));
   web?.closeAllConnections();web?.close();
-  for(const p of [tmp,path.join(process.env.APPDATA || os.homedir(),'Resenha-'+profile),path.join(os.homedir(),'.resenha-'+profile)]) {
+  for(const p of [tmp]) {
     try{fs.rmSync(p,{recursive:true,force:true,maxRetries:20,retryDelay:100});}catch(e){console.error(e);process.exitCode=1;}
   }
 });

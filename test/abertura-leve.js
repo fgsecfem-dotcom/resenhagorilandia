@@ -26,4 +26,15 @@ function material(ROUNDED_WIN) {
 }
 assert.deepEqual(material(true), { result: { supported: false, on: false }, reads: 0 });
 assert.deepEqual(material(false), { result: { supported: true, on: true }, reads: 1 });
+
+// Canto da janela: no Windows 11 a janela é opaca e o sistema arredonda; no 10 é transparente e o CSS recorta.
+const rounded = main.match(/const ROUNDED_WIN = ([^;]+);/)[1];
+const round = (platform, build, args = [], compat = false) => new Function('process', 'WIN_BUILD', 'compatibility', `return ${rounded}`)({ platform, argv: args }, build, compat);
+assert.equal(round('win32', 26200), false, 'janela transparente no Windows 11 perde o canto do sistema');
+assert.equal(round('win32', 22000), false);
+assert.equal(round('win32', 19045), true);
+assert.equal(round('win32', 19045, ['--square-window']), false);
+assert.equal(round('win32', 19045, [], true), false);
+assert.equal(round('darwin', 0), false);
+assert.match(fs.readFileSync(path.join(root, 'app', 'system.css'), 'utf8'), /\.win-round body \{ contain:style; clip-path:/, 'sem o contain o fundo do body pinta os cantos');
 console.log('abertura leve ok');

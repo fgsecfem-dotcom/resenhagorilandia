@@ -68,7 +68,9 @@ export function createRoomUI({ icon, openDM, contacts, avatar, time, responsive,
   };
   function fitWindow(){
     if(!responsive) return;
-    const small=innerWidth<1100, float=innerWidth<1180;
+    const float=innerWidth<1180;
+    // A live ganha a largura dos canais enquanto o inspetor estiver aberto.
+    const small=innerWidth<1100 || (hasLive && main.dataset.rightOpen==='true' && innerWidth<1580);
     main.dataset.chatFloat=String(float);
     if(small!==wasSmall){wasSmall=small;setCompact(small || preferCompact);}
     if(float && !wasFloat && hasLive && main.dataset.rightOpen==='true') close();
@@ -78,25 +80,28 @@ export function createRoomUI({ icon, openDM, contacts, avatar, time, responsive,
   function setLive(active){
     const entering=active&&!hasLive;
     hasLive=active;
+    if (responsive) fitWindow();
     if(entering && main.dataset.chatFloat==='true' && main.dataset.rightOpen==='true') close();
   }
   function syncChatAccess(){
     chat.inert=main.dataset.chatFloat==='true' && main.dataset.rightOpen!=='true';
   }
   const peopleButton=document.createElement('button');peopleButton.id='participants-toggle';peopleButton.className='participants-toggle hidden';peopleButton.setAttribute('aria-expanded','true');
-  $('#call-stage').after(peopleButton);
+  peopleButton.innerHTML=icon('users',18);
+  $('#btn-chat-toggle').before(peopleButton);
   let peopleHidden=false;
   peopleButton.onclick=()=>{peopleHidden=!peopleHidden;main.dataset.peopleHidden=String(peopleHidden);peopleButton.setAttribute('aria-expanded',String(!peopleHidden));updatePeople();onResize();
     const strip=$('.focus-strip');let done=false;const settle=()=>{if(done)return;done=true;onResize();document.querySelectorAll('.tile.is-screen').forEach(tile=>tile.refreshFrame?.());};strip?.addEventListener('transitionend',e=>{if(e.target===strip&&e.propertyName==='height')settle();},{once:false});setTimeout(settle,520);};
-  function updatePeople(){const strip=$('.focus-strip');peopleButton.classList.toggle('hidden',!strip);peopleButton.textContent=(peopleHidden?'Mostrar participantes':'Ocultar participantes')+(strip?' · '+strip.children.length:'');}
+  function updatePeople(){const strip=$('.focus-strip');peopleButton.classList.toggle('hidden',!strip);peopleButton.title=(peopleHidden?'Mostrar participantes':'Ocultar participantes')+(strip?' · '+strip.children.length:'');peopleButton.setAttribute('aria-label',peopleButton.title);}
   const stageObserver=new MutationObserver(()=>{updatePeople();document.querySelectorAll('.tile.is-screen').forEach(tile=>tile.refreshFrame?.());});stageObserver.observe($('#call-stage'),{childList:true,subtree:true});
   function open(view='chat'){
     main.dataset.rightOpen='true';chat.dataset.view=view;
     nav.querySelectorAll('[data-right]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.right===view)));
+    if (responsive) fitWindow();
     syncChatAccess();onPanel?.(view);
     if(view==='dm')onDMVisible();onResize();
   }
-  function close(){main.dataset.rightOpen='false';syncChatAccess();onClose?.();onResize();}
+  function close(){main.dataset.rightOpen='false';if (responsive) fitWindow();syncChatAccess();onClose?.();onResize();}
   nav.querySelectorAll('[data-right]').forEach(b=>b.onclick=()=>open(b.dataset.right));$('.right-close',nav).onclick=close;
   const visible = view => main.dataset.rightOpen==='true' && chat.dataset.view===view && !main.classList.contains('hidden');
   const isDMVisible = () => visible('dm'), isChatVisible = () => visible('chat');

@@ -49,13 +49,7 @@
       "st-glass",
       "st-motion",
       "st-reset-layout",
-      "summary:Mais opções",
-      "theme:ape",
-      "theme:caderno",
-      "theme:mergulho",
-      "theme:resenha",
-      "theme:sintonia",
-      "theme:vidro"
+      "summary:Mais opções"
     ],
     "perfil": [
       "nfx:",
@@ -134,12 +128,6 @@
     "web-install",
     "web-mic-test",
     "web-motion",
-    "web-name",
-    "web-theme:ape",
-    "web-theme:caderno",
-    "web-theme:mergulho",
-    "web-theme:resenha",
-    "web-theme:sintonia",
-    "web-theme:vidro"
+    "web-name"
   ]
 }

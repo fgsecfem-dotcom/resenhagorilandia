@@ -61,9 +61,11 @@ if (compatibility) {
   app.commandLine.appendSwitch('disable-accelerated-video-encode');
   app.commandLine.appendSwitch('disable-accelerated-video-decode');
 }
-// R6: no Windows a janela é transparente e sem moldura nativa, para os cantos externos acompanharem os painéis.
-// Fica de fora no modo compatibilidade (sem aceleração) e com --square-window, como saída de emergência.
-const ROUNDED_WIN = process.platform === 'win32' && !compatibility && !process.argv.includes('--square-window');
+// No Windows 11 quem arredonda a janela é o próprio sistema, com sombra e encaixe. Isso só vale para janela opaca.
+// No Windows 10, que não arredonda, a janela é transparente e o canto vem do CSS (.win-round).
+// O CSS fica de fora no modo compatibilidade (sem aceleração) e com --square-window, como saída de emergência.
+const WIN_BUILD = process.platform === 'win32' ? Number(os.release().split('.')[2] || 0) : 0;
+const ROUNDED_WIN = process.platform === 'win32' && WIN_BUILD < 22000 && !compatibility && !process.argv.includes('--square-window');
 const captureConfig = capturePolicy({ platform: process.platform, release: os.release(), compatibility });
 let captureActive = false, captureFailed = false;
 function recordCapture(event, detail = {}) {
@@ -659,8 +661,8 @@ ipcMain.handle('app:icon', (e, { key, pngs } = {}) => {
     return { ok: true };
   } catch { return { ok: false }; }
 });
-// Janela translúcida (2.1.5): acrílico do Windows 11 22H2+ (build 22621). Em outros sistemas fica opaca.
-const ACRYLIC_OK = process.platform === 'win32' && Number(os.release().split('.')[2] || 0) >= 22621;
+// Janela translúcida (2.1.5): acrílico do Windows 11 22H2+ (build 22621), só no modo compatibilidade. No normal fica opaca.
+const ACRYLIC_OK = compatibility && WIN_BUILD >= 22621;
 // Se "Efeitos de transparência" estiver desligado no Windows, o acrílico vira um cinza liso: aí a janela fica opaca.
 function windowsTransparencyOn() {
   if (!ACRYLIC_OK) return false;
