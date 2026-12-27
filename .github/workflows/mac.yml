@@ -60,7 +60,9 @@ jobs:
           spctl --status || true
           spctl -a -t exec -vvv /tmp/baixado/Resenha.app || true
           syspolicy_check distribution /tmp/baixado/Resenha.app || true
-          [ ! -d node_modules/electron/dist/Electron.app ] || { echo '--- comparação: Electron original'; syspolicy_check distribution node_modules/electron/dist/Electron.app || true; }
+          # Comparação: a Calculadora da Apple com a mesma assinatura gratuita. O que aparecer nela também não é defeito do Resenha.
+          ditto /System/Applications/Calculator.app /tmp/comparar/Calculadora.app && codesign --force --deep -s - /tmp/comparar/Calculadora.app
+          echo '=== COMPARACAO'; syspolicy_check distribution /tmp/comparar/Calculadora.app || true; echo '=== FIM'
           (open /tmp/baixado/Resenha.app > prints/open.txt 2>&1 &) # fica preso enquanto o aviso está na tela
           sleep 10; screencapture -x prints/0-aviso-do-macos.png || true
           log show --last 20s --style compact --predicate 'process == "syspolicyd" OR process == "CoreServicesUIAgent"' 2>/dev/null | grep -i "resenha\|malware\|damaged\|gk\|unnotarized\|reject" | cut -c1-260 | tail -25 || true
