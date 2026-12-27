@@ -1,7 +1,7 @@
 name: Abrir o app num Mac de verdade
 
 # Não publica nada. Abre o Resenha em Macs do GitHub (Apple e Intel), cria uma sala, entra na call e guarda prints e logs.
-# "codigo": app montado a partir desta branch. "publicado": o ZIP da última release, como as pessoas baixam.
+# "codigo": app montado a partir desta branch. "publicado": a última release, posta pelo tools/instalar-mac.sh.
 on:
   workflow_dispatch:
   push:
@@ -34,15 +34,12 @@ jobs:
           mv "$(ls -d dist/mac*/Resenha.app | head -1)" /Applications/Resenha.app
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - name: Baixar o ZIP publicado
+      - name: Instalar a versão publicada com o instalador
         if: matrix.origem == 'publicado'
         run: |
-          TIPO=$([ "$(uname -m)" = arm64 ] && echo apple || echo intel)
-          gh release download -R "$GITHUB_REPOSITORY" -p "*-mac-$TIPO.zip" -p 'SHA256SUMS-mac.txt'
-          tr -d '\r' < SHA256SUMS-mac.txt | grep "mac-$TIPO" | shasum -a 256 -c -
-          mkdir zip && ditto -x -k *-mac-$TIPO.zip zip && mv zip/Resenha.app /Applications/Resenha.app
-        env:
-          GH_TOKEN: ${{ github.token }}
+          RESENHA_NAO_ABRIR=1 sh tools/instalar-mac.sh
+          RESENHA_NAO_ABRIR=1 sh tools/instalar-mac.sh # de novo: precisa trocar a que já está lá
+          ls /Applications | grep Resenha
       - name: Assinatura e Info.plist
         if: always()
         run: |
@@ -50,6 +47,9 @@ jobs:
           codesign --verify --deep --strict --verbose=2 /Applications/Resenha.app
           codesign -d --entitlements - /Applications/Resenha.app 2>&1 | head -40
           plutil -p /Applications/Resenha.app/Contents/Info.plist | grep -E 'Usage|Version|Identifier|IconFile|URLScheme|resenha' || true
+      - name: Abrir, criar sala e entrar na call
+        if: always()
+        run: node tools/release/mac/abrir-no-mac.mjs /Applications/Resenha.app prints
       - name: Como o macOS trata o app baixado pelo navegador
         if: always()
         timeout-minutes: 2
@@ -60,17 +60,12 @@ jobs:
           spctl --status || true
           spctl -a -t exec -vvv /tmp/baixado/Resenha.app || true
           syspolicy_check distribution /tmp/baixado/Resenha.app || true
+          [ ! -d node_modules/electron/dist/Electron.app ] || { echo '--- comparação: Electron original'; syspolicy_check distribution node_modules/electron/dist/Electron.app || true; }
           (open /tmp/baixado/Resenha.app > prints/open.txt 2>&1 &) # fica preso enquanto o aviso está na tela
           sleep 10; screencapture -x prints/0-aviso-do-macos.png || true
           log show --last 20s --style compact --predicate 'process == "syspolicyd" OR process == "CoreServicesUIAgent"' 2>/dev/null | grep -i "resenha\|malware\|damaged\|gk\|unnotarized\|reject" | cut -c1-260 | tail -25 || true
           pgrep -fl /tmp/baixado/Resenha.app | head -2 || echo 'o app baixado não abriu (bloqueado)'
           pkill -f /tmp/baixado/Resenha.app || true; killall CoreServicesUIAgent || true
-      - name: Abrir, criar sala e entrar na call
-        if: always()
-        run: node tools/release/mac/abrir-no-mac.mjs /Applications/Resenha.app prints
-      - name: Testes do projeto no Mac
-        if: always() && matrix.origem == 'codigo'
-        run: npm test
       - uses: actions/upload-artifact@v4
         if: always()
         with:

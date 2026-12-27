@@ -5,6 +5,7 @@
 /* ---------- barra lateral ---------- */
 html[data-tk] html[data-tk] #sidebar { display: flex; flex-direction: column; padding: 8px 8px 6px; gap: 1px; font-size: 13.5px; color: var(--text); background: var(--bg-side); }
 html[data-tk] #sidebar .nsb-top { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; position: relative; }
+.os-darwin #sidebar .nsb-top { padding-top: 28px; } /* lugar das bolinhas de fechar, minimizar e ampliar do Mac */
 html[data-tk] #sidebar #room-header { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 36px; margin: 0; padding: 0 8px 0 4px; border: 0; border-radius: 8px; background: transparent; color: var(--text-hi); font: inherit; cursor: pointer; text-align: left; }
 html[data-tk] #sidebar #room-header:hover, html[data-tk] #sidebar #room-header.open { background: var(--hover); }
 html[data-tk] #sidebar #room-header:focus-visible, html[data-tk] #sidebar .nsb-ib:focus-visible, html[data-tk] #sidebar #btn-invite.nsb-row:focus-visible, html[data-tk] #sidebar .up-user:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }

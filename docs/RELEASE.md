@@ -90,5 +90,6 @@ O código fica em `signal-worker/` e é da conta Cloudflare do Felipe (`account_
 
 ## Avisos conhecidos
 - O Windows mostra o aviso do SmartScreen porque o app não tem certificado pago. Isso é esperado.
-- O Mac é assinado ad hoc e não é notarizado. Na primeira abertura, a pessoa precisa clicar em "Abrir Mesmo Assim".
-- O Mac e o Linux são montados no Windows e ainda não foram abertos numa máquina real.
+- O Mac é assinado ad hoc e não é notarizado: baixado pelo navegador, o macOS diz que não conseguiu verificar se há malware até a pessoa clicar em "Abrir Mesmo Assim". `tools/instalar-mac.sh` instala sem esse aviso. Para o aviso sumir de vez é preciso uma conta paga do Apple Developer Program (Developer ID e notarização).
+- O workflow "Abrir o app num Mac de verdade" (`.github/workflows/mac.yml`) abre a release publicada e o código em Macs Apple e Intel do GitHub, cria uma sala e entra na call. Rode depois de publicar. Microfone e câmera são simulados; permissões, captura de tela e som da live continuam sem prova.
+- O Linux é montado no Windows e ainda não foi aberto numa máquina real.

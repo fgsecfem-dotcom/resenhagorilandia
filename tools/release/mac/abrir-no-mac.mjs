@@ -38,7 +38,13 @@ try {
       await ev(`document.querySelector('#cc-camera').click()`);
       check(await until(`[...document.querySelectorAll('.tile.has-camera video')].some(v=>v.videoWidth>0)`, 15000), 'ligou a câmera'); await wait(800); await shot('5-camera');
     }
-    const sources = await ev(`window.resenhaNative.getSources?.().then(l=>l.length).catch(e=>'erro: '+e.message)`); console.log('telas e janelas para transmitir:', sources);
+    console.log('telas e janelas para transmitir:', await ev(`window.resenhaNative.screenSources().then(l=>l.length).catch(e=>'erro: '+e.message)`));
+    // As bolinhas do Mac são do sistema e só aparecem no print da área de trabalho. Nada clicável pode ficar embaixo delas (10–62 × 8–20).
+    for (const tema of ['resenha', 'vidro', 'sintonia', 'ape', 'caderno', 'mergulho']) {
+      await ev(`window.applyTheme('${tema}')`); await wait(1200); desktop('tema-' + tema);
+      const debaixo = await ev(`[...document.querySelectorAll('#main button, #skin-root button')].filter(b=>{const r=b.getBoundingClientRect();return r.width&&r.left<64&&r.right>10&&r.top<22&&r.bottom>6&&b.checkVisibility()}).map(b=>b.id||b.className).join(', ')`);
+      check(!debaixo, `bolinhas livres no tema ${tema}`, debaixo);
+    }
     ws.close();
   }
   const crashes = path.join(os.homedir(), 'Library/Logs/DiagnosticReports');
