@@ -120,7 +120,7 @@ ipcMain.handle('launch:intent', (e) => {
 });
 let quitting = false;
 let updateVoice={}, updateQuitSafe=true;
-const updateManager=new UpdateManager({userData:DATA_DIR,appDir:path.dirname(process.execPath),version:app.getVersion(),log:recordCapture,progress:status=>{win?.webContents.send('update:progress',status);startupLauncher?.progress(status);}});
+const updateManager=new UpdateManager({userData:DATA_DIR,appDir:path.dirname(process.execPath),version:app.getVersion(),log:recordCapture,options:{personalDirs:['home','desktop','documents','downloads'].map(n=>{try{return app.getPath(n);}catch{return null;}}).filter(Boolean)},progress:status=>{win?.webContents.send('update:progress',status);startupLauncher?.progress(status);}});
 const updatePendingAtStartup=!!updateManager.pending();
 const activeForUpdate=()=>({inVoice:!!updateVoice.inVoice,transmitting:captureActive,hostingWithPeople:!!host&&host.server.clientCount()>1});
 let host = null; // { server, mapper, port, hostKey, turn }

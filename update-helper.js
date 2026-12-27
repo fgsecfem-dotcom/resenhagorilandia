@@ -42,6 +42,10 @@ function appFolder(dir) {
   return meta;
 }
 
+// Arquivos da raiz que são do próprio Resenha. O resto é da pessoa (um atalho solto, uma pasta de clipes).
+const OWN = new Set(['resenha.exe','resenha.exe.sig','resources','locales','swiftshader','vulkan-1.dll','vk_swiftshader.dll','vk_swiftshader_icd.json','snapshot_blob.bin','v8_context_snapshot.bin','icudtl.dat','chrome_100_percent.pak','chrome_200_percent.pak','resources.pak','ffmpeg.dll','d3dcompiler_47.dll','libegl.dll','libglesv2.dll','dxcompiler.dll','dxil.dll','licenses.chromium.html','license.electron.txt','license','version','abrir-compativel.cmd','leia-me.md','debug.log']);
+function extras(dir) { return fs.readdirSync(dir).filter((n) => !OWN.has(n.toLowerCase()) && !/^(RELATORIO|ROTEIRO)-.+\.md$/i.test(n)); }
+
 // Toda mudança fica dentro da pasta do app e de pastas irmãs com o id do plano.
 function checkPlan(p, planPath) {
   const target = full(p.target), parent = path.dirname(target);
@@ -149,7 +153,7 @@ async function apply(planPath) {
   // Quando o ajudante roda do Resenha.exe novo, a pasta nova está em uso: copia em vez de mover.
   const fromStaging = full(process.execPath).toLowerCase().startsWith(staging.toLowerCase() + path.sep) || process.env.RESENHA_UPDATE_COPY === '1'; // a variável só é usada nos testes
   write(path.join(root, 'helper-started.json'), { id: p.id, parentPid: p.parentPid, helperPid: process.pid });
-  let started = null, moved = false;
+  let started = null, moved = false; const kept = []; // kept: o que é da pessoa e já foi para a pasta nova
   try {
     for (let i = 0; i < 180 && alive(p.parentPid); i++) await sleep(500);
     if (alive(p.parentPid)) throw new Error('O Resenha ainda está aberto.');
@@ -162,6 +166,11 @@ async function apply(planPath) {
     try { spawnSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'attrib.exe'), ['+h', backup], { windowsHide: true, stdio: 'ignore', timeout: 5000 }); } catch {} // backup oculto
     if (fromStaging) fs.cpSync(staging, target, { recursive: true, errorOnExist: true, force: false });
     else await moveRetry(staging, target);
+    for (const name of extras(backup)) {
+      const to = path.join(target, fs.existsSync(path.join(target, name)) ? 'antigo-' + name : name); // a versão nova trouxe um arquivo com o mesmo nome
+      await moveRetry(path.join(backup, name), to); kept.push([path.join(backup, name), to]);
+    }
+    if (kept.length) log(p, 'update-extras-kept', kept.length);
     started = start(path.join(target, 'Resenha.exe'), [...(p.args || []), '--updated=' + p.id], target);
     let ready = false;
     for (let i = 0; i < 120; i++) {
@@ -175,7 +184,7 @@ async function apply(planPath) {
     if (process.platform === 'win32') {
       try { syncInstallerVersion(target, p.version); } catch (e) { log(p, 'update-installer-version-error', e.message); }
     }
-    try { noLinks(backup); appFolder(backup); fs.rmSync(backup, { recursive: true, force: true }); log(p, 'update-backup-removed', backup); } catch (e) { log(p, 'update-backup-retained', e.message); }
+    try { noLinks(backup); appFolder(backup); if (extras(backup).length) throw new Error('O backup ainda tem arquivos da pessoa.'); fs.rmSync(backup, { recursive: true, force: true }); log(p, 'update-backup-removed', backup); } catch (e) { log(p, 'update-backup-retained', e.message); }
     try { fs.rmSync(p.zip, { force: true }); } catch {}
     return 0;
   } catch (e) {
@@ -184,6 +193,7 @@ async function apply(planPath) {
     try {
       if (moved) {
         // O que estiver na pasta do app agora foi criado por este ajudante: sai para "failed-app".
+        for (const [from, to] of kept.reverse()) await moveRetry(to, from); // devolve antes de mexer em qualquer pasta
         if (fs.existsSync(target)) { noLinks(target); await moveRetry(target, path.join(root, 'failed-app')); }
         if (!fs.existsSync(target)) await moveRetry(backup, target);
         result(p, 'rollback', failure);
@@ -194,7 +204,7 @@ async function apply(planPath) {
   }
 }
 
-module.exports = { extract, apply, readEntries, noLinks, appFolder, checkPlan, syncInstallerVersion };
+module.exports = { extras, extract, apply, readEntries, noLinks, appFolder, checkPlan, syncInstallerVersion };
 
 if (require.main === module) {
   const i = process.argv.indexOf('--plan'), planPath = i > 0 ? process.argv[i + 1] : null;

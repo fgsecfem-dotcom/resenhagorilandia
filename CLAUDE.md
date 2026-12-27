@@ -32,7 +32,7 @@ Os testes ficam em `test/`. A lista oficial é a do script `test` do `package.js
 - O build do Windows usa o mesmo Electron do `devDependencies` (o dos testes), sem troca de runtime nem assinatura extra do executável. Os detalhes estão em `docs/RELEASE.md`.
 - Publicar release, PWA ou Worker só com o ok do Felipe.
 - O repositório é público: nada de dados pessoais, caminhos da máquina ou segredos nos commits.
-- Os nomes `resenha.exe.sig` e os outros da lista `roots` em `update-manager.js` precisam bater com o pacote. Se mudar o pacote, atualize essa lista.
+- Os nomes `resenha.exe.sig` e os outros da lista `OWN` em `update-helper.js` precisam bater com o pacote. Se mudar o pacote, atualize essa lista.
 
 ## Armadilhas (o código não deixa óbvio)
 - Aparência usa o Resenha com Automático e nove cores em `RESENHA_PALETTES`. Preserve a migração de escolhas antigas em `RETIRED_THEMES` e `RETIRED_PALETTES`.
@@ -45,5 +45,5 @@ Os testes ficam em `test/`. A lista oficial é a do script `test` do `package.js
 - `localStorage` usa o prefixo `resenha.`. A `identitySecret` fica ali: nunca imprima.
 - No `userData`, `minhas-salas/` (com verificador de senha) tem dados sensíveis. Não leia nem copie do perfil real.
 - `dist/` tem uma cópia antiga do código: exclua `dist/` e `node_modules/` das buscas.
-- Arquivo novo na pasta do app precisa entrar na lista `roots` do `update-manager.js` (também aceita `RELATORIO-*.md` e `ROTEIRO-*.md`); qualquer outro bloqueia a atualização automática.
+- Arquivo novo do Resenha na raiz do pacote precisa entrar na lista `OWN` do `update-helper.js` (também aceita `RELATORIO-*.md` e `ROTEIRO-*.md`). O que não está nela é tratado como arquivo da pessoa: vai junto na troca, e mais de 20 bloqueiam a atualização automática.
 - `mobile-setup.css` é servido pelo servidor (rota `/mobile-setup`): não é código morto.
