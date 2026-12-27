@@ -10,7 +10,7 @@ html[data-tk] #call .tile .label .ic { color: #fca5a5; }
 /* Tinta sobre o fundo real: o Vidro usa cinza onde outros temas usam destaque. */
 html[data-tk] :is(.btn.primary, #home .btn.primary, #update-bar .small-btn.primary, #pwa-update, #composer .send-btn, .dm-compose .send-btn) { color: var(--on-primary) !important; }
 html[data-tk] :is(.btn.primary:hover, #home .btn.primary:hover, #update-bar .small-btn.primary:hover) { color: var(--on-primary-hover) !important; background: var(--blurple-h); }
-html[data-tk="vidro"] #composer .send-btn { color: var(--on-accent) !important; }
+html[data-tk="vidro"] #composer .send-btn.send-btn { color: #111 !important; } /* botão branco no Vidro: seta escura. A classe repetida vence o peso do :is() acima */
 
 /* A cor do anel é validada sobre as superfícies de cada área. */
 #sidebar { --speak: var(--side-speak, var(--green)); }
