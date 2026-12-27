@@ -1,7 +1,7 @@
 // Resenha PWA · service worker.
 // 1) Guarda os arquivos do app para abrir rápido (e atualiza quando sai versão nova: a página pergunta antes de trocar).
 // 2) Pedidos para ".../tun/..." (fotos, anexos, banner, upload) vão para a página, que busca pelo túnel até o anfitrião.
-const VERSION = "3.1.0-ea641a8e6e";
+const VERSION = "3.1.1-7b6c7489df";
 const CACHE = 'resenha-pwa-' + VERSION;
 const FILES = ["","acesso.js","boot-card.js","boot.js","brand.svg","camera.js","chat-mentions.js","chat-reactions.css","chat-reactions.js","chat-search.js","chat-state.js","chat.css","client-identity.js","client.js","command-controller.js","dm-storage.js","first-tips.js","fonts/Figtree-OFL.txt","fonts/Figtree-variable.ttf","format-utils.js","home.css","icon.png","icon.svg","icons.js","index.html","invite.mjs","manifest.webmanifest","mobile-setup.css","mobile.css","mobile.js","motion.js","mqtt.min.js","nav.css","news/news-camera.webp","news/news-cores.webp","news/news-visual.webp","overlay-client.js","overlay-ui.css","performance.js","pipoca.js","pwa-boot.js","pwa-icon-180.png","pwa-icon-192.png","pwa-icon-512.png","pwa-maskable-512.png","pwa.js","release-news.js","room-ui.js","room.css","screen-startup.js","settings-page.js","settings.css","system.css","themes.js","tunnel.js","turn.js","usage.mjs","vendor/ns/LICENSE","vendor/ns/index.js","vendor/ns/rnnoise.wasm","vendor/ns/rnnoiseWorklet.js","vendor/ns/rnnoise_simd.wasm","voice-check.js","worklets/voice-fx.js"];
 const BASE = new URL('./', self.location).pathname;
