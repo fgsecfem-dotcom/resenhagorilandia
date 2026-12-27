@@ -52,15 +52,17 @@ jobs:
           plutil -p /Applications/Resenha.app/Contents/Info.plist | grep -E 'Usage|Version|Identifier|IconFile|URLScheme|resenha' || true
       - name: Como o macOS trata o app baixado pelo navegador
         if: always()
+        timeout-minutes: 2
+        continue-on-error: true
         run: |
           mkdir -p prints /tmp/baixado && ditto /Applications/Resenha.app /tmp/baixado/Resenha.app
           xattr -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" /tmp/baixado/Resenha.app
           spctl --status || true
           spctl -a -t exec -vvv /tmp/baixado/Resenha.app || true
           syspolicy_check distribution /tmp/baixado/Resenha.app || true
-          open /tmp/baixado/Resenha.app || true
-          sleep 12; screencapture -x prints/0-aviso-do-macos.png || true
-          log show --last 40s --style compact --predicate 'process == "syspolicyd" OR process == "CoreServicesUIAgent"' 2>/dev/null | grep -i "resenha\|malware\|damaged\|gk\|unnotarized\|reject" | cut -c1-260 | tail -25 || true
+          (open /tmp/baixado/Resenha.app > prints/open.txt 2>&1 &) # fica preso enquanto o aviso está na tela
+          sleep 10; screencapture -x prints/0-aviso-do-macos.png || true
+          log show --last 20s --style compact --predicate 'process == "syspolicyd" OR process == "CoreServicesUIAgent"' 2>/dev/null | grep -i "resenha\|malware\|damaged\|gk\|unnotarized\|reject" | cut -c1-260 | tail -25 || true
           pgrep -fl /tmp/baixado/Resenha.app | head -2 || echo 'o app baixado não abriu (bloqueado)'
           pkill -f /tmp/baixado/Resenha.app || true; killall CoreServicesUIAgent || true
       - name: Abrir, criar sala e entrar na call
