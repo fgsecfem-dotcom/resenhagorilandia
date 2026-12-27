@@ -4,6 +4,7 @@ import { esc, clamp, fmtCode } from './format-utils.js';
 import { inviteCode, roomCode, shareInvite } from './invite.mjs';
 import { createUsage } from './usage.mjs';
 import { setScreenRemoteDescription } from './screen-startup.js';
+import { createCamera, cameraGrid } from './camera.js';
 import { createRoomUI } from './room-ui.js';
 import { createOverlayClient } from './overlay-client.js';
 import { settingsPage, settingsCard, settingsRow, settingsSwitch, settingsRange } from './settings-page.js';
@@ -12,7 +13,7 @@ import { mentionMatches, mentionContext, mentionSuggestions } from './chat-menti
 import { createChatSearch } from './chat-search.js';
 import { bindReactionBar, reactionPills, reactionNotice, updateReactionPills } from './chat-reactions.js';
 import { clientIdentitySecret } from './client-identity.js';
-import { consumeReleaseNews, isRelease30, releaseNews } from './release-news.js';
+import { consumeReleaseNews, isRelease31, releaseNews } from './release-news.js';
 import { readVoiceStats, classifyVoice, patchVoiceQuality, micCaptureIssue, micTrackIssue, micLevelIssue, micHint, diagnoseVoice } from './voice-check.js';
 // Resenha: cliente (UI + voz WebRTC + chat). Módulo ES.
 let RnnoiseWorkletNode;
@@ -46,7 +47,7 @@ const SHORTCUTS = {
 };
 const settings = Object.assign({
   mutedRooms: {}, doNotDisturb: false,
-  inputDevice: 'default', outputDevice: 'default', micGain: 100, autoSens: true, threshold: -55,
+  inputDevice: 'default', outputDevice: 'default', cameraDevice: 'default', micGain: 100, autoSens: true, threshold: -55,
   aiNoise: true, vadSens: 60, echoCancellation: true, autoGain: true, sounds: true,
   voiceFx: 'normal', pitchSemis: 0, theme: 'resenha', themeColor: 'auto', stageStyle: 'roda',
   ...Object.fromEntries(Object.values(SHORTCUTS).map(([k]) => [k, ''])), pttRelease: 0, chatWidth: 360, sidebarWidth: 264,
@@ -114,7 +115,7 @@ const V = {
   master: null, screenMaster: null, peers: new Map(), speaking: new Set(), selfLevel: -100,
   screen: null, screenSenders: new Map(), watching: new Map(), previewHidden: true,
   relayId: null, relayed: new Set(), relayVia: new Map(), relayOut: new Map(), directOnly: new Set(), // live relay, see routeViewer()
-  windowVisible: true, focus: null, monitor: null,
+  windowVisible: true, focus: null, monitor: null, camera: null,
 };
 let pttPressed = false, pttTimer;
 const heldMicBlocked = () => !!settings.keyPtt && !pttPressed;
@@ -310,7 +311,7 @@ function presenceCounts(p) {
 function presenceStack(p, max = 4) {
   const shown = p.people.slice(0, max), more = p.total - shown.length;
   if (!shown.length) return '';
-  return '<span class="pv-stack" aria-hidden="true">' + shown.map((x) => `<i class="pv-av" style="--c:${esc(x.color)}" title="${esc(x.name)}">${x.avatar ? `<img src="${esc(x.avatar)}" alt="">` : esc(x.initial || initials(x.name))}</i>`).join('') + (more > 0 ? `<i class="pv-more">+${more}</i>` : '') + '</span>';
+  return '<span class="pv-stack" aria-hidden="true">' + shown.map((x) => `<i class="pv-av" style="--c:${esc(x.color)};color:${window.avatarInk(x.color)}" title="${esc(x.name)}">${x.avatar ? `<img src="${esc(x.avatar)}" alt="">` : esc(x.initial || initials(x.name))}</i>`).join('') + (more > 0 ? `<i class="pv-more">+${more}</i>` : '') + '</span>';
 }
 const presenceDot = (p) => `<i class="pv-dot${p.inCall ? ' on' : ''}" title="${p.inCall ? 'Gente na call' : 'Ninguém na call'}"></i>`;
 
@@ -336,15 +337,19 @@ async function renderMyRooms(check=false) {
   storedRooms=await native.rooms.list();
   const showOld=!!renderMyRooms.showOld,rooms=showOld?storedRooms:visibleRooms(storedRooms),hiddenCount=storedRooms.length-visibleRooms(storedRooms).length;
   const root=$('#my-rooms');if(!root)return;
-  root.classList.toggle('hidden',!storedRooms.length);
+  if(!storedRooms.length){ // nenhuma sala ainda: um convite para criar a primeira no lugar da fileira
+    shownRooms=[];root.classList.remove('hidden');
+    root.innerHTML=`<h2>Minhas salas</h2><button class="rooms-empty" type="button"><span class="re-ic" aria-hidden="true">${icon('plusSmall',22)}</span><span class="re-txt"><b>Crie a primeira sala da galera</b><span>Ela ganha um código fixo para mandar aos amigos e fica salva aqui.</span></span></button>`;
+    $('.rooms-empty',root).onclick=()=>showCreate(true);
+    renderRecent();return;
+  }
   shownRooms=rooms;
-  // Fileira de cards (estilo Apple TV): arte com a cor ou o ícone da sala, nome, status e botão.
-  root.innerHTML='<h2>Minhas salas</h2><div class="shelf-wrap"><button class="shelf-arrow prev" aria-label="Salas anteriores">'+icon('chevronLeft',18)+'</button><div class="room-shelf">'+rooms.map((r,i)=>`<div class="saved-room ${r.look?.cover ? 'has-cover' : ''}" data-room-row="${i}" style="--room-color:${r.look?.color || serverColor(r.code)}${r.look?.cover ? `;--room-cover:url('${esc(r.look.cover)}')` : ''}"><button class="saved-room-hide" data-hide-room="${esc(normCode(r.code))}" title="Ocultar esta sala da lista (não apaga nada)" aria-label="Ocultar sala">${icon('x',13)}</button><div class="saved-room-art">${r.icon?`<img src="${esc(r.icon)}" alt="">`:`<span class="saved-room-badge" aria-hidden="true">${esc(initials(r.name))}</span>`}${normCode(r.code)===favoriteCode()?`<i class="saved-room-fav" title="Abre ao iniciar">${icon('star',11)}</i>`:''}<span class="saved-room-live" data-room-live="${i}" hidden>Ao vivo</span></div><div class="saved-room-info"><b>${esc(r.name)}</b><span class="saved-room-status" data-room-status="${i}" title="${esc(fmtCode(r.code))}">${check?'Procurando…':esc(fmtCode(r.code))}</span><div class="saved-room-pv" data-room-pv="${i}"></div></div><button class="btn" data-open-room="${i}">Abrir sala</button></div>`).join('')+'</div><button class="shelf-arrow next" aria-label="Mais salas">'+icon('chevronLeft',18)+'</button></div>'
+  // Coleção de salas salvas.
+  root.innerHTML='<h2>Minhas salas</h2><div class="shelf-wrap"><div class="room-shelf">'+rooms.map((r,i)=>`<div class="saved-room ${r.look?.cover ? 'has-cover' : ''}" data-room-row="${i}" style="${r.look?.cover ? `--room-cover:url('${esc(r.look.cover)}')` : ''}"><button class="saved-room-hide" data-hide-room="${esc(normCode(r.code))}" title="Ocultar esta sala da lista (não apaga nada)" aria-label="Ocultar sala">${icon('x',13)}</button><div class="saved-room-art">${r.icon?`<img src="${esc(r.icon)}" alt="">`:`<span class="saved-room-badge" aria-hidden="true" style="background:${esc(r.look?.color || serverColor(r.code))};color:${window.avatarInk(r.look?.color || serverColor(r.code))}">${esc(initials(r.name || 'S'))}</span>`}${normCode(r.code)===favoriteCode()?`<i class="saved-room-fav" title="Abre ao iniciar">${icon('star',11)}</i>`:''}<span class="saved-room-live" data-room-live="${i}" hidden>Ao vivo</span></div><div class="saved-room-info"><b>${esc(r.name)}</b><span class="saved-room-status" data-room-status="${i}" title="${esc(fmtCode(r.code))}">${check?'Procurando…':esc(fmtCode(r.code))}</span><div class="saved-room-pv" data-room-pv="${i}"></div></div><button class="btn" data-open-room="${i}">Abrir sala</button></div>`).join('')+'</div></div>'
     +(hiddenCount&&!showOld?`<button class="rooms-old" data-rooms-old>Mostrar ${hiddenCount} ${hiddenCount===1?'sala oculta':'salas ocultas'}</button>`:showOld&&hiddenCount?'<button class="rooms-old" data-rooms-old>Esconder salas antigas</button>':'');
   root.classList.toggle('hidden',!rooms.length&&!hiddenCount);
   $$('[data-hide-room]',root).forEach(b=>b.onclick=(e)=>{e.stopPropagation();const h=new Set(LS.get('hiddenRooms',[]));h.add(b.dataset.hideRoom);LS.set('hiddenRooms',[...h]);renderMyRooms();refreshStoredRooms();});
   $('[data-rooms-old]',root)?.addEventListener('click',()=>{renderMyRooms.showOld=!showOld;if(renderMyRooms.showOld)LS.set('hiddenRooms',[]);renderMyRooms(true);});
-  setupShelf($('.shelf-wrap',root));
   $$('[data-open-room]',root).forEach(b=>b.onclick=()=>openStoredRoom(rooms[+b.dataset.openRoom]));
   $$('[data-room-row]',root).forEach(c=>c.onclick=(e)=>{if(!e.target.closest('button'))$('[data-open-room]',c)?.click();}); // o card inteiro abre a sala
   renderRecent();
@@ -418,7 +423,7 @@ async function refreshJoinPreview() {
   }
   const name = p?.name || stored?.name || 'Sala do Resenha', color = p?.color || stored?.look?.color || serverColor(code), cover = p?.cover || stored?.look?.cover || '';
   box.hidden = false; box.className = 'join-preview';
-  box.innerHTML = `<span class="jp-art${cover ? ' has-cover' : ''}" style="--room-color:${esc(color)}${cover ? `;--room-cover:url('${esc(cover)}')` : ''}" aria-hidden="true">${cover ? '' : esc(initials(name))}</span>`
+  box.innerHTML = `<span class="jp-art${cover ? ' has-cover' : ''}" style="color:${window.avatarInk(color)};--room-color:${esc(color)}${cover ? `;--room-cover:url('${esc(cover)}')` : ''}" aria-hidden="true">${cover ? '' : esc(initials(name))}</span>`
     + `<span class="jp-info"><b>${esc(name)}</b><span class="jp-counts">${entry.state === 'online' ? (p ? presenceDot(p) + esc(presenceCounts(p)) : 'Sala aberta') : 'Sala fechada · você pode abrir'}</span></span>`
     + (p && p.total ? presenceStack(p) : '') + (p && p.live > 0 ? '<span class="jp-live">Ao vivo</span>' : '');
 }
@@ -483,17 +488,6 @@ function visibleRooms(list){
   const hidden=new Set(LS.get('hiddenRooms',[])),keep=new Set([favoriteCode(),normCode(S.code),normCode(LS.get('lastRoom',null)?.code)].filter(Boolean)),cutoff=Date.now()-ROOM_IDLE_DAYS*864e5;
   return list.filter(r=>{const c=normCode(r.code);return keep.has(c)||(!hidden.has(c)&&(Number(r.updatedAt)||0)>=cutoff);});
 }
-// Setas e pontas esmaecidas da fileira de salas, como as fileiras do Apple TV.
-function setupShelf(wrap){
-  const shelf=wrap?.querySelector('.room-shelf');if(!shelf)return;
-  const prev=wrap.querySelector('.prev'),next=wrap.querySelector('.next');
-  const update=()=>{const l=shelf.scrollLeft>4,r=shelf.scrollLeft+shelf.clientWidth<shelf.scrollWidth-4;shelf.classList.toggle('more-l',l);shelf.classList.toggle('more-r',r);prev.classList.toggle('on',l);next.classList.toggle('on',r);};
-  const page=(d)=>shelf.scrollBy({left:d*Math.max(230,shelf.clientWidth-120)});
-  prev.onclick=()=>page(-1);next.onclick=()=>page(1);
-  shelf.addEventListener('scroll',update,{passive:true});
-  shelf.addEventListener('wheel',(e)=>{if(Math.abs(e.deltaY)>Math.abs(e.deltaX)&&shelf.scrollWidth>shelf.clientWidth){e.preventDefault();shelf.scrollBy({left:e.deltaY});}},{passive:false});
-  new ResizeObserver(update).observe(shelf);update();
-}
 // A lista de salas guardadas alimenta o menu da sala ("Suas salas") e a tela inicial.
 async function refreshStoredRooms(){
   if(!native?.rooms)return;
@@ -510,7 +504,7 @@ async function goHome(focus){
     closeRoomMenu();hideMenu();
     $('#main').classList.add('hidden');$('#home').classList.remove('hidden');$('#web-nav').classList.add('hidden');
     document.documentElement.classList.add('away');
-    syncSkinSoon();renderAwayPill();
+renderAwayPill();
     if(native?.rooms)renderMyRooms(false);
     setTimeout(()=>$(focus||'#join-addr')?.focus({preventScroll:true}),50);
     return;
@@ -583,6 +577,7 @@ async function enterInvite(code) {
   usage.record('convite');
   if (S.myId && normCode(code) === normCode(S.code)) { backToRoom(); return; }
   await goHome();
+  showCreate(false);
   $('#join-addr').value = code;
   $('#join-pass').value = '';
   if (!me.name.trim()) { pendingLaunchJoin = code; refreshJoinPreview(); checkName(); return; }
@@ -661,9 +656,10 @@ function openRoomLook() {
   const pick = (cb) => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.onchange = () => inp.files[0] && cb(inp.files[0]); inp.click(); };
   const paint = () => {
     const color = look.color || serverColor(S.code || S.roomName);
-    $e('.rl-cover').style.background = look.cover ? `center/cover no-repeat url("${look.cover}")` : `linear-gradient(135deg, ${color}, color-mix(in srgb, ${color} 55%, #000))`;
+    $e('.rl-cover').style.background = look.cover ? `center/cover no-repeat url("${look.cover}")` : color;
     $e('.rl-icon').innerHTML = iconData ? `<img src="${iconData}" alt="">` : esc(initials(name || 'S'));
     $e('.rl-icon').style.background = color;
+    $e('.rl-icon').style.color = window.avatarInk(color);
     $e('.rl-name').textContent = name || 'Sala'; $e('.rl-about').textContent = look.about || 'Sem descrição';
     $e('#rl-nocover').disabled = !look.cover; $e('#rl-noicon').disabled = !iconData;
     $$('.rl-color', el).forEach((b) => b.classList.toggle('sel', b.dataset.color === look.color));
@@ -708,22 +704,23 @@ function newCode() {
 const looksLikeAddr = (s) => /[.:[]/.test(String(s || '').trim());
 
 // Home: "Criar sala" abre o bloco de criar (fechado por padrão, como no Hub); a senha de entrada só aparece se a sala pedir.
-function showCreate(open) { const box = $('#home-create'); if (!box) return; box.hidden = !open; $('#btn-create-toggle')?.setAttribute('aria-expanded', String(open)); if (open) $('#host-name')?.focus(); }
-function showJoinPass() { const d = $('#join-more'); if (d) d.open = true; $('#join-pass').focus(); }
+function showCreate(open) {
+  $('#home-create').hidden = !open;
+  $('#btn-create-toggle').setAttribute('aria-expanded', String(open));
+  $('#join-mode').setAttribute('aria-pressed', String(!open));
+  $('.home-join').hidden = open;
+  if (open) $('#host-name').focus();
+}
+function showJoinPass() { showCreate(false); const d = $('#join-more'); if (d) d.open = true; $('#join-pass').focus(); }
 // A escolha usa os mesmos botões da Aparência, sem prévia por hover nem toast durante a primeira abertura.
 function prepareWelcomeVisual(el) {
   const grid = $('.welcome-theme-grid', el);
   if (grid.childElementCount) return;
-  const themes = WEB_VIEWER ? ['resenha', 'vidro'] : ['resenha', 'vidro', 'ape'];
-  grid.innerHTML = themes.map((key) => themeCardHTML(key)).join('');
-  bindAppearance(el, 'data-theme', { animate: false });
+  grid.innerHTML = paletteRowHTML();
+  bindAppearance(el, { animate: false });
   $('#welcome-more', el).onclick = () => openSettings('aparencia');
   el.addEventListener('focusin', () => {
-    for (const card of $$('[data-theme]', grid)) {
-      const selected = card.dataset.theme === settings.theme;
-      card.classList.toggle('sel', selected);
-      card.setAttribute('aria-pressed', String(selected));
-    }
+    for (const b of $$('[data-palette]', grid)) b.setAttribute('aria-pressed', String(b.dataset.palette === settings.themeColor));
   });
 }
 // Primeira vez: sem nome, o perfil vira um passo claro acima do código ('Como a galera te chama?'). Com nome, é só um popover.
@@ -743,6 +740,7 @@ function finishWelcome() {
   if (!checkName()) return;
   $('#home-error').textContent = '';
   const code = pendingLaunchJoin; pendingLaunchJoin = null;
+  if (!$('#home-create').hidden) { $('#host-name').focus(); return; }
   if (code && $('#join-addr').value === code) return joinRoom(code, $('#join-pass').value);
   $('#join-addr').focus();
 }
@@ -761,6 +759,7 @@ function initHome() {
   $('#host-name').value = last.name || '';
   $('#host-port').value = last.port || 7777;
   $('#btn-host').onclick = hostRoom;
+  $('#join-mode').onclick = () => { showCreate(false); $('#join-addr').focus(); };
   $('#btn-create-toggle').onclick = () => showCreate($('#home-create').hidden);
   setupWelcome();
   $('#welcome-go').onclick = finishWelcome;
@@ -838,11 +837,12 @@ async function hostRoom() {
   const codes = LS.get('roomCodes', {});
   const code = codes[roomName] || (codes[roomName] = newCode());
   const existing = storedRooms.find(r=>fmtCode(r.code)===fmtCode(code));
-  if(existing){$('#btn-host').disabled=false;return openStoredRoom(existing);} 
+  if(existing){$('#btn-host').disabled=false;showCreate(false);return openStoredRoom(existing);}
   if (!await awayGuard(null)) { $('#btn-host').disabled = false; return; }
   LS.set('roomCodes', codes);
   const r = await native.startHost({ roomName, port, password, code, rank: [0, Date.now(), CID] });
   $('#btn-host').disabled = false;
+  if (r.ok) showCreate(false);
   if (!r.ok) { $('#home-error').textContent = r.error; return; }
   S.code = code; S.isHost = true; S.hostKey = r.hostKey; S.viaCode = null; S.joinedAt = Date.now(); S.epoch = 0; S.forceGuest = false;
   connect(parseAddr('127.0.0.1:' + r.port), password, true);
@@ -1279,7 +1279,7 @@ function handle(m) {
       if (V.joined) { // reconectou (troca de anfitrião): a voz continuou, só avisa o novo servidor
         if (!chanById(V.channel)) V.channel = voiceChannels()[0]?.id;
         const kept = S.users.get(S.myId)?.voiceChannel === V.channel; // o servidor segurou meu lugar na call?
-        wsSend({ t: 'state', voiceChannel: V.channel, muted: micMuted(), deafened: V.deafened, sharing: !!V.screen, screenStreamId: V.screen ? V.screen.id : null });
+        wsSend({ t: 'state', voiceChannel: V.channel, muted: micMuted(), deafened: V.deafened, sharing: !!V.screen, screenStreamId: V.screen ? V.screen.id : null, cameraStreamId: V.camera ? V.camera.id : null });
         if (S.softResume && !kept) { // demorou demais (ou anfitrião antigo): os outros fecharam a voz comigo, então refaço
           for (const uid of [...V.peers.keys()]) resetPeer(uid, false);
           for (const u of usersIn(V.channel)) if (u.id !== S.myId) getPeer(u.id);
@@ -1438,6 +1438,7 @@ function renderHeader() {
   if (ri) {
     const img = S.roomIcon || look.cover || '';
     ri.style.setProperty('--ri-color', look.color || serverColor(S.code || S.roomName));
+    ri.style.color = window.avatarInk(look.color || serverColor(S.code || S.roomName));
     ri.innerHTML = img ? `<img src="${esc(img)}" alt="">` : esc(initials(S.roomName || 'S'));
     ri.classList.toggle('has-img', !!img);
   }
@@ -1457,6 +1458,7 @@ function statusIcons(u) {
   if (u.sharing) h += !WEB_VIEWER && u.id !== S.myId
     ? `<button type="button" class="live" data-live-watch="${esc(u.id)}" aria-label="AO VIVO: assistir à live de ${esc(u.name)}">${icon('play', 12)}<span>AO VIVO</span></button>`
     : '<span class="live">AO VIVO</span>';
+  if (u.cameraStreamId) h += icon('camera', 16);
   if (u.deafened) h += icon('headphonesOff', 16, 'red');
   else if (u.muted) h += icon('micOff', 16, 'red');
   if (u.id !== S.myId && settings.userMuted[u.name]) h += icon('volume', 16, 'red');
@@ -1566,8 +1568,10 @@ function makeTile(key) {
 }
 function updateTile(key, u, isScreen) {
   const t = tileCache.get(key) || makeTile(key);
+  const cam = isScreen ? null : camera.streamOf(u);
   t.classList.toggle('is-screen', isScreen);
-  t.classList.toggle('is-voice', !isScreen);
+  t.classList.toggle('is-voice', !isScreen && !cam);
+  t.classList.toggle('has-camera', !!cam);
   t.dataset.tone = String([...u.id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 4);
   t.classList.toggle('speaking', !isScreen && isSpeaking(u.id));
   if (WEB_VIEWER && !isScreen && u.id !== S.myId) { t.tabIndex = 0; t.setAttribute('role', 'button'); t.setAttribute('aria-label', u.name); }
@@ -1618,9 +1622,16 @@ function updateTile(key, u, isScreen) {
     t.title = watching ? (V.focus === key ? 'Clique para diminuir' : 'Clique para ampliar') : '';
     if (typeof roomUI !== 'undefined' && roomUI) roomUI.updateLive(t, u, self, watching, myVoiceUsers().filter((x) => x.id !== u.id).slice(0, 6).map((x) => ({ id: x.id, name: x.id === S.myId ? 'Você' : x.name, color: x.color, avatar: x.avatar, muted: x.muted || x.deafened })));
   } else {
-    const sig = (u.avatar || '') + u.color + u.name;
-    if (body.dataset.sig !== sig) { body.dataset.sig = sig; body.innerHTML = avatarHTML(u, 'tile-av'); }
-    const self = u.id === S.myId, live = self ? !!V.screen : u.sharing;
+    const self = u.id === S.myId;
+    const sig = cam ? 'camera' : (u.avatar || '') + u.color + u.name;
+    if (body.dataset.sig !== sig) {
+      if (body.dataset.sig === 'camera') { const old = body.querySelector('video'); if (old) { old.pause(); old.srcObject = null; } }
+      body.dataset.sig = sig; body.innerHTML = cam ? `<video autoplay playsinline muted${self ? ' class="mirror"' : ''}></video>` : avatarHTML(u, 'tile-av');
+    }
+    const camVideo = cam && body.querySelector('video');
+    if (camVideo && camVideo.srcObject !== cam) camVideo.srcObject = cam;
+    if (camVideo?.paused) camVideo.play().catch(() => {});
+    const live = self ? !!V.screen : u.sharing;
     const muted = self ? V.muted || V.deafened : u.muted || u.deafened;
     t.querySelector('.label').innerHTML = (self && muted ? '<span class="mute-tag">mudo</span>' : u.deafened ? icon('headphonesOff', 14) : u.muted ? icon('micOff', 14) : '') + `<span>${nameHTML(u)}</span>${voiceQualityHTML(u)}`;
     const watching = self ? !V.previewHidden : V.watching.has(u.id);
@@ -1697,7 +1708,7 @@ function getRemoteScreen(uid) {
   return p?.streams.get(u.screenStreamId) || via?.streams.get(u.screenStreamId) || null;
 }
 function renderCall() {
-  syncSkinSoon(); // a live (trilha chegando ou saindo) também passa por aqui
+  camera.sync();
   const stage = $('#call-stage');
   const vcId = V.joined ? V.channel : voiceChannels()[0]?.id;
   const vc = chanById(vcId);
@@ -1772,12 +1783,16 @@ function renderCall() {
   // On the desktop app the button edits a running live (change or stop); the browser can only stop it.
   $('#cc-share').innerHTML = icon(V.screen && !native ? 'screenOff' : 'screen', 24);
   $('#cc-share').classList.toggle('on', !!V.screen);
+  $('#cc-camera').innerHTML = icon('camera', 24);
+  $('#cc-camera').classList.toggle('on', !!V.camera);
+  $('#cc-camera').setAttribute('aria-pressed', String(!!V.camera));
+  $('#cc-camera').title = V.camera ? 'Desligar câmera' : 'Ligar câmera';
   applyShortcutTips();
   $('#cc-leave').innerHTML = icon('phoneOff', 18) + '<span>Sair da call</span>';
 }
 function layoutGrid() {
   const grid = $('#call-stage .grid'); if (!grid || WEB_VIEWER) return;
-  const fit = avatarGrid(grid.children.length, grid.clientWidth, grid.clientHeight);
+  const fit = (grid.querySelector(':scope > .has-camera') ? cameraGrid : avatarGrid)(grid.children.length, grid.clientWidth, grid.clientHeight);
   if (!fit) return;
   grid.style.setProperty('--av', fit.d + 'px');
   grid.style.setProperty('--cell-w', fit.width + 'px');
@@ -1805,65 +1820,9 @@ function avatarGrid(n, w, h) {
 }
 new ResizeObserver(() => layoutGrid()).observe(document.getElementById('call-stage'));
 addEventListener('resenha-theme', () => requestAnimationFrame(layoutGrid));
-function renderAll() { markVisibleChatRead(); overlayClient?.sync(); renderSidebar(); renderCall(); renderDM(); renderChatOnline(); pushTray(); $('#web-nav').classList.toggle('hidden', $('#main').classList.contains('hidden')); renderAwayPill(); syncSkinSoon(); }
+function renderAll() { markVisibleChatRead(); overlayClient?.sync(); renderSidebar(); renderCall(); renderDM(); renderChatOnline(); pushTray(); $('#web-nav').classList.toggle('hidden', $('#main').classList.contains('hidden')); renderAwayPill(); }
 
 // ---------------- Temas com sala própria (2.6) ----------------
-// Sintonia, Apê, Caderno e Mergulho desenham a sala inteira (app/skins/<tema>.js, registrados em window.ResenhaSkins).
-// O client entrega um retrato da sala (skinModel) e as ações (skinActions); o tema nunca mexe em S/V nem no DOM do app.
-// A live chega como MediaStream: o tema cria o próprio <video muted> e respeita a proporção real (videoWidth/videoHeight).
-function skinUser(u) {
-  return { id: u.id, name: u.name, color: u.color || '#5865f2', nameColor: u.nameColor || u.color, avatar: u.avatar || '', me: u.id === S.myId, host: !!u.isHost,
-    quality: voiceQuality(u), speaking: isSpeaking(u.id), muted: !!(u.muted || u.deafened), deafened: !!u.deafened, sharing: !!u.sharing, voice: u.voiceChannel || null };
-}
-function skinModel() {
-  if ($('#main').classList.contains('hidden')) return null;
-  const look = S.roomLook || {}, txt = chanById(S.textChannel);
-  const live = [...S.users.values()].filter((u) => u.sharing && (!V.joined || u.voiceChannel === V.channel)).map((u) => {
-    const self = u.id === S.myId, watching = self ? !!V.screen : V.watching.get(u.id) === u.screenStreamId;
-    return { uid: u.id, name: u.name, me: self, watching, stream: watching ? (self ? V.screen : getRemoteScreen(u.id)) || null : null };
-  });
-  return {
-    room: { name: S.roomName || 'Sala', code: S.code ? fmtCode(S.code) : '', color: look.color || serverColor(S.code || S.roomName), icon: S.roomIcon || look.cover || '', cover: look.cover || '', about: look.about || '', host: S.isHost },
-    me: skinUser(S.users.get(S.myId) || { ...me, id: S.myId }),
-    voice: voiceChannels().map((c) => ({ id: c.id, name: c.name, here: V.joined && V.channel === c.id, users: usersIn(c.id).map(skinUser) })),
-    text: textChannels().map((c) => ({ id: c.id, name: c.name, active: c.id === S.textChannel, unread: S.unread.get(c.id).count, mentioned: !!S.unread.get(c.id).mentions })),
-    lobby: [...S.users.values()].filter((u) => !u.voiceChannel).map(skinUser),
-    call: { joined: V.joined, channel: V.channel, muted: micMuted(), deafened: V.deafened, sharing: !!V.screen, canShare: !WEB_VIEWER },
-    live,
-    chat: { channel: txt ? { id: txt.id, name: txt.name } : null,
-      messages: curMessages().slice(-60).map((m) => ({ id: m.id, uid: m.userId, name: m.name, color: m.color, nameColor: S.users.get(m.userId)?.nameColor || m.color, text: m.text || '', ts: m.ts, me: m.userId === S.myId, system: !!m.system, files: (m.attachments || []).length })) },
-    reduceMotion: gameMode.active || document.documentElement.classList.contains('reduce-motion'),
-  };
-}
-const skinActions = {
-  joinVoice: (id) => joinVoice(id), leaveVoice: () => leaveVoice(),
-  toggleMute: () => setMuted(!(V.muted || V.deafened)), toggleDeafen: () => setDeafened(!V.deafened),
-  toggleShare: () => toggleShare(), voiceHelp: () => openVoiceHelp(),
-  watch: (uid, on = true) => { if (on && !V.joined && !WEB_VIEWER) return watchChannelLive(uid); setWatching(uid, on); renderAll(); },
-  selectText: (id) => selectTextChannel(id),
-  send: (text) => { text = String(text || '').trim(); if (!text) return false; input.value = text; sendMessage(); return true; },
-  invite: () => openInvite(), roomMenu: (anchor) => roomMenu(anchor) /* botão com data-room-menu */, settings: (tab) => openSettings(tab), profile: () => openSettings('perfil'),
-  home: () => goHome(), userMenu: (e, uid) => userMenu?.(e, uid), fullscreen: (el) => el?.requestFullscreen?.(),
-};
-let skinSpeakSig = '', skinReady = false, skinQueued = false; // skinReady: só depois que o módulo inteiro rodou (curMessages, input… já existem)
-function syncSkin() {
-  const skins = window.ResenhaSkins; if (!skinReady || !skins) return;
-  const theme = document.documentElement.dataset.tk || settings.theme;
-  // No celular os temas preservam o mesmo mapa de navegação e os controles de voz/live.
-  if (WEB_VIEWER) return;
-  if (!skins.active && !skins.has(theme)) return; // tema sem sala própria: nem monta o retrato
-  skins.sync(theme, skinModel(), skinActions); skinSpeakSig = '';
-}
-// Várias mudanças seguidas (trilha da live chegando, gente entrando) viram um retrato só, no fim da tarefa atual.
-function syncSkinSoon() { if (skinQueued) return; skinQueued = true; queueMicrotask(() => { skinQueued = false; syncSkin(); }); }
-// Fala muda várias vezes por segundo: o tema recebe só o conjunto de quem fala, sem refazer o retrato inteiro.
-function syncSkinSpeaking() {
-  if (!window.ResenhaSkins?.active) return;
-  const ids = [...S.users.keys()].filter((id) => isSpeaking(id)), sig = ids.join(',');
-  if (sig !== skinSpeakSig) { skinSpeakSig = sig; window.ResenhaSkins.speaking(new Set(ids)); }
-}
-addEventListener('resenha-theme', () => syncSkin());
-addEventListener('resenha-reduce-motion', () => syncSkinSoon());
 // Atualiza as cores sem reconstruir mensagens nem interromper o foco.
 addEventListener('resenha-theme', () => {
   for (const el of $$('[data-person-color]')) el.style.color = window.readableColor(el.dataset.personColor, el.dataset.personSurface);
@@ -1879,7 +1838,6 @@ function refreshSpeaking() {
   $$('#voice-channels .vu').forEach((el) => el.classList.toggle('speaking', isSpeaking(el.dataset.uid)));
   for (const [k, t] of tileCache) if (k.startsWith('user:')) t.classList.toggle('speaking', isSpeaking(k.slice(5)));
   $$('.live-person').forEach((el) => el.classList.toggle('speaking', isSpeaking(el.dataset.uid)));
-  syncSkinSpeaking();
 }
 
 // ---------------- Voz: cadeia de áudio ----------------
@@ -2257,7 +2215,7 @@ function leaveVoice(silentSwitch) {
   if (!V.joined) return;
   if (!silentSwitch) sfx('leave');
   teardownVoice();
-  wsSend({ t: 'state', voiceChannel: null, sharing: false, screenStreamId: null });
+  wsSend({ t: 'state', voiceChannel: null, sharing: false, screenStreamId: null, cameraStreamId: null });
   renderAll();
 }
 function teardownVoice() {
@@ -2265,7 +2223,7 @@ function teardownVoice() {
   clearTimeout(S.peerSweep); S.peerSweep = null;
   clearTimeout(pttTimer); pttPressed = false; updatePttTrack();
   V.voiceAttempt = (V.voiceAttempt || 0) + 1; // cancels a joinVoice() still waiting for the microphone
-  stopShare(true);
+  stopShare(true); camera.stop(true);
   for (const id of [...V.peers.keys()]) closePeer(id);
   if (V.raw) V.raw.getTracks().forEach((t) => t.stop());
   if (V.src) try { V.src.disconnect(); } catch {}
@@ -2374,7 +2332,6 @@ async function sampleVoiceQuality() {
     }));
     if (updated.size && qualityActive() && V.voiceAttempt === attempt) {
       for (const el of $$('[data-voice-quality]')) if (updated.has(el.dataset.voiceQuality)) patchVoiceQuality(el, updated.get(el.dataset.voiceQuality));
-      syncSkinSoon();
     }
   } finally { qualityRunning = false; syncVoiceQuality(); }
 }
@@ -2389,7 +2346,6 @@ function syncVoiceTimers() {
   } else {
     for (const key of ['speakTimer', 'peerTimer', 'relayTimer']) { clearInterval(V[key]); V[key] = null; }
   }
-  window.resenhaAmbient?.setInCall(V.joined);
 }
 setInterval(() => {
   if (V.joined && V.windowVisible && !document.hidden) tickTimers();
@@ -2425,6 +2381,7 @@ function getPeer(uid) {
   };
   pc.onsignalingstatechange = () => { if (pc.signalingState === 'stable') tunePeerSenders(p); };
   pc.onicecandidate = ({ candidate }) => { if (candidate) sig(uid, { cand: candidate }); };
+  pc.onconnectionstatechange = () => { if (pc.connectionState === 'connected') camera.sync(); };
   pc.oniceconnectionstatechange = () => {
     clearTimeout(p.iceRetry); p.iceRetry = null;
     if (pc.iceConnectionState === 'failed') restartVoiceIce(p);
@@ -2506,6 +2463,8 @@ function onSignal(from, data) {
         else { removeScreenFrom(p); V.relayed.delete(p.uid); if (V.relayId === p.uid) dropRelay(); }
       } else if (typeof data.watchVideoPaused === 'boolean') {
         if (p.wantsScreen && V.screen?.id === data.streamId) setViewerVideoPaused(p, data.watchVideoPaused);
+      } else if (camera.onSignal(p, data)) {
+        // tratado: alguém pediu ou suspendeu a minha câmera
       } else if (onRelaySignal(from, p, data)) {
         // handled: relay routing between streamer, relay and viewers
       } else if (data.desc) {
@@ -2536,7 +2495,8 @@ function tunePeerSenders(p) {
     const screen = (V.screenSenders.get(p.uid) || []).includes(sender);
     const relay = V.relayOut.get(p.uid);
     const forwarded = relay?.senders.includes(sender);
-    if (screen && sender.track.kind === 'video') tuneSender(sender, liveVideoEncoding(p, sender.track));
+    if (p.cameraSender === sender) tuneSender(sender, camera.encoding(p));
+    else if (screen && sender.track.kind === 'video') tuneSender(sender, liveVideoEncoding(p, sender.track));
     else if (forwarded && sender.track.kind === 'video') tuneSender(sender, { active: !relay.videoPaused, maxBitrate: 4500000, degradationPreference: 'maintain-framerate' });
     else tuneSender(sender, { maxBitrate: screen || forwarded ? 128000 : 96000 });
   }
@@ -2586,6 +2546,9 @@ function reclassifyStreams() {
     }
   }
 }
+
+// ---------- Câmera ----------
+const camera = createCamera({ V, S, settings, sig, send: wsSend, render: () => renderAll(), toast, tuneSender, preferH264, askSystem: native?.askCamera });
 
 // ---------- Compartilhar tela ----------
 const QUALITY = {
@@ -3145,7 +3108,7 @@ function dmContacts() {
 function renderFriends() { roomUI?.updateUnread(dmUnread); updateChatBadge(); }
 function seesChannel(id) {
   return id === S.textChannel && !document.hidden && document.hasFocus() && V.windowVisible && roomUI?.isChatVisible() &&
-    (!WEB_VIEWER || $('#main').dataset.mobilePane === 'chat') && (!window.ResenhaSkins?.active || $('#main').hasAttribute('data-shared-chat'));
+    (!WEB_VIEWER || $('#main').dataset.mobilePane === 'chat');
 }
 function unreadBadgeHTML(id) {
   const { count, mentions } = S.unread.get(id);
@@ -3158,7 +3121,7 @@ function updateUnreadChannel(id) {
     $('.cn', row).insertAdjacentHTML('afterend', unreadBadgeHTML(id));
     row.classList.toggle('unread', !!S.unread.get(id).count);
   }
-  updateChatBadge(); syncSkinSoon();
+  updateChatBadge();
 }
 function readChannel(id) { if (S.unread.read(id)) updateUnreadChannel(id); }
 function markVisibleChatRead() { if (seesChannel(S.textChannel)) readChannel(S.textChannel); }
@@ -3316,23 +3279,24 @@ async function listDevices(kind, askPermission = true) {
 async function deviceMenu(e, kind) {
   e.preventDefault();
   const pos = { clientX: e.clientX, clientY: e.clientY, origin: e.currentTarget, preventDefault() {}, stopPropagation() {} };
-  const devs = await listDevices(kind);
-  const cur = kind === 'audioinput' ? settings.inputDevice : settings.outputDevice;
+  const devs = await listDevices(kind, kind !== 'videoinput');
+  const cur = kind === 'audioinput' ? settings.inputDevice : kind === 'videoinput' ? settings.cameraDevice : settings.outputDevice;
   const item = (id, label) => `<div class="ctx-item dev ${id === cur ? 'sel' : ''}" data-dev="${esc(id)}"><span>${esc(label)}</span>${id === cur ? icon('check', 16) : ''}</div>`;
   const extra = kind === 'audioinput'
     ? `<div class="ctx-sep"></div><div class="ctx-label"><span>Volume do microfone</span><span id="dm-v">${settings.micGain}%</span></div><div class="ctx-row"><input type="range" min="0" max="200" value="${settings.micGain}" id="dm-g" aria-label="Volume do microfone"></div>`
     : '';
-  showMenu(pos, `<div class="ctx-title">${kind === 'audioinput' ? 'Microfone' : 'Saída de áudio'}</div>
-    ${item('default', 'Padrão do Windows')}${devs.map((d) => item(d.deviceId, d.label || 'Dispositivo')).join('')}${extra}
-    <div class="ctx-sep"></div><div class="ctx-item" id="dm-set"><span>Configurações de voz</span>${icon('settings', 16)}</div>`, (menu) => {
+  showMenu(pos, `<div class="ctx-title">${kind === 'audioinput' ? 'Microfone' : kind === 'videoinput' ? 'Câmera' : 'Saída de áudio'}</div>
+    ${item('default', kind === 'videoinput' ? 'Padrão do aparelho' : 'Padrão do Windows')}${devs.map((d) => item(d.deviceId, d.label || 'Dispositivo')).join('')}${extra}
+    ${kind === 'videoinput' ? '' : `<div class="ctx-sep"></div><div class="ctx-item" id="dm-set"><span>Configurações de voz</span>${icon('settings', 16)}</div>`}`, (menu) => {
     $$('.dev', menu).forEach((el) => el.onclick = async () => {
       hideMenu();
       if (kind === 'audioinput') { settings.inputDevice = el.dataset.dev; saveSettings(); if (V.src) { try { await openMic(); toast('Microfone trocado', 'ok', 1500); } catch (err) { toast('Microfone: ' + err.message, 'err'); } } }
+      else if (kind === 'videoinput') { settings.cameraDevice = el.dataset.dev; saveSettings(); camera.restart(); }
       else { settings.outputDevice = el.dataset.dev; saveSettings(); applyOutputDevice(); toast('Saída trocada', 'ok', 1500); }
     });
     const g = $('#dm-g', menu);
     if (g) g.oninput = (ev) => { settings.micGain = +ev.target.value; $('#dm-v', menu).textContent = ev.target.value + '%'; if (V.micGain) V.micGain.gain.value = settings.micGain / 100; saveSettings(); };
-    $('#dm-set', menu).onclick = () => { hideMenu(); openSettings(); };
+    if ($('#dm-set', menu)) $('#dm-set', menu).onclick = () => { hideMenu(); openSettings(); };
   });
 }
 
@@ -3380,7 +3344,6 @@ function selectTextChannel(id, focusInput = true) {
     renderChannels(); renderMessages(); renderTyping();
   }
   if (WEB_VIEWER) setMobilePane('chat'); else roomUI?.open('chat');
-  if (window.ResenhaSkins?.active) readChannel(id);
   if (focusInput) $('#input').focus();
 }
 // Topo do chat (2.1.5): pilha de avatares de quem está na sala, como no design de referência.
@@ -3502,7 +3465,6 @@ function renderMessages(keepScroll) {
   const log = $('#msg-list');
   if (globalThis.ResenhaA11y) globalThis.ResenhaA11y.replaceLog(log, () => { log.innerHTML = h; }); else log.innerHTML = h;
   if (!keepScroll || atBottom) scrollBottom(true); else box.scrollTop = prevTop;
-  syncSkinSoon();
 }
 // Redesenha só as mensagens desse autor (efeito/cor/avatar mudou), sem mexer na rolagem.
 function refreshAuthor(uid) {
@@ -3522,7 +3484,6 @@ function appendMessage(m) {
   const list = curMessages();
   $('#msg-list').insertAdjacentHTML('beforeend', msgHTML(m, list[list.length - 2]));
   if (atBottom || m.userId === S.myId) scrollBottom(true);
-  syncSkinSoon();
 }
 function scrollBottom(force) {
   const box = $('#messages');
@@ -3592,7 +3553,6 @@ let messageHighlight;
 function jumpToMessage(channelId, messageId) {
   if (chanById(channelId)?.type !== 'text') { toast('Esse canal não está mais disponível.'); return false; }
   if (S.away) backToRoom();
-  if (window.ResenhaSkins?.active) $('#main').setAttribute('data-shared-chat', '');
   selectTextChannel(channelId, false);
   const el = $(`#msg-list .msg[data-id="${CSS.escape(messageId)}"]`);
   if (!el) { toast('Essa mensagem não está mais no histórico local.'); return false; }
@@ -3856,7 +3816,7 @@ function perfStop(send = true) {
   const meta = {
     install: perfInstall(), durationMin: Math.round((Date.now() - startedAt) / 60000),
     noise: settings.aiNoise ? (wantsDeepFilterNet() && V.dfnReady ? 'dfn' : V.rnReady ? 'rnnoise' : 'carregando') : 'desligado',
-    theme: String(settings.theme || '').slice(0, 30), glass: document.documentElement.classList.contains('glass'), translucent: settings.translucent !== false,
+    theme: String(settings.theme || '').slice(0, 30), glass: false, translucent: settings.translucent !== false,
     reduceMotion: document.documentElement.classList.contains('reduce-motion'), overlay: !!overlayClient?.cfg?.enabled, longTasks: jank, ...window.ResenhaPerf.system(perf.sys),
   };
   const report = window.ResenhaPerf.summarize(samples, meta);
@@ -3911,28 +3871,20 @@ async function openInvite() {
 
 // ---------------- Configurações ----------------
 // A prévia muda o tema efetivo, sem tocar na preferência salva.
-function themeCardHTML(k, attr = 'data-theme') {
-  const t = THEMES[k], on = settings.theme === k;
-  const sample = t.c || (t.vars ? ['bg-main', 'text-hi', 'link'].map((name) => t.vars[name]) : RESENHA_PALETTES.pipoca.c);
-  const thumb = attr === 'data-web-theme' ? `<span class="web-theme-sample" aria-hidden="true" style="--sample-bg:${sample[0]};--sample-fg:${sample[1]};--sample-accent:${sample[2]}"></span>`
-    : `<img class="settings-theme-thumb" src="skins/thumb-${k}.webp" alt="" width="288" height="150">`;
-  return `<button type="button" class="theme-card tc-${k} ${on ? 'sel' : ''}" ${attr}="${k}" aria-pressed="${on}"${attr === 'data-web-theme' ? '' : ` title="${esc(t.hint)}"`}>${thumb}<span class="tc-name">${esc(t.name)}</span></button>`;
-}
 function paletteRowHTML() {
-  const swatch = (k, name, inside, title = name) => `<button type="button" class="settings-palette" data-palette="${k}" aria-label="${esc(name)}" aria-pressed="${settings.themeColor === k}" title="${esc(title)}">${inside}</button>`;
-  return swatch('auto', 'Automático', `<span class="settings-auto" aria-hidden="true">${icon('sun', 13)}${icon('moon', 10)}</span>`, 'Automático · segue o Windows')
-    + Object.entries(RESENHA_PALETTES).map(([k, p]) => swatch(k, p.name, `<span class="settings-swatch" style="--p60:${p.c[0]};--p30:${p.c[1]};--p10:${p.c[2]}"></span>`)).join('');
+  const sample = key => {
+    const v = window.resenhaTokens(key);
+    return `<i aria-hidden="true" style="--paper:${v['bg-main']};--rail:${v['bg-side']};--mark:${v.accent};--ink:${v.text}"></i>`;
+  };
+  return [['auto', { name: 'Automático' }], ...Object.entries(RESENHA_PALETTES)].map(([key, { name }]) =>
+    `<button type="button" class="settings-palette" data-palette="${key}" aria-label="${name}" aria-pressed="${settings.themeColor === key}">
+      <span class="settings-swatch">${key === 'auto' ? sample('lona') + sample('pipoca') : sample(key)}</span>${name}</button>`
+  ).join('');
 }
-function appearanceHTML(attr = 'data-theme') {
-  const group = (name, keys, note = '') => settingsCard(settingsRow(name,
-    `<div class="theme-grid settings-theme-grid">${keys.map((k) => themeCardHTML(k, attr)).join('')}</div>`,
-    { wide: true, description: note && `<span class="web-theme-note">${note}</span>` }));
-  const light = VISIBLE_THEMES.filter((k) => !THEMES[k].skin), full = VISIBLE_THEMES.filter((k) => THEMES[k].skin);
-  // No celular a sala não troca de arranjo: esses temas entram só como variantes de cor.
-  const themes = WEB_VIEWER ? group('Temas', light) + group('Variantes de cor', full, 'No celular, estes temas mudam só as cores. A sala inteira (arranjo, desenhos e movimento) aparece no app do PC.') : group('Só visual', light) + group('Sala inteira', full);
-  return `${themes}<div class="pal-block" ${settings.theme === 'resenha' ? '' : 'hidden'}>${settingsCard(settingsRow(
-    '<span id="st-palette-title">Cores do Resenha</span>', `<div class="settings-palettes" role="group" aria-labelledby="st-palette-title">${paletteRowHTML()}</div>`,
-    { wide: true, description: 'As cores se ajustam para o texto ficar legível.' }))}</div>`;
+function appearanceHTML() {
+  return settingsCard(settingsRow('<span id="st-palette-title">Cor do Resenha</span>',
+    `<div class="settings-palettes" role="group" aria-labelledby="st-palette-title">${paletteRowHTML()}</div>`,
+    { wide: true, description: 'Automático acompanha o modo claro ou escuro do sistema.' }));
 }
 let appearanceTransition, appearanceRevision = 0;
 function displayAppearance(theme, color) {
@@ -3946,13 +3898,11 @@ function displayAppearance(theme, color) {
     if (appearanceTransition === transition) { appearanceTransition = null; root.classList.remove('settings-crossfade'); }
   }).catch(() => {});
 }
-function bindAppearance(el, attr = 'data-theme', { animate = true } = {}) {
-  const themes = $$(`[${attr}]`, el), palettes = $$('[data-palette]', el), block = $('.pal-block', el);
+function bindAppearance(el, { animate = true } = {}) {
+  const palettes = $$('[data-palette]', el);
   let preview = null, hoverTimer, hovered, undoTimer;
   const refresh = () => {
-    for (const x of themes) { const on = x.getAttribute(attr) === settings.theme; x.classList.toggle('sel', on); x.setAttribute('aria-pressed', String(on)); }
     for (const x of palettes) x.setAttribute('aria-pressed', String(x.dataset.palette === settings.themeColor));
-    if (block) block.hidden = settings.theme !== 'resenha';
   };
   const stopHover = () => { clearTimeout(hoverTimer); hovered = null; };
   const cancel = () => {
@@ -3962,17 +3912,16 @@ function bindAppearance(el, attr = 'data-theme', { animate = true } = {}) {
   };
   const assign = (theme, color) => {
     const alreadyShowing = preview?.theme === theme && preview?.color === color;
-    if (theme !== settings.theme) usage.record('tema_' + theme);
     stopHover(); preview = null; settings.theme = theme; settings.themeColor = color;
     saveSettings();
     if (!alreadyShowing) (animate ? displayAppearance : applyTheme)(theme, color);
     refresh();
   };
-  const choice = (b) => ({ theme: b.getAttribute(attr) || 'resenha', color: b.dataset.palette || settings.themeColor });
+  const choice = (b) => ({ theme: 'resenha', color: b.dataset.palette || settings.themeColor });
   const updatePreview = (e) => {
     if (WEB_VIEWER || e.pointerType !== 'mouse' || el.inert || $('.settings-dialog', el)?.dataset.section !== 'aparencia') return;
     // View Transitions retarget synthetic enter/leave while snapshotting; real motion keeps the preview stable.
-    const b = e.target.closest?.(`[${attr}], [data-palette]`);
+    const b = e.target.closest?.(`[data-palette]`);
     if (!b || !el.contains(b)) { cancel(); return; }
     const next = choice(b);
     if (next.theme === settings.theme && next.color === settings.themeColor) { cancel(); return; }
@@ -3987,13 +3936,13 @@ function bindAppearance(el, attr = 'data-theme', { animate = true } = {}) {
   el.addEventListener('pointermove', updatePreview);
   el.addEventListener('pointerout', outside);
   el.addEventListener('pointerdown', () => { stopHover(); appearanceTransition?.skipTransition(); });
-  for (const b of [...themes, ...palettes]) {
+  for (const b of palettes) {
     b.onclick = () => {
       const { theme, color } = choice(b), before = { theme: settings.theme, color: settings.themeColor };
       if (theme === before.theme && color === before.color) return;
       assign(theme, color);
       const area = $('.settings-undo', el);
-      const message = b.dataset.palette ? `Paleta ${b.getAttribute('aria-label')} aplicada` : WEB_VIEWER && THEMES[theme].skin ? `Cores de ${THEMES[theme].name} aplicadas` : `Tema ${THEMES[theme].name} aplicado`;
+      const message = `Paleta ${b.getAttribute('aria-label')} aplicada`;
       const status = $('.web-appearance-status', el);
       if (status) { status.textContent = message; return; }
       if (!area) { toast(message, 'ok'); return; }
@@ -4024,7 +3973,7 @@ function openViewerSettings(tab) {
     { id: 'perfil', name: 'Perfil', glyph: 'user', description: 'Seu nome e sua cor neste aparelho.', content: settingsCard(
       settingsRow('Seu nome', `<input id="web-name" maxlength="32" value="${esc(me.name)}">`, { id: 'web-name', description: 'Como a galera vê você na sala.' }),
       settingsRow('Cor', `<input id="web-color" type="color" value="${esc(me.color)}">`, { id: 'web-color', description: 'A cor do seu perfil.' })) },
-    { id: 'aparencia', name: 'Aparência', glyph: 'palette', description: 'Temas, cores e animações.', content: appearanceHTML('data-web-theme') + settingsCard(
+    { id: 'aparencia', name: 'Aparência', glyph: 'palette', description: 'Cores e animações.', content: appearanceHTML() + settingsCard(
       settingsRow('Reduzir animações', '<select id="web-motion"><option value="auto">Seguir o aparelho</option><option value="yes">Sempre</option><option value="no">Nunca</option></select>', { id: 'web-motion', description: 'Diminui os movimentos das transições.' })) },
     ...(WEB_VOICE ? [{ id: 'voz', name: 'Voz', glyph: 'mic', description: 'Confira seu microfone.', content: settingsCard(
       settingsRow('Entrada de áudio', '<button type="button" class="btn" id="web-mic-test">Testar microfone</button>', { description: 'Confira se o Resenha está recebendo sua voz.' })) }] : []),
@@ -4043,7 +3992,7 @@ function openViewerSettings(tab) {
   motion.onchange = () => { settings.reduceMotion = motion.value === 'auto' ? 'auto' : motion.value === 'yes'; saveSettings(); applyReduceMotion(); };
   if (WEB_VOICE) $('#web-mic-test', m.el).onclick = () => openMicCheck();
   if (install) $('#web-install', m.el).onclick = () => mobileUI?.openInstall();
-  bindAppearance(m.el, 'data-web-theme');
+  bindAppearance(m.el);
 }
 async function openSettings(tab) {
   if (WEB_VIEWER) return openViewerSettings(tab);
@@ -4063,7 +4012,7 @@ async function openSettings(tab) {
         ${settingsRow('Ícone do app', `<div class="icon-grid">${globalThis.PIPOCA ? Object.entries(PIPOCA.VARIANTS).map(([k, v]) => `<button class="icon-card ${settings.appIcon === k ? 'sel' : ''}" data-app-icon="${k}"><img src="${PIPOCA.dataURL(k, 64)}" alt=""><span>${esc(v.name)}</span></button>`).join('') : ''}</div>`, { wide: true, description: 'Escolha a Pipoca que aparece na janela e nos atalhos.' })}
         ${settingsRange('Tamanho da interface', 'st-fs', 85, 125, settings.fontScale, { step: 5, unit: '%', description: 'Amplia ou reduz textos e controles no app.' })}
         ${settingsSwitch('Modo compacto', 'st-compact', settings.compact, { description: 'Mostra mais coisa na tela.' })}
-        ${native?.setWindowMaterial ? settingsSwitch('Janela translúcida', 'st-glass', settings.translucent !== false, { description: 'Usa o vidro do Windows 11 sobre o papel de parede.' }) : ''}
+        ${native?.setWindowMaterial ? settingsSwitch('Janela translúcida', 'st-glass', materialSupported && settings.translucent !== false, { disabled: !materialSupported, description: materialSupported ? 'Usa o vidro do Windows 11 sobre o papel de parede.' : 'Não funciona com a janela de cantos arredondados.' }) : ''}
         ${settingsRow('Reduzir animações', `<select id="st-motion">${[['auto','Seguir o Windows'], ['true','Ligado'], ['false','Desligado']].map(([v, name]) => `<option value="${v}" ${String(settings.reduceMotion) === v ? 'selected' : ''}>${name}</option>`).join('')}</select>`, { id: 'st-motion', description: 'Diminui os movimentos das transições.' })}
         ${settingsSwitch('Animar em segundo plano', 'st-bg-motion', settings.keepAnimatingInBackground, { description: 'Continua animando mesmo quando o Resenha não está em foco.' })}
         ${settingsRow('Posição dos painéis', '<button class="btn" id="st-reset-layout">Voltar layout ao padrão</button>', { description: 'Arraste os canais, os quadrados da call e a miniatura da tela. Use as bordas para mudar a largura dos painéis.' })}
@@ -4191,7 +4140,7 @@ async function openSettings(tab) {
   }
   if ($('#st-glass', el)) $('#st-glass', el).onchange = (e) => { settings.translucent = e.target.checked; saveSettings(); applyWindowMaterial(); };
   if ($('#st-perf', el)) bindUsageSetting(el);
-  $('#st-motion', el).onchange = (e) => { const v = e.target.value; settings.reduceMotion = v === 'auto' ? v : v === 'true'; saveSettings(); applyReduceMotion(); syncSkinSoon(); };
+  $('#st-motion', el).onchange = (e) => { const v = e.target.value; settings.reduceMotion = v === 'auto' ? v : v === 'true'; saveSettings(); applyReduceMotion(); };
   if ($('#st-game-mode', el)) $('#st-game-mode', el).onchange = (e) => {
     settings.gameModeEnabled = e.target.checked; saveSettings(); overlayClient?.syncPreferences();
   };
@@ -4322,7 +4271,6 @@ function shortcutBlocked() { return !!$('#modal-root > .overlay:not([inert])'); 
 async function toggleLiveFullscreen() {
   if (shortcutBlocked()) return;
   if (document.fullscreenElement) return document.exitFullscreen().catch(() => {});
-  if (window.ResenhaSkins?.active) { window.ResenhaSkins.shortcut('liveFull'); return; }
   const live = $('.focus-main [data-full]') || $('#call [data-full]');
   live?.click();
 }
@@ -4340,8 +4288,7 @@ if (native) native.onShortcut((a) => {
   if (a === 'leave') leaveVoice();
   if (a === 'share' && V.joined) { if (V.screen) stopShare(); else toggleShare(); }
   if (a === 'chat' && !$('#main').classList.contains('hidden')) {
-    if (window.ResenhaSkins?.active) window.ResenhaSkins.shortcut('chat');
-    else $('#btn-chat-toggle').click();
+    $('#btn-chat-toggle').click();
   }
 });
 
@@ -4356,7 +4303,7 @@ function openMembers(transfer = false) {
   const people = roomPeople().sort((a, b) => (!!b.isHost - !!a.isHost) || (!!b.voiceChannel - !!a.voiceChannel) || String(a.name).localeCompare(String(b.name)));
   const row = (u) => { const ch = u.voiceChannel && chanById(u.voiceChannel); const st = u.sharing ? '<span class="mb-live">ao vivo</span>' : ch ? 'na call ' + esc(ch.name) : 'na sala';
     const act = u.id === S.myId ? '<span class="muted small">você</span>' : transfer ? (u.canHost ? `<button class="btn small-btn" data-host="${esc(u.id)}">Tornar anfitrião</button>` : '<span class="muted small">só no app de PC</span>') : `<button class="btn small-btn" data-dm="${esc(u.id)}">Mensagem</button>`;
-    return `<div class="mb-row">${avatarHTML(u)}<div class="mb-info"><b>${nameHTML(u)}${u.isHost ? ' <span class="tag">HOST</span>' : ''}</b><span>${st}</span></div>${act}</div>`; };
+    return `<div class="mb-row">${avatarHTML(u)}<div class="mb-info"><b>${nameHTML(u)}${u.isHost ? ' <span class="tag">Anfitrião</span>' : ''}</b><span>${st}</span></div>${act}</div>`; };
   const m = openModal(`<header><div><h2>${transfer ? 'Transferir anfitrião' : 'Pessoas na sala'}</h2><p>${transfer ? 'Escolha quem passa a hospedar. Todo mundo reconecta sozinho.' : people.length + (people.length === 1 ? ' pessoa conectada' : ' pessoas conectadas')}</p></div><button class="icon-btn" data-close>${icon('x')}</button></header><div class="body members-list">${people.map(row).join('')}</div>`);
   $$('[data-host]', m.el).forEach((b) => b.onclick = () => { m.close(); transferHost(b.dataset.host); });
   $$('[data-dm]', m.el).forEach((b) => b.onclick = () => { m.close(); openDM(b.dataset.dm); });
@@ -4372,7 +4319,7 @@ async function roomMenu(anchor) { // anchor: botão de onde o menu nasce (os tem
   const cur = normCode(S.code), others = visibleRooms(storedRooms || []).filter((r) => normCode(r.code) !== cur).slice(0, 6);
   const it = (a, label, ic, extra = '', cls = '', data = '') => `<div class="n-it ${cls}" role="menuitem" tabindex="-1" data-a="${a}" ${data}>${icon(ic, 16)}<span class="n-lb">${label}</span>${extra}</div>`;
   const kbd = (k) => `<span class="n-kbd">${k}</span>`;
-  const roomAv = (name, color, img, size) => `<span class="n-av sq" style="--c:${esc(color)};--s:${size}px">${img ? `<img src="${esc(img)}" alt="">` : esc(initials(name || 'S'))}</span>`;
+  const roomAv = (name, color, img, size) => `<span class="n-av sq" style="--c:${esc(color)};--s:${size}px;color:${window.avatarInk(color)}">${img ? `<img src="${esc(img)}" alt="">` : esc(initials(name || 'S'))}</span>`;
   menu.innerHTML = `${look.cover ? `<div class="n-cover" style="background-image:url('${esc(look.cover)}')" aria-hidden="true"></div>` : ''}<div class="n-head">${roomAv(S.roomName, look.color || serverColor(S.code || S.roomName), S.roomIcon || look.cover, 34)}<div><b>${esc(S.roomName || 'Sala')}</b><span>${people.length} ${people.length === 1 ? 'pessoa' : 'pessoas'}${host ? ' · ' + (host.id === S.myId ? 'você é o anfitrião' : 'anfitrião ' + esc(host.name)) : ''}</span>${look.about ? `<span class="n-about">${esc(look.about)}</span>` : ''}</div></div>
     ${it('invite', 'Convidar pessoas', 'userPlus', kbd('Ctrl I'))}
     ${it('copy', S.code ? 'Copiar código' : 'Copiar endereço', 'copy', S.code ? `<span class="n-code">${esc(fmtCode(S.code))}</span>` : '')}
@@ -4439,21 +4386,23 @@ function closeRoomMenu() {
 }
 // ---------------- Atualização ----------------
 let updateInfo=null,updateDismissedVersion=null;
-function hideUpdateBar(){ updateDismissedVersion=updateInfo?.version||null; const bar=$('#update-bar'); if(bar.classList.contains('hidden'))return; bar.classList.add('up-leave'); setTimeout(()=>{if(!bar.classList.contains('up-leave'))return;bar.classList.add('hidden');bar.classList.remove('up-leave');},document.documentElement?.classList?.contains('glass')?260:0); document.body.classList.remove('has-update'); }
+function hideUpdateBar() {
+  updateDismissedVersion = updateInfo?.version || null;
+  $('#update-bar').classList.add('hidden');
+}
 function showUpdateState(state){
  if(!native||!state)return;
  if(state.phase==='idle'&&!state.pending){updateInfo=null;hideUpdateBar();return;}
  const info=state.info||state.pending||updateInfo;if(!info)return;updateInfo=info;if(updateDismissedVersion===info.version&&state.phase!=='error')return;
- const bar=$('#update-bar'),glass=!!document.documentElement?.classList?.contains('glass'),wasHidden=bar.classList.contains('hidden');bar.classList.remove('hidden');if(!glass)document.body.classList.add('has-update');
+ const bar=$('#update-bar'); bar.classList.remove('hidden');
  const labels={downloading:'Baixando em segundo plano: '+(state.percent||0)+'%',verifying:'Conferindo SHA-256…',extracting:'Preparando atualização…',ready:'Pronta para instalar. “Depois” instala ao sair do app ou na próxima abertura.'};
  const busyPhase=['downloading','verifying','extracting'].includes(state.phase),pct=state.phase==='downloading'?(state.percent||0):100;
  bar.classList.toggle('is-error',state.phase==='error');
- bar.innerHTML=(glass?`<div class="up-ico">${icon(state.phase==='error'?'refresh':'download',20)}</div><div class="up-text"><b>Resenha ${esc(info.version)} chegou</b><span>${esc(state.error||labels[state.phase]||'Uma versão nova está disponível.')}</span></div>${busyPhase?`<div class="up-progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${state.phase==='downloading'?pct:100}%" class="${state.phase==='downloading'?'':'indeterminate'}"></i></div>`:''}<div class="up-actions">`:`<span>Nova versão ${esc(info.version)} disponível. ${esc(state.error||labels[state.phase]||'')}</span>`)+`<button class="btn small-btn" id="up-notes">Novidades</button>${['downloading','verifying','extracting'].includes(state.phase)?'':`<button class="btn primary small-btn" id="up-go">${info.manual||state.phase==='error'?'Baixar pelo site':state.phase==='ready'?'Reiniciar e atualizar':'Preparar atualização'}</button>`}<button class="btn small-btn" id="up-later">Depois</button>`+(glass?'</div>':'');
- bar.classList.remove('up-leave');if(glass&&wasHidden){bar.classList.remove('up-enter');void bar.offsetWidth;bar.classList.add('up-enter');}
+ bar.innerHTML=`<div class="up-text"><b>Resenha ${esc(info.version)} chegou</b><span>${esc(state.error||labels[state.phase]||'Uma versão nova está disponível.')}</span></div>${busyPhase?`<div class="up-progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${state.phase==='downloading'?pct:100}%" class="${state.phase==='downloading'?'':'indeterminate'}"></i></div>`:''}<div class="up-actions"><button class="btn small-btn" id="up-notes">Novidades</button>${['downloading','verifying','extracting'].includes(state.phase)?'':`<button class="btn primary small-btn" id="up-go">${info.manual||state.phase==='error'?'Baixar pelo site':state.phase==='ready'?'Reiniciar e atualizar':'Preparar atualização'}</button>`}<button class="btn small-btn" id="up-later">Depois</button></div>`;
  $('#up-later').onclick=hideUpdateBar;
  $('#up-notes').onclick=()=>{
-  const notes = isRelease30(info.version)
-    ? `<ul class="release-notes">${releaseNews(native.platform).map(({ title, text }) => `<li><b>${esc(title)}</b><p>${esc(text)}</p></li>`).join('')}</ul>`
+  const notes = isRelease31(info.version)
+    ? `<ul class="release-notes">${releaseNews().map(({ title, text }) => `<li><b>${esc(title)}</b><p>${esc(text)}</p></li>`).join('')}</ul>`
     : `<div class="notes" style="max-height:40vh;overflow:auto;white-space:pre-wrap">${esc(info.notes||'Sem notas publicadas.')}</div>`;
   openModal(`<header><h2 id="release-notes-title">Novidades da ${esc(info.version)}</h2><button class="icon-btn" data-close aria-label="Fechar notas da versão">${icon('x')}</button></header><div class="body">${notes}</div>`, { label: 'release-notes-title' });
  };
@@ -4646,7 +4595,7 @@ function bind() {
   $('#btn-chat-search').innerHTML = icon('search', 18);
   $('#btn-chat-search').onclick = openChatSearch;
   $('#btn-chat-toggle').innerHTML = icon('chat', 18);
-  $('#btn-chat-toggle').onclick = () => { if ($('#main').dataset.rightOpen === 'true') roomUI?.close(); else roomUI?.open('chat'); };
+  $('#btn-chat-toggle').onclick = () => { if ($('#main').dataset.rightOpen === 'true') roomUI?.close(); else if (WEB_VIEWER) setMobilePane('chat'); else roomUI?.open('chat'); };
   $('#btn-settings').innerHTML = icon('settings', 17);
   $$('.cat-add').forEach((b) => { b.innerHTML = icon('plusSmall', 16); b.onclick = () => createChannel(b.dataset.add); });
   $$('.ico-hash').forEach((e) => (e.outerHTML = icon('hash', 20)));
@@ -4663,6 +4612,8 @@ function bind() {
   $('#up-user').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSettings('perfil'); } };
   $('#cc-leave').onclick = () => leaveVoice();
   $('#cc-share').onclick = toggleShare;
+  $('#cc-camera').onclick = () => camera.toggle();
+  $('#cc-camera').oncontextmenu = (e) => deviceMenu(e, 'videoinput');
   $('#cc-voice-help').innerHTML = icon('info', 22);
   $('#cc-voice-help').onclick = openVoiceHelp;
   $('#side-home').onclick = () => goHome();
@@ -4700,11 +4651,11 @@ window.__resenha = { icon, openModal, toggleLiveFullscreen, showUpdateState, ope
 { const now = window.savedTheme(settings.theme, settings.themeColor);
   if (now.theme !== settings.theme || now.color !== settings.themeColor) { settings.theme = now.theme; settings.themeColor = now.color; saveSettings(); } }
 applyTheme(settings.theme,settings.themeColor);
-skinReady = true; syncSkin();
 // Janela translúcida: o vidro do sistema aparece atrás do fundo do tema (Windows 11 22H2+).
+let materialSupported = false; // com a janela de cantos arredondados o acrílico não existe: a opção fica bloqueada nas Configurações
 async function applyWindowMaterial() {
   if (!native?.setWindowMaterial) return;
-  try { const r = await native.setWindowMaterial(settings.translucent !== false); document.documentElement.classList.toggle('acrylic', !!r?.on); } catch {}
+  try { const r = await native.setWindowMaterial(settings.translucent !== false); materialSupported = !!r?.supported; document.documentElement.classList.toggle('acrylic', !!r?.on); } catch {}
 }
 applyWindowMaterial();
 
@@ -4715,10 +4666,10 @@ async function maybeWhatsNew() {
     : window.RESENHA_PWA && $('meta[name="resenha-version"]')?.content;
   if (!consumeReleaseNews(LS, version, hadProfile)) return;
   const card = $('#release-news');
-  card.innerHTML = `<header class="release-head"><div><h2 id="release-title">O que há de novo na 3.0</h2>
-    <p>Da entrada na sala à call, veja o que mudou.</p></div>
+  card.innerHTML = `<header class="release-head"><div><h2 id="release-title">O que há de novo na 3.1</h2>
+    <p>Cara nova e câmera na call.</p></div>
     <button type="button" class="release-dismiss" aria-label="Fechar novidades" title="Fechar novidades">${icon('x', 18)}</button></header>
-    <ul class="release-grid">${releaseNews(native?.platform || 'web').map(({ title, image, text, tab, action }) => `<li>
+    <ul class="release-grid">${releaseNews().map(({ title, image, text, tab, action }) => `<li>
       <img src="${image}" alt="" width="288" height="150" decoding="async">
       <div class="release-copy"><h3>${esc(title)}</h3><p>${esc(text)}</p>
       ${tab ? `<button type="button" class="release-action" data-release-tab="${tab}">${esc(action)}</button>` : ''}</div>
@@ -4737,7 +4688,7 @@ function applyGameMode(active) {
   if (active) usage.record('modo_jogo');
   document.documentElement.classList.toggle('game-mode', active);
   const status = $('#st-game-status'); if (status) status.hidden = !active;
-  syncBgPaused(); syncSkinSoon(); perfSyncCollection();
+  syncBgPaused(); perfSyncCollection();
 }
 let bgBlurTimer = null;
 function syncBgPaused() {
@@ -4745,7 +4696,6 @@ function syncBgPaused() {
   const wasPaused = classes.contains('bg-paused');
   const paused = gameMode.active || !V.windowVisible || document.hidden || (!!V.windowIdle && !settings.keepAnimatingInBackground);
   classes.toggle('bg-paused', paused);
-  window.resenhaAmbient?.setPaused(paused);
   if (wasPaused && !paused) refreshSpeaking();
 }
 function setBackgroundFocus(focused) {
@@ -4759,11 +4709,11 @@ window.addEventListener('focus', () => setBackgroundFocus(true));
 setBackgroundFocus(document.hasFocus());
 for (const event of ['focus', 'blur']) addEventListener(event, syncVoiceQuality);
 native?.onWindowVisible?.((visible) => { V.windowVisible = visible; if (visible) markVisibleChatRead(); syncVoiceQuality(); if (!visible && V.focus === 'screen:' + S.myId) V.focus = null; syncBgPaused(); syncWatchingVisibility(); renderCall(); });
-document.addEventListener('visibilitychange', () => { if (!native) { V.windowVisible = !document.hidden; renderCall(); } syncBgPaused(); syncWatchingVisibility(); syncVoiceQuality(); });
+document.addEventListener('visibilitychange', () => { if (!native) { V.windowVisible = !document.hidden; renderCall(); } syncBgPaused(); syncWatchingVisibility(); camera.sync(); syncVoiceQuality(); });
 // Modo compatibilidade (sem GPU): animações reduzidas, como em "Reduzir animações".
 native?.captureInfo?.().then((info) => { if (info?.compatibility) document.documentElement.classList.add('reduce-motion'); }).catch(() => {});
 bind();
-roomUI = createRoomUI({icon,openDM,contacts:dmContacts,avatar:avatarHTML,time:fmtTime,responsive:!WEB_VIEWER,onPanel:(view)=>{if(view==='chat')markVisibleChatRead();},onClose:()=>$('#main').removeAttribute('data-shared-chat'),onDMVisible:()=>{if(dmPeer){dmUnread.delete(dmPeer);renderFriends();}},onResize:layoutGrid,liveVolume:u=>settings.streamVolumes[u.name]??100,setLiveVolume:(u,value)=>{settings.streamVolumes[u.name]=value;applyUserVolume(u.id);saveSettings();}});
+roomUI = createRoomUI({icon,openDM,contacts:dmContacts,avatar:avatarHTML,time:fmtTime,responsive:!WEB_VIEWER,onClose:()=>{ if (WEB_VIEWER && $('#main').dataset.mobilePane === 'chat') setMobilePane('call'); },onPanel:(view)=>{if(view==='chat')markVisibleChatRead();},onDMVisible:()=>{if(dmPeer){dmUnread.delete(dmPeer);renderFriends();}},onResize:layoutGrid,liveVolume:u=>settings.streamVolumes[u.name]??100,setLiveVolume:(u,value)=>{settings.streamVolumes[u.name]=value;applyUserVolume(u.id);saveSettings();}});
 // Volumes em pílula (item 8): mantém --p (preenchimento) em dia e deixa a rodinha do mouse ajustar.
 const PILL = '#call .live-volume input[type=range], #ctx-menu .ctx-row input[type=range]';
 const pillFill = (el) => el.style.setProperty('--p', ((el.value - el.min) / ((el.max - el.min) || 1) * 100) + '%');
@@ -4789,6 +4739,7 @@ overlayClient.start();
 function setMobilePane(pane) {
   $('#main').dataset.mobilePane = pane;
   if (pane === 'chat') roomUI?.open('chat');
+  else if (WEB_VIEWER && $('#main').dataset.rightOpen === 'true') roomUI?.close();
   for (const b of $$('[data-mobile-pane]', $('#web-nav'))) {
     const active = b.dataset.mobilePane === pane;
     b.classList.toggle('active', active);
@@ -4805,6 +4756,7 @@ if (WEB_VIEWER) {
   $('#btn-host').closest('.card').classList.add('hidden');
   $('#btn-create-toggle').hidden = true;
   $('#cc-share').classList.add('hidden');
+  $('#cc-camera').classList.toggle('hidden', !WEB_VOICE);
   $('#cc-mute').disabled = !WEB_VOICE;
   $('#cc-leave').setAttribute('aria-label', 'Sair da call');
   setMobilePane('call');

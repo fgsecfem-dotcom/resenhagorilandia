@@ -13,31 +13,17 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Resenha">
 <link rel="apple-touch-icon" href="pwa-icon-180.png">
-<link rel="stylesheet" href="fonts.css">
-<link rel="stylesheet" href="styles.css">
-<link rel="stylesheet" href="styles-v11.css">
-<link rel="stylesheet" href="styles-v12.css">
-<link rel="stylesheet" href="styles-stitch.css">
-<link rel="stylesheet" href="room-ui.css">
+<link rel="stylesheet" href="system.css">
 <link rel="stylesheet" href="home.css">
-<link rel="stylesheet" href="room.css">
-<link rel="stylesheet" href="ui.css">
-<link rel="stylesheet" href="glass.css">
-<link rel="stylesheet" href="themes-pro.css">
 <link rel="stylesheet" href="nav.css">
-<link rel="stylesheet" href="skins/skins.css">
-<link rel="stylesheet" href="skins/sintonia.css">
-<link rel="stylesheet" href="skins/ape.css">
-<link rel="stylesheet" href="skins/caderno.css">
-<link rel="stylesheet" href="skins/mergulho.css">
-<link rel="stylesheet" href="entrada.css">
+<link rel="stylesheet" href="room.css">
+<link rel="stylesheet" href="chat.css">
+<link rel="stylesheet" href="settings.css">
 <link rel="stylesheet" href="overlay-ui.css">
-<link rel="stylesheet" href="acesso.css">
-<link rel="stylesheet" href="sala.css">
 <link rel="stylesheet" href="mobile.css">
 <link rel="stylesheet" href="chat-reactions.css">
 <script src="boot.js"></script>
-<meta name="resenha-version" content="3.0.0">
+<meta name="resenha-version" content="3.1.0">
 <link rel="apple-touch-startup-image" href="pwa-splash-375x667-2-portrait.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
 <link rel="apple-touch-startup-image" href="pwa-splash-375x667-2-landscape.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
 <link rel="apple-touch-startup-image" href="pwa-splash-375x812-3-portrait.png" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
@@ -71,7 +57,7 @@
 <div id="boot" role="status" aria-live="polite"><img src="icon.png" alt=""><h2 id="boot-name">Entrando na sua sala…</h2><p id="boot-status"></p><span class="boot-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
 <script src="boot-card.js"></script>
 
-<!-- Tela inicial (mesmo layout do Hub do launcher: uma coluna) -->
+<!-- Início -->
 <div id="home" class="screen">
   <div class="home-wrap">
     <section class="home-main" aria-label="Entrar ou criar uma sala">
@@ -92,8 +78,8 @@
             <div class="field home-color"><label for="home-color">Cor</label><input id="home-color" type="color"></div>
             <section id="welcome-visual" class="welcome-visual" aria-labelledby="welcome-visual-title" hidden>
               <div class="welcome-visual-head">
-                <div><h2 id="welcome-visual-title">Escolha o visual</h2><p>Se preferir, continue com o visual atual.</p></div>
-                <button type="button" id="welcome-more">Mais temas</button>
+                <div><h2 id="welcome-visual-title">Cor do Resenha</h2></div>
+                <button type="button" id="welcome-more">Aparência</button>
               </div>
               <div class="welcome-theme-grid" role="group" aria-labelledby="welcome-visual-title"></div>
               <span class="sr-only web-appearance-status" role="status"></span>
@@ -103,11 +89,15 @@
         </details>
       </div>
 
-      <div class="home-join">
+      <div class="home-actions">
+        <div class="join-mode">
+          <button type="button" id="join-mode" aria-pressed="true">Entrar</button>
+          <button type="button" id="btn-create-toggle" aria-expanded="false" aria-controls="home-create">Criar sala</button>
+        </div>
+        <div class="home-join">
         <div class="home-row">
-          <div class="field grow"><label for="join-addr">Cole o link do convite ou o código</label><input id="join-addr" placeholder="K7P4-QX9M" autocomplete="off" spellcheck="false"></div>
+          <div class="field grow"><label for="join-addr">Link do convite ou código</label><input id="join-addr" placeholder="K7P4-QX9M" autocomplete="off" spellcheck="false"></div>
           <button class="btn primary big" id="btn-join">Entrar</button>
-          <button class="btn big" id="btn-create-toggle" aria-expanded="false" aria-controls="home-create">Criar sala</button>
         </div>
         <div id="join-preview" class="join-preview" aria-live="polite" hidden></div>
         <details class="home-more" id="join-more">
@@ -121,7 +111,7 @@
 
       <div class="card home-create" id="home-create" hidden>
         <div class="home-row">
-          <div class="field grow"><label for="host-name">Criar uma sala nova</label><input id="host-name" maxlength="40" placeholder="Nome da sala, ex.: Resenha da firma"></div>
+          <div class="field grow"><label for="host-name">Nome da sala</label><input id="host-name" maxlength="40" placeholder="Nome da sala, ex.: Resenha da firma"></div>
           <button class="btn primary big" id="btn-host">Abrir sala</button>
         </div>
         <details class="home-more">
@@ -133,11 +123,12 @@
         </details>
       </div>
 
-      <section id="my-rooms" class="home-rooms" aria-label="Minhas salas"></section>
+      </div>
+      <div class="library"><section id="my-rooms" class="home-rooms" aria-label="Minhas salas"></section>
 
       <section id="release-news" aria-labelledby="release-title" hidden></section>
 
-      <p class="home-tip muted small">O código de cada sala nunca muda. Se quem abriu sair, outra pessoa com o app no computador assume.</p>
+      <p class="home-tip muted small">O código de cada sala nunca muda. Se quem abriu sair, outra pessoa com o app no computador assume.</p></div>
       <div id="home-version" class="muted small"></div>
     </section>
   </div>
@@ -175,6 +166,7 @@
     <div id="call-controls" role="toolbar" aria-label="Controles da call">
       <button class="cc-btn" id="cc-mute" title="Mutar microfone (clique direito: escolher microfone)" aria-label="Silenciar microfone" aria-pressed="false"></button>
       <button class="cc-btn" id="cc-deafen" title="Mutar som e microfone (clique direito: escolher saída)" aria-label="Silenciar áudio" aria-pressed="false"></button>
+      <button class="cc-btn" id="cc-camera" title="Ligar câmera" aria-label="Câmera" aria-pressed="false"></button>
       <button class="cc-btn" id="cc-share" title="Compartilhar tela" aria-label="Compartilhar tela"></button>
       <button type="button" class="cc-btn" id="cc-voice-help" title="Não estão me ouvindo?" aria-label="Não estão me ouvindo?"></button>
       <span class="cc-sep" aria-hidden="true"></span>
@@ -213,13 +205,7 @@
 
 <script src="acesso.js"></script>
 <script src="themes.js"></script>
-<script src="skins/skins.js"></script>
-<script src="skins/sintonia.js"></script>
-<script src="skins/ape.js"></script>
-<script src="skins/caderno.js"></script>
-<script src="skins/mergulho.js"></script>
 <script src="motion.js"></script>
-<script src="ambient.js"></script>
 <script src="pipoca.js"></script>
 <script src="performance.js"></script>
 <script src="icons.js"></script>

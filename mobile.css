@@ -10,7 +10,7 @@ body.web-viewer {
   height: 100svh; height: var(--web-height, 100dvh);
   -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 }
-.web-viewer [hidden] { display: none !important; }
+.web-viewer [hidden] { display: none; }
 .web-viewer :is(button, [role=button], [role=menuitem], summary, label:has(input[type=checkbox])) {
   -webkit-user-select: none; user-select: none; touch-action: manipulation;
 }
@@ -26,7 +26,7 @@ body.web-viewer {
   overscroll-behavior: contain; scrollbar-width: thin;
 }
 .web-viewer #home .home-wrap {
-  width: min(100%, 35rem); padding: calc(var(--edge-top) + 24px) max(20px, var(--edge-right))
+  margin:auto; width: min(100%, 35rem); padding: calc(var(--edge-top) + 24px) max(20px, var(--edge-right))
   calc(var(--edge-bottom) + 24px) max(20px, var(--edge-left));
 }
 .web-viewer #home .home-brand { margin-bottom: 8px; }
@@ -36,10 +36,10 @@ body.web-viewer {
 .web-viewer #home .home-row .field { flex: 1 1 100%; min-width: 0; }
 .web-viewer #home .home-row #btn-join { width: 100%; }
 .web-viewer #home .home-more summary { padding-block: 12px; }
-.web-viewer #home #join-addr { font-size: 20px; }
+.web-viewer #home #join-addr { font-size: 16px; }
 .web-viewer #home .field input:not([type=color]):not([type=checkbox]):not(#join-addr) { font-size: 16px; }
 .web-viewer #home #home-color { min-width: 44px; min-height: 44px; }
-.web-viewer #home #pwa-install { order: 7; align-self: start; color: var(--text-hi); border-radius: 13px; padding-inline: 16px; }
+.web-viewer #home #pwa-install { order: 7; min-height:44px; align-self: start; color: var(--text-hi); border-radius: 8px; padding-inline: 16px; }
 .web-viewer #pwa-offline { margin: 0; color: var(--text); font-size: 14px; order: 2; }
 .web-viewer #pwa-update {
   position: fixed; z-index: 81; inset: calc(var(--web-top, 0px) + var(--edge-top) + 8px) max(12px, var(--edge-right)) auto auto;
@@ -50,13 +50,15 @@ body.web-viewer {
 .web-viewer:has(#pwa-update) #main { padding-top: calc(var(--edge-top) + 60px); }
 .web-viewer[data-web-keyboard] #pwa-update { display: none; }
 
+
+@media (max-width:759px),(max-height:560px) {
 /* No tablet a navegação permanece visível; em paisagem curta vai para a direita. */
 .web-viewer #main {
   height: 100%; min-width: 0; max-width: 100%; gap: 0;
   padding: var(--edge-top) var(--edge-right) calc(var(--nav-h) + var(--edge-bottom)) var(--edge-left);
 }
 .web-viewer #main > :is(#sidebar, #call, #chat) {
-  flex: 1 1 100%; width: 100% !important; min-width: 0 !important; min-height: 0; max-width: none;
+  flex: 1 1 100%; width: 100%; min-width: 0; min-height: 0; max-width: none;
   margin: 0; border-radius: 0; box-shadow: none;
 }
 .web-viewer #main[data-mobile-pane=call] > :is(#sidebar, #chat),
@@ -71,27 +73,43 @@ body.web-viewer {
 }
 .web-viewer #web-nav button {
   display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 3px;
-  border: 0; border-radius: 13px; background: transparent; color: var(--text); font: 650 12px Figtree, system-ui, sans-serif;
+  border: 0; border-radius: 9px; background: transparent; color: var(--muted); font: 600 12px var(--font);
 }
-.web-viewer #web-nav button[aria-current] { background: var(--active); color: var(--link); }
+.web-viewer #web-nav button[aria-current] { background: transparent; color: var(--link); }
 .web-viewer[data-web-keyboard] #web-nav { visibility: hidden; }
 .web-viewer[data-web-keyboard] #main { padding-bottom: 0; }
+}
+@media (min-width:760px) and (min-height:561px) {
+  .web-viewer #main { padding:var(--edge-top) var(--edge-right) var(--edge-bottom) var(--edge-left) }
+  .web-viewer #sidebar { width:clamp(236px,25vw,300px); border-right:1px solid var(--line) }
+  .web-viewer #chat { border-left:1px solid var(--line); width:clamp(320px,29vw,450px) }
+  .web-viewer #sidebar-toggle,.web-viewer .splitter { display:none }
+  .web-viewer #chat .right-close { width:44px }
+  .web-viewer #web-nav { display:none }
+}
+@media (min-width:1080px) and (max-width:1519px) and (min-height:561px) {
+  .web-viewer #main[data-right-open=true]:has(.focus-main .is-screen) > #sidebar { display:none }
+}
+@media (min-width:760px) and (max-width:1079px) and (min-height:561px) {
+  .web-viewer #main[data-right-open=true] > :is(#sidebar,.splitter) { display:none }
+}
 .web-viewer .pane-header { height: auto; min-height: 54px; padding: 8px 16px; flex: none; }
 .web-viewer .pane-heading { min-width: 0; }
-.web-viewer .pane-heading > span:first-child { font-size: 22px; overflow: hidden; text-overflow: ellipsis; }
+.web-viewer .pane-heading > span:first-child { font-size: 17px; overflow: hidden; text-overflow: ellipsis; }
 .web-viewer #sidebar { overflow: hidden; padding: 8px 12px 0; }
 .web-viewer #sidebar #channels { min-height: 0; padding-bottom: 10px; mask-image: none; }
-/* Os temas compactam essas linhas no PC; no navegador o alvo é a linha toda. */
-html[data-tk] .web-viewer #main #sidebar :is(#room-header, #up-user, #btn-invite, .nsb-ib, .cat-add, .channel, .vu, .ou, .friend-row) {
+/* No toque, o alvo é a linha toda. */
+.web-viewer #main #sidebar :is(#room-header, #up-user, #btn-invite, .nsb-ib, .cat-add, .channel, .vu, .ou, .friend-row) {
   min-width: 44px; min-height: 44px;
 }
-html[data-tk] .web-viewer #main #sidebar :is(.cat-add, .ch-edit) { min-width: 44px; min-height: 44px; opacity: 1; }
-html[data-tk] .web-viewer #main #sidebar .nsb-sec:has(.cat-add:not(.hidden):not([hidden])) { min-height: 44px; }
+.web-viewer #main #sidebar :is(.cat-add, .ch-edit) { min-width: 44px; min-height: 44px; opacity: 1; }
+.web-viewer #main #sidebar .nsb-sec:has(.cat-add:not(.hidden):not([hidden])) { min-height: 44px; }
 .web-viewer #room-menu, .web-viewer #ctx-menu {
   max-width: calc(100% - max(8px, var(--edge-left)) - max(8px, var(--edge-right)));
   max-height: min(70dvh, 32rem); overflow: auto;
 }
 .web-viewer #away-pill { right: max(16px, var(--edge-right)); bottom: max(12px, var(--edge-bottom)); }
+.web-viewer:has(#main[data-mobile-pane=call]:not(.hidden)) #toasts { bottom:calc(var(--edge-bottom) + var(--nav-h) + 78px) }
 .web-viewer #toasts { right: max(12px, var(--edge-right)); bottom: calc(var(--edge-bottom) + var(--nav-h) + 12px); max-width: calc(100% - 24px); }
 
 /* Voz: rostos redondos. A live mantém a proporção do vídeo. */
@@ -128,23 +146,16 @@ html[data-tk] .web-viewer #main #sidebar .nsb-sec:has(.cat-add:not(.hidden):not(
 .web-viewer #call .focus-wrap { flex: 1; min-height: 0; width: 100%; max-width: 100%; }
 .web-viewer #call .focus-strip { --strip-h: 82px; flex: none; max-width: 100%; }
 .web-viewer #call .focus-strip > .tile.is-voice { flex-basis: 106px; }
-.web-viewer #call :is(#participants-toggle, #pips:empty) { display: none; }
+.web-viewer #call #pips:empty { display: none; }
 .web-viewer #call #pips { max-width: min(180px, 36%); }
 .web-viewer #call #pips .tile { min-height: 0; }
-html .web-viewer #call #pips .tile.is-screen { width: 100% !important; }
+html .web-viewer #call #pips .tile.is-screen { width: 100%; }
 .web-viewer #call .tile.is-screen .tile-tools { gap: 4px; padding: 3px; min-width: 0; border-radius: 15px; flex-wrap: wrap; justify-content: center; }
-/* A miniatura do PC usa 28px com !important. No toque ela também abre a tela cheia. */
-html .web-viewer #call #pips .tile.is-screen .tile-tools button[data-full] { min-width: 44px !important; min-height: 44px !important; }
-html .web-viewer #call .tile.is-screen:not(:fullscreen) .tile-tools button,
-html.glass .web-viewer #call .tile.is-screen:not(:fullscreen) .tile-tools button { min-width: 44px; min-height: 44px; }
+.web-viewer #call .tile.is-screen:not(:fullscreen) .tile-tools button { min-width: 44px; min-height: 44px; }
 html .web-viewer #call .tile.is-screen .tile-tools button { min-width: 44px; min-height: 44px; }
 .web-viewer #call .tile.is-screen .tile-tools :is(.streamer-name, .live-exit-label, .live-mic-name) { display: none; }
 .web-viewer #call .tile.is-screen:not(:fullscreen) .tile-tools { opacity: 1; pointer-events: auto; bottom: 6px; }
 html .web-viewer #call .tile.is-screen .live-volume { min-height: 44px; }
-html .web-viewer #call .tile.is-screen .live-volume input {
-  appearance: auto !important; min-height: 44px; height: 44px !important;
-  background: transparent !important; accent-color: #fff;
-}
 .web-viewer #call .tile.is-screen:not(:fullscreen) .live-volume input { width: 62px; }
 .web-viewer #call .tile.is-screen:fullscreen .tile-tools {
   bottom: calc(var(--edge-bottom) + 8px); max-width: calc(100% - max(12px, var(--edge-left)) - max(12px, var(--edge-right)));
@@ -155,7 +166,7 @@ html .web-viewer #call .tile.is-screen .live-volume input {
 
 /* O corpo não rola; histórico e campos ficam acima do teclado. */
 .web-viewer #chat { overflow: hidden; }
-.web-viewer #chat .right-nav { flex: none; padding: 6px 12px; }
+.web-viewer #chat .right-nav { flex: none; padding: 3px; }
 .web-viewer #chat .right-nav button { min-height: 44px; }
 .web-viewer #chat #chat-online { min-width: 0; }
 .web-viewer #btn-chat-search { width: 44px; height: 44px; }
@@ -221,15 +232,11 @@ html.reduce-motion .web-viewer #modal-root .overlay > .modal { animation: none; 
 .web-viewer #modal-root .web-settings :is(button, summary, select, input, textarea) { min-width: 44px; min-height: 44px; }
 .web-viewer #modal-root .web-settings :is(select, input, textarea) { font-size: 16px; }
 .web-settings > header .icon-btn { padding: 0; }
-.web-viewer .web-theme-sample {
-  display: block; height: 24px; border-radius: 7px; border: 1px solid var(--line);
-  background: linear-gradient(90deg, var(--sample-bg) 60%, var(--sample-fg) 60% 90%, var(--sample-accent) 90%);
-}
 .web-viewer .web-settings #web-install { margin-top: 12px; }
 .web-viewer .web-settings .web-appearance-status { flex: 1; min-width: 0; margin: 0; font-size: 14px; color: var(--text); }
-html.glass .web-viewer #ctx-menu .ctx-row input[type=range] {
-  box-sizing: border-box; height: 44px !important; min-height: 44px !important; padding-block: 13px !important;
-  background-clip: content-box !important; box-shadow: none;
+.web-viewer #ctx-menu .ctx-row input[type=range] {
+  box-sizing: border-box; height: 44px; min-height: 44px; padding-block: 13px;
+  background-clip: content-box; box-shadow: none;
 }
 .web-viewer #modal-root .dm-panel #dm-favorite { min-height: 44px; }
 .web-viewer .modal #dm-messages { min-height: 64px; max-height: min(36dvh, 16rem); }
@@ -260,6 +267,64 @@ html.glass .web-viewer #ctx-menu .ctx-row input[type=range] {
   .web-viewer #call .tile.is-screen:not(:fullscreen) .live-volume :is(svg, output) { display: none; }
 }
 @media (hover: none) {
-  .web-viewer #home .shelf-arrow { display: none; }
   .web-viewer #home .saved-room-hide { opacity: 1; }
+}
+
+.web-viewer .settings-palettes,.web-viewer .welcome-theme-grid { grid-template-columns:repeat(3,minmax(0,1fr)) }
+.web-viewer .settings-palette[data-palette=auto] { grid-column:1/-1; display:flex; gap:12px; align-items:center }
+.web-viewer .settings-palette[data-palette=auto] span { width:84px }
+.web-viewer .settings-swatch { height:26px }
+.web-viewer .settings-palette { gap:2px; font-size:13px }
+.web-viewer #home .home-profile { margin-top:10px }
+.web-viewer #home .home-profile .avatar { width:44px; height:44px; margin:0 }
+.web-viewer #home .home-row { display:flex; flex-wrap:wrap; gap:8px }
+.web-viewer #home .home-main { gap:14px; padding:0 }
+.web-viewer #home .welcome-visual { margin:0 }
+.web-viewer #home .welcome-visual-head { margin:0 0 5px }
+.web-viewer #sidebar .vu button[data-live-watch] { min-height:44px }
+.web-viewer #room-menu .n-it { min-height:44px }
+.web-viewer #ctx-menu .ctx-row input { min-height:44px }
+.web-viewer #call .tile.is-screen .tile-tools button { min-width:44px; min-height:44px }
+@media (max-width:759px),(max-height:560px) {
+  .web-viewer { font-size:16px }
+  .web-viewer #sidebar :is(.channel,.ou,.vu,#up-name) { font-size:16px }
+  .web-viewer #chat .msg .text { font-size:16px }
+  .web-viewer #call .focus-strip,.web-viewer #call #participants-toggle { display:none }
+  .web-viewer #call .pane-header { padding:0 14px; min-height:48px }
+  .web-viewer #call #call-controls #cc-leave { width:44px; padding:0 }
+  .web-viewer #cc-leave span { display:none }
+}
+
+.web-viewer #call #participants-toggle { width:44px; height:44px }
+.web-viewer #call .chat-toggle { width:44px; height:44px }
+.web-viewer #call .chat-badge { top:1px; right:0 }
+.web-viewer #call #call-stage .focus-strip > .tile.is-voice { min-height:0; padding:4px; flex-basis:128px }
+.web-viewer #call #call-stage .focus-strip { --strip-h:100px }
+.web-viewer #main[data-people-hidden=true] .focus-strip { display:none }
+.web-viewer #chat .right-nav { padding:3px }
+.web-viewer #chat .msg .msg-web-menu { color:var(--muted) }
+.web-viewer #home .field { font-size:15px }
+.web-viewer #home .home-join { margin-top:6px }
+@media (min-height:561px) and (orientation:portrait), (max-width:759px) and (min-height:560px) {
+  .web-viewer #call .focus-main:has(.tile.is-screen) { overflow:visible; margin-bottom:60px }
+  .web-viewer #call .focus-main .tile.is-screen:not(:fullscreen) { overflow:visible }
+  .web-viewer #call .focus-main video { border-radius:6px }
+  .web-viewer #call .focus-main .tile.is-screen:not(:fullscreen) .tile-tools { bottom:-60px; background:var(--bg-float); color:var(--text); border:1px solid var(--line2) }
+  .web-viewer #call .focus-main .tile.is-screen:not(:fullscreen) .tile-tools button { color:inherit }
+  .web-viewer #call .focus-main .live-volume { --edge:var(--muted); --accent:var(--text); --focus:var(--link) }
+}
+@media (min-width:760px) and (min-height:561px) and (hover:hover) and (pointer:fine) {
+  .web-viewer #call .tile.is-screen:not(:fullscreen):not(.controls-visible,:focus-within) .tile-tools { opacity:0; pointer-events:none }
+}
+
+.web-viewer .m-sheet-head > div { min-width:0; overflow-wrap:anywhere }
+.web-viewer .m-sheet-head .avatar { flex:none }
+.web-viewer .modal .invite-phone { flex-wrap:wrap }
+.web-viewer #modal-root .modal input[type=checkbox]:not([role=switch]) { width:44px; height:44px; clip-path:inset(10px round 5px); background:var(--edge) }
+.web-viewer #modal-root .modal input[type=checkbox]:not([role=switch]):checked { background:var(--accent) }
+.web-viewer #modal-root .modal .check { min-height:44px }
+.web-viewer #chat #composer #input { padding-block:10px; line-height:22px }
+/* Coluna estreita: o nome da pessoa vale mais que o tempo de resposta. */
+@media (min-width:760px) and (max-width:1079px) {
+  .web-viewer #sidebar .vu:has(.live) .voice-quality { display:none }
 }

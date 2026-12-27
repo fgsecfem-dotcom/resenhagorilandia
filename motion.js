@@ -169,39 +169,14 @@
     });
   }
   const kids = (root, sel) => (root ? [...root.querySelectorAll(sel)] : []);
-  // Card que vira a sala: uma camada com a cor da sala cresce do card clicado até a janela e some revelando a sala.
-  let cameFrom = null;
-  addEventListener('pointerdown', (e) => {
-    const c = e.target.closest?.('#home .saved-room, #sidebar .server-dot:not(.ghost)'); if (!c) return;
-    const cs = getComputedStyle(c);
-    cameFrom = { rect: c.getBoundingClientRect(), color: (cs.getPropertyValue('--room-color') || cs.getPropertyValue('--dot')).trim() || '#6a4bb3', t: performance.now() };
-    // Abrir uma sala salva pode levar alguns segundos: o card "respira" até a sala aparecer.
-    if (c.classList.contains('saved-room')) { document.querySelectorAll('#home .saved-room.opening').forEach((x) => x.classList.remove('opening')); c.classList.add('opening'); setTimeout(() => c.classList.remove('opening'), 20000); }
-  }, true);
-  function expandFromCard() {
-    const f = cameFrom; cameFrom = null; document.querySelectorAll('#home .saved-room.opening').forEach((x) => x.classList.remove('opening'));
-    if (!f || performance.now() - f.t > 20000 || !f.rect.width || calm()) return 0; // abrir a sala pode levar alguns segundos
-    const d = document.createElement('div'); d.className = 'm-expand';
-    d.style.background = `color-mix(in srgb, ${f.color} 45%, var(--bg-rail))`; document.body.append(d);
-    const W = innerWidth, H = innerHeight, r = f.rect, sx = r.width / W, sy = r.height / H;
-    // Fica parada sobre o card enquanto o app monta a sala (quadro pesado) e só depois começa a crescer.
-    d.style.translate = `${r.left}px ${r.top}px`; d.style.scale = `${sx} ${sy}`;
-    requestAnimationFrame(() => requestAnimationFrame(() => grow(d, r, sx, sy)));
-    setTimeout(() => d.remove(), DUR.layout + DUR.menu + 800);
-    return DUR.layout - 100; // as colunas da sala aparecem enquanto a camada some
-  }
-  function grow(d, r, sx, sy) {
-    const a = d.animate([{ translate: `${r.left}px ${r.top}px`, scale: `${sx} ${sy}`, borderRadius: '20px' }, { translate: '0px 0px', scale: '1 1', borderRadius: '0px' }], { duration: DUR.layout, easing: EASE, fill: 'forwards' });
-    a.onfinish = () => { const b = d.animate([{ opacity: 1 }, { opacity: 0 }], { duration: DUR.menu, easing: EASE, fill: 'forwards' }); b.onfinish = () => d.remove(); };
-  }
   function enterRoom() {
-    const q = (s) => document.querySelector(s), base = expandFromCard();
+    const q = s => document.querySelector(s);
     // Três colunas, da esquerda para a direita (sem item por item: entrar na sala é coisa de todo dia).
-    stagger([q('#sidebar'), q('#call'), q('#chat')], { start: base });
+    stagger([q('#sidebar'), q('#call'), q('#chat')]);
   }
   function enterHome() {
     const h = document.getElementById('home');
-    stagger([...kids(h, '.home-brand, .home-main > .card, .home-main > section, .home-side > *')]);
+    stagger([...kids(h, '.home-brand, .home-actions, .library')]);
   }
   function watchScreens() {
     for (const [id, fn] of [['main', enterRoom], ['home', enterHome]]) {
@@ -211,43 +186,7 @@
     }
   }
 
-  // ---------- Destaque deslizante (dock e abas): uma pílula que corre até o item, com mola ----------
   root.setProperty('--spring-move', EASE); root.setProperty('--spring-move-dur', DUR.modal + 'ms');
-  function slider(box, { items, active, hover = false, kind }) {
-    if (!box || box.__slider) return; box.__slider = true;
-    const pill = document.createElement('span'); pill.className = 'm-slider m-slider-' + kind; pill.setAttribute('aria-hidden', 'true');
-    box.classList.add('has-slider'); box.prepend(pill);
-    let over = null, placed = false;
-    const place = () => {
-      const el = (hover && over?.isConnected ? over : null) || (active ? box.querySelector(active) : null);
-      if (!el || !el.offsetWidth) { pill.style.opacity = '0'; return; }
-      if (!placed) pill.style.transition = 'none'; // primeira vez: aparece já no lugar
-      pill.style.opacity = '1';
-      if (kind === 'tabs') { // abas (2.2): um traço fino que desliza sob a aba ativa, em vez de pílula
-        const w = Math.max(16, el.offsetWidth - 24);
-        pill.style.width = w + 'px'; pill.style.height = '2px';
-        pill.style.transform = `translate(${el.offsetLeft + (el.offsetWidth - w) / 2}px, ${el.offsetTop + el.offsetHeight - 2}px)`;
-      } else {
-        pill.style.width = el.offsetWidth + 'px'; pill.style.height = el.offsetHeight + 'px';
-        pill.style.transform = `translate(${el.offsetLeft}px, ${el.offsetTop}px)`;
-      }
-      if (!placed) { pill.offsetWidth; pill.style.transition = ''; placed = true; }
-    };
-    if (hover) {
-      box.addEventListener('pointerover', (e) => { const it = e.target.closest(items); if (it && box.contains(it) && it !== over) { over = it; place(); } });
-      box.addEventListener('pointerleave', () => { over = null; if (!active) placed = false; place(); });
-    }
-    new MutationObserver(() => requestAnimationFrame(place)).observe(box, { subtree: true, attributes: true, attributeFilter: ['class', 'aria-pressed'], childList: true });
-    new ResizeObserver(() => { placed = false; place(); }).observe(box);
-    requestAnimationFrame(place);
-  }
-  function watchSliders() {
-    const nav = () => slider(document.querySelector('#chat .right-nav'), { items: 'button:not(.right-close)', active: 'button[aria-pressed=true]:not(.right-close)', kind: 'tabs' });
-    nav(); setTimeout(nav, 1500); // a barra do chat é criada pelo room-ui.js
-    new MutationObserver((list) => { for (const m of list) for (const ov of m.addedNodes) ov.querySelectorAll?.('.tabs').forEach((t) => slider(t, { items: '.tab', active: '.tab.active', kind: 'tabs' })); })
-      .observe(document.getElementById('modal-root'), { childList: true });
-  }
-
   // ---------- Chat: a gaveta entra com mola, a call se reajusta suavemente e mensagens novas deslizam ----------
   let chatFrom = null;
   addEventListener('pointerdown', (e) => {
@@ -289,7 +228,7 @@
   // Cada parte liga sozinha: se uma falhar, as outras animações continuam (o erro fica em window.__motionErrors).
   const safe = (name, fn) => { try { fn(); } catch (e) { (window.__motionErrors ||= []).push(name + ': ' + e.message); console.error('[motion]', name, e); } };
   function start() {
-    safe('janelas', watchModals); safe('telas', watchScreens); safe('destaque', watchSliders); safe('chat', watchChat);
+    safe('janelas', watchModals); safe('telas', watchScreens); safe('chat', watchChat);
     safe('inicio', () => { if (!document.getElementById('home')?.classList.contains('hidden')) requestAnimationFrame(enterHome); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();

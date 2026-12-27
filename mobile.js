@@ -185,7 +185,7 @@ export function initMobile(R) {
   sheet=R.openModal(`<header><h2>Pessoa na call</h2><button class="icon-btn" data-close>${R.icon('x')}</button></header><div class="body m-person"></div>`,{cls:'person-dialog',onClose:()=>{sheet=null;}});
   const panel=sheet.el.querySelector('.m-person');
   const head=document.createElement('div');head.className='m-sheet-head';
-  const av=document.createElement('div');av.className='avatar';if(u.avatar)av.style.backgroundImage=`url(${u.avatar})`;else{av.style.backgroundColor=u.color||'#5865f2';av.textContent=(u.name||'?').trim().slice(0,1).toUpperCase();}
+  const av=document.createElement('div');av.className='avatar';if(u.avatar)av.style.backgroundImage=`url(${u.avatar})`;else{av.style.backgroundColor=u.color||'#5865f2';av.style.color=window.avatarInk(u.color||'#5865f2');av.textContent=(u.name||'?').trim().slice(0,1).toUpperCase();}
   const who=document.createElement('div');const nm=document.createElement('strong');nm.textContent=u.name;const st=document.createElement('small');st.textContent=u.sharing?'Ao vivo agora':u.deafened?'Sem áudio':u.muted?'Microfone desligado':'Na call';who.append(nm,st);
   head.append(av,who);panel.appendChild(head);
   panel.appendChild(slider('Volume',settings.userVolumes[u.name]??100,v=>{settings.userVolumes[u.name]=v;R.saveSettings();R.applyUserVolume(uid)}));
