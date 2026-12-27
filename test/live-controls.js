@@ -7,7 +7,7 @@ const code=source.slice(source.indexOf('function updateTile('),source.indexOf('f
  const tools={innerHTML:'',dataset:{}},label={innerHTML:''},body={querySelector:()=>video};
  const tile={classList:{toggle(){}},dataset:{},firstElementChild:body,querySelector:s=>s==='video'?video:s==='.label'?label:tools,requestFullscreen:async()=>{context.document.fullscreenElement=tile}};
  const V={muted:false,deafened:false,screen:{id:'mine'},previewHidden:false,windowVisible:true,watching:new Map(),focus:null,joined:true};
- const context=vm.createContext({V,micMuted:()=>V.muted||V.deafened,settings:{keyLiveFull:'F11'},shortcutTip:(label, action)=>action==='liveFull'?label+' · F11':label,S:{myId:'me'},WEB_VIEWER:false,tileCache:new Map([['screen:me',tile],['screen:other',tile]]),makeTile:()=>tile,icon:n=>n,esc:s=>s,nameHTML:u=>u.name,renderCall:()=>{},getRemoteScreen:()=>({id:'remote'}),setMuted:m=>{V.muted=m},setDeafened:d=>{V.deafened=d},setWatching:(id,active)=>{watchChange=[id,active]},document:{fullscreenElement:null,exitFullscreen:async()=>{exited++;context.document.fullscreenElement=null}},$: (selector,parent)=>{if(!buttons.has(selector))buttons.set(selector,{addEventListener:(event,fn)=>{handlers[selector]=fn}});return buttons.get(selector)}});
+ const context=vm.createContext({V,micMuted:()=>V.muted||V.deafened,settings:{keyLiveFull:'F11'},shortcutTip:(label, action)=>action==='liveFull'?label+' · F11':label,S:{myId:'me'},WEB_VIEWER:false,camera:{streamOf:()=>null},tileCache:new Map([['screen:me',tile],['screen:other',tile]]),makeTile:()=>tile,icon:n=>n,esc:s=>s,nameHTML:u=>u.name,renderCall:()=>{},getRemoteScreen:()=>({id:'remote'}),setMuted:m=>{V.muted=m},setDeafened:d=>{V.deafened=d},setWatching:(id,active)=>{watchChange=[id,active]},document:{fullscreenElement:null,exitFullscreen:async()=>{exited++;context.document.fullscreenElement=null}},$: (selector,parent)=>{if(!buttons.has(selector))buttons.set(selector,{addEventListener:(event,fn)=>{handlers[selector]=fn}});return buttons.get(selector)}});
  vm.runInContext(code,context);context.updateTile('screen:me',{id:'me',name:'Me'},true);
  assert(tools.innerHTML.includes('Tela cheia · F11'));
  await handlers['[data-full]']();assert.equal(context.document.fullscreenElement,tile);
@@ -54,7 +54,7 @@ const code=source.slice(source.indexOf('function updateTile('),source.indexOf('f
    return ['user:' + u.id, {dataset:{},classList:{toggle(){}},firstElementChild:body,querySelector:s=>s==='.label'?label:tools,tools}];
  }));
  const V = {watching:new Map()};
- const ctx = vm.createContext({V,S:{myId:'ana'},tileCache:tiles,isSpeaking:()=>false,WEB_VIEWER:false,icon:n=>n,esc:s=>s,avatarHTML:u=>u.name,nameHTML:u=>u.name,voiceQualityHTML:()=>'',setWatching:(id,on)=>subscriptions.push([id,on]),$: (selector,tools)=>tools.innerHTML.includes('data-watch') ? tools : null});
+ const ctx = vm.createContext({V,S:{myId:'ana'},camera:{streamOf:()=>null},tileCache:tiles,isSpeaking:()=>false,WEB_VIEWER:false,icon:n=>n,esc:s=>s,avatarHTML:u=>u.name,nameHTML:u=>u.name,voiceQualityHTML:()=>'',setWatching:(id,on)=>subscriptions.push([id,on]),$: (selector,tools)=>tools.innerHTML.includes('data-watch') ? tools : null});
  vm.runInContext(code,ctx);
  for (const u of users) {
    const {tools} = ctx.updateTile('user:'+u.id,u,false);

@@ -38,6 +38,19 @@ html #call #call-stage .tile.is-voice .label { position: static; max-width: calc
   #call #call-stage .focus-strip > .tile.is-voice { --voice-size: 32px; }
 }
 
+/* Câmera ligada: quadro 16:9 no lugar do avatar. Quem está sem câmera continua em círculo. */
+#call .tile.has-camera { background: #000; border-radius: 16px; }
+#call .tile.has-camera video { object-fit: cover; }
+#call .tile.has-camera video.mirror { transform: scaleX(-1); }
+#call .focus-main > .tile.has-camera { background: transparent; }
+#call .focus-main > .tile.has-camera video { object-fit: contain; background: transparent; }
+#call .focus-strip > .tile.has-camera { border-radius: 12px; }
+html #call #call-stage .focus-strip > .tile.has-camera .label { left: 6px; bottom: 6px; max-width: calc(100% - 12px); padding: 2px 7px; border-radius: 6px; font-size: 12px; transform: none; }
+.vu .st { align-items: center; }
+body:not(.web-viewer) #call #call-stage .grid > .tile.has-camera { flex: 0 0 var(--cell-w); width: var(--cell-w); height: var(--cell-h); }
+.web-viewer #call #call-stage .grid:has(.has-camera) { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); align-items: center; }
+.web-viewer #call #call-stage .grid > .tile.has-camera { width: 100%; height: auto; aspect-ratio: 16 / 9; }
+
 /* A ação acompanha o nome, sem cobrir o círculo nem criar uma moldura para a pessoa. */
 html #call #call-stage .tile.is-voice:has(.live-join) { padding: 4px; }
 html #call #call-stage .grid:has(.live-join) > .tile.is-voice { --voice-size: clamp(24px, var(--cell-h, 112px) - 84px, var(--av, 56px)); }

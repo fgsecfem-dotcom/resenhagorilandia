@@ -891,7 +891,7 @@
           <div class="ap-tray">
             <button type="button" class="ap-join ap-button" data-ap-join>${I('volume', 19)}<span></span></button>
             <div class="ap-dock" aria-label="Controles da call" hidden>
-              ${button('mute', 'Desligar microfone', 'mic', 'ap-hex-button')}${button('deafen', 'Desligar áudio', 'headphones', 'ap-hex-button')}${button('share', 'Transmitir tela', 'screen', 'ap-hex-button ap-share')}${button('voice-help', 'Não estão me ouvindo?', 'info', 'ap-hex-button')}${button('leave', 'Sair da call', 'phoneOff', 'ap-hex-button ap-leave')}
+              ${button('mute', 'Desligar microfone', 'mic', 'ap-hex-button')}${button('deafen', 'Desligar áudio', 'headphones', 'ap-hex-button')}${button('camera', 'Ligar câmera', 'camera', 'ap-hex-button')}${button('share', 'Transmitir tela', 'screen', 'ap-hex-button ap-share')}${button('voice-help', 'Não estão me ouvindo?', 'info', 'ap-hex-button')}${button('leave', 'Sair da call', 'phoneOff', 'ap-hex-button ap-leave')}
             </div>
           </div>
         </section>
@@ -908,7 +908,7 @@
       'room-button', 'room-mark', 'room-label', 'rooms', 'walls', 'lobby', 'lobby-people', 'profile-face', 'profile-copy', 'heading', 'heading-copy',
       'roomstage', 'scene-holder', 'livestage', 'screen', 'picture', 'connect', 'tv-cat', 'watch', 'audience', 'live-info', 'tray', 'join', 'dock', 'chat', 'messages', 'composer',
     ].map(k => [k, $(`.ap-${k}`)]));
-    const btn = Object.fromEntries(['chat', 'mute', 'deafen', 'share', 'full', 'close-live'].map(k => [k, $(`[data-ap-${k}]`)]));
+    const btn = Object.fromEntries(['chat', 'mute', 'deafen', 'camera', 'share', 'full', 'close-live'].map(k => [k, $(`[data-ap-${k}]`)]));
     const video = $('video'), input = $('.ap-composer input');
     video.muted = true;
     let model, currentRoom, currentLive, selectedLive = '', chatOpen = false, art, scene, pets, tokenLayer, audienceSVG, tvTarget;
@@ -947,6 +947,7 @@
         case 'leave': actions.leaveVoice(); break;
         case 'mute': actions.toggleMute(); break;
         case 'deafen': actions.toggleDeafen(); break;
+        case 'camera': actions.toggleCamera(); break;
         case 'share': actions.toggleShare(); break;
         case 'chat': changeChat(!chatOpen, true); break;
         case 'close-chat': changeChat(false, true); break;
@@ -974,7 +975,7 @@
         case 'full': if (video.videoWidth) actions.fullscreen(video); break;
       }
     }
-    const controls = '[data-room-menu],[data-uid],[data-ap-home],[data-ap-profile],[data-ap-settings],[data-ap-invite],[data-ap-voice],[data-ap-join],[data-ap-leave],[data-ap-voice-help],[data-ap-mute],[data-ap-deafen],[data-ap-share],[data-ap-chat],[data-ap-close-chat],[data-ap-text],[data-ap-watch],[data-ap-close-live],[data-ap-full]';
+    const controls = '[data-room-menu],[data-uid],[data-ap-home],[data-ap-profile],[data-ap-settings],[data-ap-invite],[data-ap-voice],[data-ap-join],[data-ap-leave],[data-ap-voice-help],[data-ap-mute],[data-ap-deafen],[data-ap-camera],[data-ap-share],[data-ap-chat],[data-ap-close-chat],[data-ap-text],[data-ap-watch],[data-ap-close-live],[data-ap-full]';
     function click(ev) {
       const el = ev.target.closest(controls);
       if (!el || el.disabled) return;
@@ -1350,6 +1351,7 @@
         ui.dock.hidden = !call.joined;
         toggleButton(btn.mute, !!call.muted, call.muted ? 'Ligar microfone' : 'Desligar microfone', call.muted ? 'micOff' : 'mic');
         toggleButton(btn.deafen, !!call.deafened, call.deafened ? 'Ligar áudio' : 'Desligar áudio', call.deafened ? 'headphonesOff' : 'headphones');
+        toggleButton(btn.camera, !!call.camera, call.camera ? 'Desligar câmera' : 'Ligar câmera', call.camera ? 'cameraOff' : 'camera');
         toggleButton(btn.share, !!call.sharing, call.sharing ? 'Parar transmissão' : 'Transmitir tela', call.sharing ? 'screenOff' : 'screen');
         if (btn.share.disabled !== !call.canShare) btn.share.disabled = !call.canShare;
         updateScene(kind, people);

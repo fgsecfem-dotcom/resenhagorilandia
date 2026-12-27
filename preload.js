@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('resenhaNative', {
   captureSystem: () => ipcRenderer.invoke('capture:system'),
   setCaptureCompatibility: (enabled) => ipcRenderer.invoke('capture:compatibility', enabled),
   onCaptureFailure: (fn) => ipcRenderer.on('capture:failure', (e, message) => fn(message)),
+  askCamera: () => ipcRenderer.invoke('media:camera'),
   screenSources: () => ipcRenderer.invoke('screen:sources'),
   selectScreen: (sel) => ipcRenderer.invoke('screen:select', sel),
   setShortcuts: (map) => ipcRenderer.invoke('shortcuts:set', map),

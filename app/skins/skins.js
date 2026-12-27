@@ -12,7 +12,7 @@ window.ResenhaSkins = (() => {
   function stop() {
     if (!cur) return;
     try { cur.unmount?.(); } catch (e) { console.error('[skin] unmount', curName, e); }
-    root?.remove(); root = null; cur = null; curName = ''; delete html.dataset.skin;
+    dropCameras(); root?.remove(); root = null; cur = null; curName = ''; delete html.dataset.skin;
   }
   function sync(theme, model, actions) {
     const skin = model && window.THEMES?.[theme]?.skin ? reg.get(theme) : null;
@@ -24,9 +24,35 @@ window.ResenhaSkins = (() => {
       cur = skin; curName = theme;
       try { skin.mount(root, actions); } catch (e) { console.error('[skin] mount', theme, e); stop(); return; }
     }
-    try { cur.update(model); window.ResenhaA11y?.syncSkinChannels(root); } catch (e) { console.error('[skin] update', theme, e); }
+    try { cur.update(model); cameras(model, actions); window.ResenhaA11y?.syncSkinChannels(root); } catch (e) { console.error('[skin] update', theme, e); }
   }
-  function speaking(ids) { try { cur?.speaking?.(ids); } catch (e) { console.error('[skin] speaking', curName, e); } }
+  // Câmeras: a mesma fileira nos quatro temas; cada um só escolhe o lugar e a moldura no CSS (.skin-cams).
+  // Um clique amplia a câmera da pessoa; outro devolve o tamanho.
+  let bigCam = '', box = null;
+  function dropCameras() { if (box) for (const el of box.children) el.firstChild.srcObject = null; box?.remove(); box = null; bigCam = ''; }
+  function cameras(model, actions) {
+    const people = model.call?.joined ? model.voice.flatMap((c) => c.here ? c.users : []).filter((u) => u.camera) : [];
+    if (!people.length) return dropCameras();
+    if (!box) { box = document.createElement('div'); box.className = 'skin-cams'; box.setAttribute('aria-label', 'Câmeras'); root.append(box); }
+    box.classList.toggle('with-live', model.live.some((l) => l.stream));
+    if (!people.some((u) => u.id === bigCam)) bigCam = '';
+    for (const el of [...box.children]) if (!people.some((u) => u.id === el.dataset.cam)) { el.firstChild.srcObject = null; el.remove(); }
+    people.forEach((u, i) => {
+      let el = [...box.children].find((x) => x.dataset.cam === u.id);
+      if (!el) {
+        el = document.createElement('button'); el.type = 'button'; el.dataset.cam = u.id;
+        el.innerHTML = '<video autoplay playsinline muted></video><span></span>'; el.firstChild.muted = true;
+        el.onclick = () => { bigCam = bigCam === u.id ? '' : u.id; for (const x of box.children) x.classList.toggle('is-big', x.dataset.cam === bigCam); };
+        el.oncontextmenu = (e) => { e.preventDefault(); actions.userMenu(e, u.id); };
+      }
+      if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+      if (el.firstChild.srcObject !== u.camera) { el.firstChild.srcObject = u.camera; el.firstChild.play().catch(() => {}); }
+      el.classList.toggle('is-me', u.me);
+      if (el.lastChild.textContent !== u.name) { el.lastChild.textContent = u.name; el.setAttribute('aria-label', `Câmera de ${u.name}: ampliar ou diminuir`); }
+      el.classList.toggle('is-speaking', u.speaking);
+    });
+  }
+  function speaking(ids) { for (const el of box?.children || []) el.classList.toggle('is-speaking', ids.has(el.dataset.cam)); try { cur?.speaking?.(ids); } catch (e) { console.error('[skin] speaking', curName, e); } }
   function voiceBadge(parent, quality, existing) {
     let badge = existing || parent.querySelector(':scope > .voice-quality');
     if (!quality && !badge) return;

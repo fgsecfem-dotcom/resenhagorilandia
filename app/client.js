@@ -4,6 +4,7 @@ import { esc, clamp, fmtCode } from './format-utils.js';
 import { inviteCode, roomCode, shareInvite } from './invite.mjs';
 import { createUsage } from './usage.mjs';
 import { setScreenRemoteDescription } from './screen-startup.js';
+import { createCamera, cameraGrid } from './camera.js';
 import { createRoomUI } from './room-ui.js';
 import { createOverlayClient } from './overlay-client.js';
 import { settingsPage, settingsCard, settingsRow, settingsSwitch, settingsRange } from './settings-page.js';
@@ -46,7 +47,7 @@ const SHORTCUTS = {
 };
 const settings = Object.assign({
   mutedRooms: {}, doNotDisturb: false,
-  inputDevice: 'default', outputDevice: 'default', micGain: 100, autoSens: true, threshold: -55,
+  inputDevice: 'default', outputDevice: 'default', cameraDevice: 'default', micGain: 100, autoSens: true, threshold: -55,
   aiNoise: true, vadSens: 60, echoCancellation: true, autoGain: true, sounds: true,
   voiceFx: 'normal', pitchSemis: 0, theme: 'resenha', themeColor: 'auto', stageStyle: 'roda',
   ...Object.fromEntries(Object.values(SHORTCUTS).map(([k]) => [k, ''])), pttRelease: 0, chatWidth: 360, sidebarWidth: 264,
@@ -114,7 +115,7 @@ const V = {
   master: null, screenMaster: null, peers: new Map(), speaking: new Set(), selfLevel: -100,
   screen: null, screenSenders: new Map(), watching: new Map(), previewHidden: true,
   relayId: null, relayed: new Set(), relayVia: new Map(), relayOut: new Map(), directOnly: new Set(), // live relay, see routeViewer()
-  windowVisible: true, focus: null, monitor: null,
+  windowVisible: true, focus: null, monitor: null, camera: null,
 };
 let pttPressed = false, pttTimer;
 const heldMicBlocked = () => !!settings.keyPtt && !pttPressed;
@@ -1284,7 +1285,7 @@ function handle(m) {
       if (V.joined) { // reconectou (troca de anfitrião): a voz continuou, só avisa o novo servidor
         if (!chanById(V.channel)) V.channel = voiceChannels()[0]?.id;
         const kept = S.users.get(S.myId)?.voiceChannel === V.channel; // o servidor segurou meu lugar na call?
-        wsSend({ t: 'state', voiceChannel: V.channel, muted: micMuted(), deafened: V.deafened, sharing: !!V.screen, screenStreamId: V.screen ? V.screen.id : null });
+        wsSend({ t: 'state', voiceChannel: V.channel, muted: micMuted(), deafened: V.deafened, sharing: !!V.screen, screenStreamId: V.screen ? V.screen.id : null, cameraStreamId: V.camera ? V.camera.id : null });
         if (S.softResume && !kept) { // demorou demais (ou anfitrião antigo): os outros fecharam a voz comigo, então refaço
           for (const uid of [...V.peers.keys()]) resetPeer(uid, false);
           for (const u of usersIn(V.channel)) if (u.id !== S.myId) getPeer(u.id);
@@ -1462,6 +1463,7 @@ function statusIcons(u) {
   if (u.sharing) h += !WEB_VIEWER && u.id !== S.myId
     ? `<button type="button" class="live" data-live-watch="${esc(u.id)}" aria-label="AO VIVO: assistir à live de ${esc(u.name)}">${icon('play', 12)}<span>AO VIVO</span></button>`
     : '<span class="live">AO VIVO</span>';
+  if (u.cameraStreamId) h += icon('camera', 16);
   if (u.deafened) h += icon('headphonesOff', 16, 'red');
   else if (u.muted) h += icon('micOff', 16, 'red');
   if (u.id !== S.myId && settings.userMuted[u.name]) h += icon('volume', 16, 'red');
@@ -1571,8 +1573,10 @@ function makeTile(key) {
 }
 function updateTile(key, u, isScreen) {
   const t = tileCache.get(key) || makeTile(key);
+  const cam = isScreen ? null : camera.streamOf(u);
   t.classList.toggle('is-screen', isScreen);
-  t.classList.toggle('is-voice', !isScreen);
+  t.classList.toggle('is-voice', !isScreen && !cam);
+  t.classList.toggle('has-camera', !!cam);
   t.dataset.tone = String([...u.id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 4);
   t.classList.toggle('speaking', !isScreen && isSpeaking(u.id));
   if (WEB_VIEWER && !isScreen && u.id !== S.myId) { t.tabIndex = 0; t.setAttribute('role', 'button'); t.setAttribute('aria-label', u.name); }
@@ -1623,9 +1627,16 @@ function updateTile(key, u, isScreen) {
     t.title = watching ? (V.focus === key ? 'Clique para diminuir' : 'Clique para ampliar') : '';
     if (typeof roomUI !== 'undefined' && roomUI) roomUI.updateLive(t, u, self, watching, myVoiceUsers().filter((x) => x.id !== u.id).slice(0, 6).map((x) => ({ id: x.id, name: x.id === S.myId ? 'Você' : x.name, color: x.color, avatar: x.avatar, muted: x.muted || x.deafened })));
   } else {
-    const sig = (u.avatar || '') + u.color + u.name;
-    if (body.dataset.sig !== sig) { body.dataset.sig = sig; body.innerHTML = avatarHTML(u, 'tile-av'); }
-    const self = u.id === S.myId, live = self ? !!V.screen : u.sharing;
+    const self = u.id === S.myId;
+    const sig = cam ? 'camera' : (u.avatar || '') + u.color + u.name;
+    if (body.dataset.sig !== sig) {
+      if (body.dataset.sig === 'camera') { const old = body.querySelector('video'); if (old) { old.pause(); old.srcObject = null; } }
+      body.dataset.sig = sig; body.innerHTML = cam ? `<video autoplay playsinline muted${self ? ' class="mirror"' : ''}></video>` : avatarHTML(u, 'tile-av');
+    }
+    const camVideo = cam && body.querySelector('video');
+    if (camVideo && camVideo.srcObject !== cam) camVideo.srcObject = cam;
+    if (camVideo?.paused) camVideo.play().catch(() => {});
+    const live = self ? !!V.screen : u.sharing;
     const muted = self ? V.muted || V.deafened : u.muted || u.deafened;
     t.querySelector('.label').innerHTML = (self && muted ? '<span class="mute-tag">mudo</span>' : u.deafened ? icon('headphonesOff', 14) : u.muted ? icon('micOff', 14) : '') + `<span>${nameHTML(u)}</span>${voiceQualityHTML(u)}`;
     const watching = self ? !V.previewHidden : V.watching.has(u.id);
@@ -1702,6 +1713,7 @@ function getRemoteScreen(uid) {
   return p?.streams.get(u.screenStreamId) || via?.streams.get(u.screenStreamId) || null;
 }
 function renderCall() {
+  camera.sync();
   syncSkinSoon(); // a live (trilha chegando ou saindo) também passa por aqui
   const stage = $('#call-stage');
   const vcId = V.joined ? V.channel : voiceChannels()[0]?.id;
@@ -1777,12 +1789,16 @@ function renderCall() {
   // On the desktop app the button edits a running live (change or stop); the browser can only stop it.
   $('#cc-share').innerHTML = icon(V.screen && !native ? 'screenOff' : 'screen', 24);
   $('#cc-share').classList.toggle('on', !!V.screen);
+  $('#cc-camera').innerHTML = icon('camera', 24);
+  $('#cc-camera').classList.toggle('on', !!V.camera);
+  $('#cc-camera').setAttribute('aria-pressed', String(!!V.camera));
+  $('#cc-camera').title = V.camera ? 'Desligar câmera' : 'Ligar câmera';
   applyShortcutTips();
   $('#cc-leave').innerHTML = icon('phoneOff', 18) + '<span>Sair da call</span>';
 }
 function layoutGrid() {
   const grid = $('#call-stage .grid'); if (!grid || WEB_VIEWER) return;
-  const fit = avatarGrid(grid.children.length, grid.clientWidth, grid.clientHeight);
+  const fit = (grid.querySelector(':scope > .has-camera') ? cameraGrid : avatarGrid)(grid.children.length, grid.clientWidth, grid.clientHeight);
   if (!fit) return;
   grid.style.setProperty('--av', fit.d + 'px');
   grid.style.setProperty('--cell-w', fit.width + 'px');
@@ -1818,7 +1834,7 @@ function renderAll() { markVisibleChatRead(); overlayClient?.sync(); renderSideb
 // A live chega como MediaStream: o tema cria o próprio <video muted> e respeita a proporção real (videoWidth/videoHeight).
 function skinUser(u) {
   return { id: u.id, name: u.name, color: u.color || '#5865f2', nameColor: u.nameColor || u.color, avatar: u.avatar || '', me: u.id === S.myId, host: !!u.isHost,
-    quality: voiceQuality(u), speaking: isSpeaking(u.id), muted: !!(u.muted || u.deafened), deafened: !!u.deafened, sharing: !!u.sharing, voice: u.voiceChannel || null };
+    quality: voiceQuality(u), speaking: isSpeaking(u.id), muted: !!(u.muted || u.deafened), deafened: !!u.deafened, sharing: !!u.sharing, camera: camera.streamOf(u), voice: u.voiceChannel || null };
 }
 function skinModel() {
   if ($('#main').classList.contains('hidden')) return null;
@@ -1833,7 +1849,7 @@ function skinModel() {
     voice: voiceChannels().map((c) => ({ id: c.id, name: c.name, here: V.joined && V.channel === c.id, users: usersIn(c.id).map(skinUser) })),
     text: textChannels().map((c) => ({ id: c.id, name: c.name, active: c.id === S.textChannel, unread: S.unread.get(c.id).count, mentioned: !!S.unread.get(c.id).mentions })),
     lobby: [...S.users.values()].filter((u) => !u.voiceChannel).map(skinUser),
-    call: { joined: V.joined, channel: V.channel, muted: micMuted(), deafened: V.deafened, sharing: !!V.screen, canShare: !WEB_VIEWER },
+    call: { joined: V.joined, channel: V.channel, muted: micMuted(), deafened: V.deafened, sharing: !!V.screen, canShare: !WEB_VIEWER, camera: !!V.camera },
     live,
     chat: { channel: txt ? { id: txt.id, name: txt.name } : null,
       messages: curMessages().slice(-60).map((m) => ({ id: m.id, uid: m.userId, name: m.name, color: m.color, nameColor: S.users.get(m.userId)?.nameColor || m.color, text: m.text || '', ts: m.ts, me: m.userId === S.myId, system: !!m.system, files: (m.attachments || []).length })) },
@@ -1843,7 +1859,7 @@ function skinModel() {
 const skinActions = {
   joinVoice: (id) => joinVoice(id), leaveVoice: () => leaveVoice(),
   toggleMute: () => setMuted(!(V.muted || V.deafened)), toggleDeafen: () => setDeafened(!V.deafened),
-  toggleShare: () => toggleShare(), voiceHelp: () => openVoiceHelp(),
+  toggleShare: () => toggleShare(), toggleCamera: () => camera.toggle(), voiceHelp: () => openVoiceHelp(),
   watch: (uid, on = true) => { if (on && !V.joined && !WEB_VIEWER) return watchChannelLive(uid); setWatching(uid, on); renderAll(); },
   selectText: (id) => selectTextChannel(id),
   send: (text) => { text = String(text || '').trim(); if (!text) return false; input.value = text; sendMessage(); return true; },
@@ -2262,7 +2278,7 @@ function leaveVoice(silentSwitch) {
   if (!V.joined) return;
   if (!silentSwitch) sfx('leave');
   teardownVoice();
-  wsSend({ t: 'state', voiceChannel: null, sharing: false, screenStreamId: null });
+  wsSend({ t: 'state', voiceChannel: null, sharing: false, screenStreamId: null, cameraStreamId: null });
   renderAll();
 }
 function teardownVoice() {
@@ -2270,7 +2286,7 @@ function teardownVoice() {
   clearTimeout(S.peerSweep); S.peerSweep = null;
   clearTimeout(pttTimer); pttPressed = false; updatePttTrack();
   V.voiceAttempt = (V.voiceAttempt || 0) + 1; // cancels a joinVoice() still waiting for the microphone
-  stopShare(true);
+  stopShare(true); camera.stop(true);
   for (const id of [...V.peers.keys()]) closePeer(id);
   if (V.raw) V.raw.getTracks().forEach((t) => t.stop());
   if (V.src) try { V.src.disconnect(); } catch {}
@@ -2430,6 +2446,7 @@ function getPeer(uid) {
   };
   pc.onsignalingstatechange = () => { if (pc.signalingState === 'stable') tunePeerSenders(p); };
   pc.onicecandidate = ({ candidate }) => { if (candidate) sig(uid, { cand: candidate }); };
+  pc.onconnectionstatechange = () => { if (pc.connectionState === 'connected') camera.sync(); };
   pc.oniceconnectionstatechange = () => {
     clearTimeout(p.iceRetry); p.iceRetry = null;
     if (pc.iceConnectionState === 'failed') restartVoiceIce(p);
@@ -2511,6 +2528,8 @@ function onSignal(from, data) {
         else { removeScreenFrom(p); V.relayed.delete(p.uid); if (V.relayId === p.uid) dropRelay(); }
       } else if (typeof data.watchVideoPaused === 'boolean') {
         if (p.wantsScreen && V.screen?.id === data.streamId) setViewerVideoPaused(p, data.watchVideoPaused);
+      } else if (camera.onSignal(p, data)) {
+        // tratado: alguém pediu ou suspendeu a minha câmera
       } else if (onRelaySignal(from, p, data)) {
         // handled: relay routing between streamer, relay and viewers
       } else if (data.desc) {
@@ -2541,7 +2560,8 @@ function tunePeerSenders(p) {
     const screen = (V.screenSenders.get(p.uid) || []).includes(sender);
     const relay = V.relayOut.get(p.uid);
     const forwarded = relay?.senders.includes(sender);
-    if (screen && sender.track.kind === 'video') tuneSender(sender, liveVideoEncoding(p, sender.track));
+    if (p.cameraSender === sender) tuneSender(sender, camera.encoding(p));
+    else if (screen && sender.track.kind === 'video') tuneSender(sender, liveVideoEncoding(p, sender.track));
     else if (forwarded && sender.track.kind === 'video') tuneSender(sender, { active: !relay.videoPaused, maxBitrate: 4500000, degradationPreference: 'maintain-framerate' });
     else tuneSender(sender, { maxBitrate: screen || forwarded ? 128000 : 96000 });
   }
@@ -2591,6 +2611,9 @@ function reclassifyStreams() {
     }
   }
 }
+
+// ---------- Câmera ----------
+const camera = createCamera({ V, S, settings, sig, send: wsSend, render: () => renderAll(), toast, tuneSender, preferH264, askSystem: native?.askCamera });
 
 // ---------- Compartilhar tela ----------
 const QUALITY = {
@@ -3321,23 +3344,24 @@ async function listDevices(kind, askPermission = true) {
 async function deviceMenu(e, kind) {
   e.preventDefault();
   const pos = { clientX: e.clientX, clientY: e.clientY, origin: e.currentTarget, preventDefault() {}, stopPropagation() {} };
-  const devs = await listDevices(kind);
-  const cur = kind === 'audioinput' ? settings.inputDevice : settings.outputDevice;
+  const devs = await listDevices(kind, kind !== 'videoinput');
+  const cur = kind === 'audioinput' ? settings.inputDevice : kind === 'videoinput' ? settings.cameraDevice : settings.outputDevice;
   const item = (id, label) => `<div class="ctx-item dev ${id === cur ? 'sel' : ''}" data-dev="${esc(id)}"><span>${esc(label)}</span>${id === cur ? icon('check', 16) : ''}</div>`;
   const extra = kind === 'audioinput'
     ? `<div class="ctx-sep"></div><div class="ctx-label"><span>Volume do microfone</span><span id="dm-v">${settings.micGain}%</span></div><div class="ctx-row"><input type="range" min="0" max="200" value="${settings.micGain}" id="dm-g" aria-label="Volume do microfone"></div>`
     : '';
-  showMenu(pos, `<div class="ctx-title">${kind === 'audioinput' ? 'Microfone' : 'Saída de áudio'}</div>
-    ${item('default', 'Padrão do Windows')}${devs.map((d) => item(d.deviceId, d.label || 'Dispositivo')).join('')}${extra}
-    <div class="ctx-sep"></div><div class="ctx-item" id="dm-set"><span>Configurações de voz</span>${icon('settings', 16)}</div>`, (menu) => {
+  showMenu(pos, `<div class="ctx-title">${kind === 'audioinput' ? 'Microfone' : kind === 'videoinput' ? 'Câmera' : 'Saída de áudio'}</div>
+    ${item('default', kind === 'videoinput' ? 'Padrão do aparelho' : 'Padrão do Windows')}${devs.map((d) => item(d.deviceId, d.label || 'Dispositivo')).join('')}${extra}
+    ${kind === 'videoinput' ? '' : `<div class="ctx-sep"></div><div class="ctx-item" id="dm-set"><span>Configurações de voz</span>${icon('settings', 16)}</div>`}`, (menu) => {
     $$('.dev', menu).forEach((el) => el.onclick = async () => {
       hideMenu();
       if (kind === 'audioinput') { settings.inputDevice = el.dataset.dev; saveSettings(); if (V.src) { try { await openMic(); toast('Microfone trocado', 'ok', 1500); } catch (err) { toast('Microfone: ' + err.message, 'err'); } } }
+      else if (kind === 'videoinput') { settings.cameraDevice = el.dataset.dev; saveSettings(); camera.restart(); }
       else { settings.outputDevice = el.dataset.dev; saveSettings(); applyOutputDevice(); toast('Saída trocada', 'ok', 1500); }
     });
     const g = $('#dm-g', menu);
     if (g) g.oninput = (ev) => { settings.micGain = +ev.target.value; $('#dm-v', menu).textContent = ev.target.value + '%'; if (V.micGain) V.micGain.gain.value = settings.micGain / 100; saveSettings(); };
-    $('#dm-set', menu).onclick = () => { hideMenu(); openSettings(); };
+    if ($('#dm-set', menu)) $('#dm-set', menu).onclick = () => { hideMenu(); openSettings(); };
   });
 }
 
@@ -4668,6 +4692,8 @@ function bind() {
   $('#up-user').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSettings('perfil'); } };
   $('#cc-leave').onclick = () => leaveVoice();
   $('#cc-share').onclick = toggleShare;
+  $('#cc-camera').onclick = () => camera.toggle();
+  $('#cc-camera').oncontextmenu = (e) => deviceMenu(e, 'videoinput');
   $('#cc-voice-help').innerHTML = icon('info', 22);
   $('#cc-voice-help').onclick = openVoiceHelp;
   $('#side-home').onclick = () => goHome();
@@ -4765,7 +4791,7 @@ window.addEventListener('focus', () => setBackgroundFocus(true));
 setBackgroundFocus(document.hasFocus());
 for (const event of ['focus', 'blur']) addEventListener(event, syncVoiceQuality);
 native?.onWindowVisible?.((visible) => { V.windowVisible = visible; if (visible) markVisibleChatRead(); syncVoiceQuality(); if (!visible && V.focus === 'screen:' + S.myId) V.focus = null; syncBgPaused(); syncWatchingVisibility(); renderCall(); });
-document.addEventListener('visibilitychange', () => { if (!native) { V.windowVisible = !document.hidden; renderCall(); } syncBgPaused(); syncWatchingVisibility(); syncVoiceQuality(); });
+document.addEventListener('visibilitychange', () => { if (!native) { V.windowVisible = !document.hidden; renderCall(); } syncBgPaused(); syncWatchingVisibility(); camera.sync(); syncVoiceQuality(); });
 // Modo compatibilidade (sem GPU): animações reduzidas, como em "Reduzir animações".
 native?.captureInfo?.().then((info) => { if (info?.compatibility) document.documentElement.classList.add('reduce-motion'); }).catch(() => {});
 bind();
@@ -4811,6 +4837,7 @@ if (WEB_VIEWER) {
   $('#btn-host').closest('.card').classList.add('hidden');
   $('#btn-create-toggle').hidden = true;
   $('#cc-share').classList.add('hidden');
+  $('#cc-camera').classList.toggle('hidden', !WEB_VOICE);
   $('#cc-mute').disabled = !WEB_VOICE;
   $('#cc-leave').setAttribute('aria-label', 'Sair da call');
   setMobilePane('call');
