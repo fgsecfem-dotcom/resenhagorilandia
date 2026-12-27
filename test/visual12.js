@@ -60,20 +60,20 @@ const DRAG = `window.__drag = (src, dst, opts={}) => { const dt = new DataTransf
     await sleep(300);
     out.settingsOverflow = await A.ev(`const b=document.querySelector('.modal .body'); const m=document.querySelector('.modal'); const outs=[...document.querySelectorAll('.modal .body *')].filter(e=>{const r=e.getBoundingClientRect(); const mr=b.getBoundingClientRect(); return r.width>0 && r.right>mr.right+1}).map(e=>e.id||e.className||e.tagName).slice(0,5); return {scrollW:b.scrollWidth, clientW:b.clientWidth, estouram:outs}`);
     await A.shot('20-config-voz');
-    await A.ev(`document.querySelector('.tab[data-t=aparencia]').click()`); await sleep(300);
+    await A.ev(`document.querySelector('#st-tab-aparencia').click()`); await sleep(300);
     await A.shot('21-config-aparencia');
 
     // 2) Temas
     out.themes = [];
-    for (const t of ['claro', 'roxo', 'oceano', 'creme']) {
-      await A.ev(`document.querySelector('.theme-card[data-theme=${t}]').click()`); await sleep(250);
-      out.themes.push(await A.ev(`return {tema:'${t}', fundo:getComputedStyle(document.querySelector('#chat')).backgroundColor, salvo:JSON.parse(localStorage.getItem('resenha.settings')).theme}`));
+    for (const t of ['gelo', 'musgo', 'petroleo', 'cacau']) {
+      await A.ev(`document.querySelector('[data-palette=${t}]').click()`); await sleep(250);
+      out.themes.push(await A.ev(`return {tema:'${t}', fundo:getComputedStyle(document.querySelector('#chat')).backgroundColor, salvo:JSON.parse(localStorage.getItem('resenha.settings')).themeColor}`));
     }
     await A.ev(`document.querySelectorAll('[data-close]').forEach(b=>b.click())`); await sleep(300);
     await A.shot('22-tema-cafe');
-    await A.ev(`document.querySelector('.theme-card') || 0; __resenha.settings.theme='claro'; applyTheme('claro')`); await sleep(200);
+    await A.ev(`applyTheme('resenha','gelo')`); await sleep(200);
     await A.shot('23-tema-claro');
-    await A.ev(`__resenha.settings.theme='discord'; applyTheme('discord')`);
+    await A.ev(`applyTheme('resenha','pipoca')`);
 
     // 3) Arrastar o painel do chat pra esquerda da call
     await A.ev(`__drag(document.querySelector('#chat .drag-head'), document.querySelector('#call'), {fx:0.1})`); await sleep(400);

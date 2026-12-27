@@ -11,7 +11,7 @@ if (!process.versions.electron) {
   const dir = fs.mkdtempSync(path.join(temp, 'resenha-layout-'));
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
   const run = (...args) => {
-    const child = spawnSync(require('electron'), [`--user-data-dir=${path.join(dir, 'chromium')}`, ...args], { env, stdio: 'inherit', timeout: 120_000 });
+    const child = spawnSync(require('electron'), [`--user-data-dir=${path.join(dir, 'chromium')}`, ...(process.env.FOTOS_ISOLADO ? ["--no-sandbox","--disable-gpu"] : []), ...args], { env, stdio: 'inherit', timeout: 120_000 });
     if (child.error) throw child.error;
     return child.status ?? 1;
   };
@@ -37,7 +37,7 @@ const ios = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/
 const sizes = [[360,740,android], [390,844,ios], [430,932,ios], [844,390,ios], [820,1180,android]];
 let win, server, web;
 const invite = 'K7P4-QX9M';
-const themes = ['resenha', 'vidro', 'sintonia', 'ape', 'caderno', 'mergulho'];
+const palettes = ['pipoca','musgo','petroleo','vinho','marinho','cacau','lona','marmore','gelo'];
 const regression = process.argv.includes('--regressao-local');
 const types = { '.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.css':'text/css', '.json':'application/json',
   '.webmanifest':'application/manifest+json', '.wasm':'application/wasm', '.png':'image/png', '.woff2':'font/woff2' };
@@ -141,20 +141,6 @@ app.whenReady().then(async () => {
       const body = document.body;
       const widths = () => [root.scrollWidth, body.scrollWidth];
       const raw = widths();
-      const ambient = document.querySelector('canvas#ambient[aria-hidden=true]');
-      const isClipped = el => ['hidden', 'clip'].includes(getComputedStyle(el).overflowX);
-      let decoration = null;
-      if (Math.max(...raw) > innerWidth && ambient && getComputedStyle(ambient).pointerEvents === 'none'
-        && !ambient.getAttribute('tabindex') && isClipped(root) && isClipped(body)) {
-        const style = ambient.getAttribute('style');
-        try {
-          ambient.style.setProperty('display', 'none', 'important');
-          const adjusted = widths();
-          if (adjusted.some((n, i) => n < raw[i])) decoration = {element: 'canvas#ambient', adjusted};
-        } finally {
-          if (style === null) ambient.removeAttribute('style'); else ambient.setAttribute('style', style);
-        }
-      }
       const wideControls = [...targets].filter(([, el]) => {
         if (!el) return false;
         const {left, right} = el.getBoundingClientRect();
@@ -163,8 +149,8 @@ app.whenReady().then(async () => {
       const scrollable = [rootEl, ...(rootEl?.querySelectorAll('*') || [])].filter(el => el && visible(el)
         && el.clientWidth && el.scrollWidth > el.clientWidth + 1
         && ['auto', 'scroll'].includes(getComputedStyle(el).overflowX)).map(el => el.id || el.className || el.tagName);
-      return {theme:root.dataset.tk, width: innerWidth, height: innerHeight, raw, decoration,
-        overflow: Math.max(...(decoration?.adjusted || raw)), wideControls, scrollable,
+      return {theme:root.dataset.palette, width: innerWidth, height: innerHeight, raw,
+        overflow: Math.max(...raw), wideControls, scrollable,
         controls: [...targets].map(([selector, el]) => {
           const r = el?.getBoundingClientRect();
           return [selector, r?.width || 0, r?.height || 0,
@@ -318,14 +304,14 @@ app.whenReady().then(async () => {
   await enter('??');
   assert.match((await readJoin()).status, /cole o link do convite/i, 'só um convite malformado recebe erro de formato');
   await click('#home-profile-d summary');
-  for (const theme of themes) {
-    await ev(`applyTheme('${theme}')`);
-    for (const viewport of theme === 'resenha' ? sizes : [sizes[1], sizes[3]]) {
+  for (const theme of palettes) {
+    await ev(`applyTheme('resenha','${theme}')`);
+    for (const viewport of theme === 'pipoca' ? sizes : [sizes[1], sizes[3]]) {
       await size(...viewport);
       await measure('entrada', ['#home-name', '#home-color', '#join-addr', '#btn-join'], '#home');
     }
   }
-  await ev(`applyTheme('resenha')`);
+  await ev(`applyTheme('resenha','pipoca')`);
   await size(...sizes[0]);
   await click('#home-profile-d summary');
   await enter(link);
@@ -364,20 +350,16 @@ app.whenReady().then(async () => {
   const setTheme = async theme => {
     await settings();
     await click('#st-tab-aparencia');
-    await click(`[data-web-theme=${theme}]`);
-    await wait(`document.documentElement.dataset.tk === '${theme}'`);
-    const labels = await ev(`({
-      titles:[...document.querySelectorAll('${modal} .settings-row-title')].map(x => x.textContent),
-      note:document.querySelector('${modal} .web-theme-note')?.textContent || '',
-      colorOnly:[...(document.querySelector('${modal} .web-theme-note')?.closest('.settings-row').querySelectorAll('[data-web-theme]') || [])].map(x => x.dataset.webTheme),
-      skinActive:window.ResenhaSkins?.active || null,
+    await click(`[data-palette=${theme}]`);
+    await wait(`document.documentElement.dataset.palette === '${theme}'`);
+    const state = await ev(`({
+      choices:[...document.querySelectorAll('${modal} [data-palette]')].map(x=>x.dataset.palette),
+      selected:document.querySelector('${modal} [data-palette][aria-pressed=true]')?.dataset.palette,
       roomMap:!!document.querySelector('#web-nav [data-mobile-pane=call]')
     })`);
-    assert.ok(labels.titles.includes('Variantes de cor'), 'temas de sala inteira devem aparecer como variantes de cor');
-    assert.match(labels.note, /mudam só as cores/);
-    assert.deepEqual(labels.colorOnly.sort(), ['ape', 'caderno', 'mergulho', 'sintonia']);
-    assert.equal(labels.skinActive, null, 'no celular a sala inteira do tema não monta');
-    assert.ok(labels.roomMap, 'a navegação do celular continua a mesma');
+    assert.deepEqual(state.choices, ['auto', ...palettes]);
+    assert.equal(state.selected, theme);
+    assert.ok(state.roomMap);
     await back(modal);
   };
   if (regression) {
@@ -431,8 +413,10 @@ app.whenReady().then(async () => {
     r.renderCall();
   })()`);
   await wait(`!!document.querySelector('#call [data-full]')`);
-  for (const theme of themes) {
-    if (theme !== 'resenha') await setTheme(theme);
+  for (const theme of palettes) {
+    // Cada ciclo abre e volta por várias folhas. Espaçar as navegações evita o limite do Chromium.
+    await delay(3000);
+    if (theme !== 'pipoca') await setTheme(theme);
     for (const viewport of [sizes[1], sizes[3]]) {
       await size(...viewport);
       await pane('sidebar');
@@ -448,7 +432,7 @@ app.whenReady().then(async () => {
       await back('#ctx-menu:not(.hidden):not([inert])');
       await settings();
       await click('#st-tab-aparencia');
-      await measure('temas', ['#web-motion', '[data-web-theme]', `${modal} [data-close]`], modal);
+      await measure('paletas', ['#web-motion', '[data-palette]', `${modal} [data-close]`], modal);
       await click('[data-settings-back]'); await click('#st-tab-perfil');
       await measure('perfil', ['#web-name', '#web-color', `${modal} [data-close]`], modal);
       await back(modal);
@@ -466,13 +450,13 @@ app.whenReady().then(async () => {
       await chooseFiles(doc);
       await wait(`!!document.querySelector('#pending-files .rm')`);
       await measure('anexo pendente', ['#btn-attach', '#pending-files .rm', '#btn-send'], '#composer');
-      if (theme === 'resenha') await shot(`anexo-pendente-${viewport[0]}`);
+      if (theme === 'pipoca') await shot(`anexo-pendente-${viewport[0]}`);
       await click('#pending-files .rm');
       await measure('anexos enviados', ['.att-img', '.att-file .att-dl'], '.atts');
       await click('.att-img');
       await wait(`document.querySelector('.lightbox img')?.naturalWidth === 192`);
       await measure('visualização do anexo', ['.lightbox-download'], '.lightbox');
-      if (theme === 'resenha') await shot(`anexo-aberto-${viewport[0]}`);
+      if (theme === 'pipoca') await shot(`anexo-aberto-${viewport[0]}`);
       await click('.lightbox img');
       const keyboardHeight = viewport[1] === 844 ? 510 : 220;
       await ev(`(() => {
@@ -499,11 +483,11 @@ app.whenReady().then(async () => {
       await click(peerTile);
       await wait(`!!document.querySelector('.person-dialog .m-person button')`);
       await measure('cartão de pessoa (Call)', ['.m-person input[type=range]', '.m-person button', '.person-dialog [data-close]'], '.person-dialog');
-      if (theme === 'resenha') await shot(`pessoa-${viewport[0]}`);
+      if (theme === 'pipoca') await shot(`pessoa-${viewport[0]}`);
       await click('.m-person button');
       await wait(`!!document.querySelector('.dm-panel #dm-input')`);
       await measure('DM', ['#dm-input', '#dm-compose button', '#dm-favorite', '.dm-panel [data-close]'], '.dm-panel');
-      if (theme === 'resenha') await shot(`dm-${viewport[0]}`);
+      if (theme === 'pipoca') await shot(`dm-${viewport[0]}`);
       await back('.dm-panel');
       await measure('call / miniatura da live', ['#cc-mute', '#cc-deafen', '#cc-leave', '#web-audio-options', '#pips [data-full]'], '#call');
       await click('#pips .tile.is-screen');
@@ -525,10 +509,10 @@ app.whenReady().then(async () => {
   if (process.env.RESENHA_MOBILE_EVIDENCE) fs.writeFileSync(process.env.RESENHA_MOBILE_EVIDENCE, JSON.stringify({samples, keyboards, safe, issues}, null, 2));
   const controls = samples.flatMap(s => s.controls);
   const fields = controls.filter(([, , , font]) => font !== null);
-  console.log(`Layout: ${samples.length} telas, ${controls.length} alvos (mín. ${Math.min(...controls.map(([, w, h]) => Math.min(w, h))).toFixed(3)} px), ${fields.length} campos (mín. ${Math.min(...fields.map(([, , , font]) => font))} px), ${samples.filter(s => s.decoration).length} recortes decorativos`);
+  console.log(`Layout: ${samples.length} telas, ${controls.length} alvos (mín. ${Math.min(...controls.map(([, w, h]) => Math.min(w, h))).toFixed(3)} px), ${fields.length} campos (mín. ${Math.min(...fields.map(([, , , font]) => font))} px)`);
   assert.equal(issues.length, 0, '\n' + issues.join('\n'));
-  assert.ok(samples.some(s => s.theme === 'vidro' && s.decoration), 'a varredura deve conferir o canvas recortado do Vidro');
-  console.log('PASS: 6 temas, Sala/Call/Chat/DM/pessoa/anexos/Live, alvos ≥44, campos ≥16, teclado e bordas simulados, Voltar');
+  for (const key of palettes) assert.ok(samples.some(s => s.theme === key));
+  console.log('PASS: 9 paletas, Sala/Call/Chat/DM/pessoa/anexos/Live, alvos ≥44, campos ≥16, teclado e bordas simulados, Voltar');
 }).then(() => finish(0), e => { console.error(e); return finish(1); });
 
 async function finish(code) {

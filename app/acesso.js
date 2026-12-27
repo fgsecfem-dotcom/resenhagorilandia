@@ -61,33 +61,6 @@
     e.preventDefault(); if (to !== i) { setCurrent(list[to]); list[to].focus(); }
   }
 
-  const skinGroups = [
-    ['.ap-rooms', '.ap-room-tile'], ['.ap-walls', '.ap-wall'], ['.cd-voice', '.cd-rib:not(.cd-home)'],
-    ['.cd-text', '.cd-rib'], ['.sn-rows', '.sn-row'], ['.sn-tune', '.sn-tune-button'],
-    ['.mg-voice-list', '.mg-voice-row'], ['.mg-chat-tabs', '.mg-text-tab'],
-  ];
-  const current = new WeakMap();
-  function skinItems(group, selector) {
-    const all = $$(selector, group), items = all.filter(el => !el.disabled && !el.hidden);
-    const chosen = items.includes(current.get(group)) ? current.get(group) : items.find(el => el.matches('[aria-current]:not([aria-current="false"])')) || items[0];
-    for (const el of all) el.tabIndex = el === chosen ? 0 : -1;
-    current.set(group, chosen);
-    return items;
-  }
-  function syncSkinChannels(root) {
-    for (const [sel, item] of skinGroups) for (const group of $$(sel, root)) skinItems(group, item);
-  }
-  function skinNav(e) {
-    if (e.defaultPrevented || !['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
-    const pair = skinGroups.find(([sel, item]) => e.target.matches?.(item) && e.target.closest(sel));
-    if (!pair) return;
-    const group = e.target.closest(pair[0]), items = skinItems(group, pair[1]).filter(visible), at = items.indexOf(e.target);
-    if (at < 0) return;
-    const delta = ['ArrowUp', 'ArrowLeft'].includes(e.key) ? -1 : 1;
-    const to = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (at + delta + items.length) % items.length;
-    e.preventDefault(); current.set(group, items[to]); skinItems(group, pair[1]); items[to].focus();
-  }
-
   const controls = (el) => $$('button, a[href], input, textarea, select, [tabindex]', el).filter(visible);
   function cycle(el, e, delta, items = controls(el)) {
     e.preventDefault();
@@ -148,10 +121,9 @@
     for (const list of $$('#voice-channels, #text-channels, #online-users')) observer.observe(list, { childList: true });
     decorate();
     document.addEventListener('keydown', onChannelKey);
-    document.addEventListener('keydown', skinNav, true);
     document.addEventListener('focusin', (e) => { focusKey = e.target.matches?.(ITEMS) ? keyOf(e.target) : ''; if (focusKey) setCurrent(e.target); });
     document.addEventListener('pointerdown', (e) => { if (!e.target.closest?.(ITEMS)) focusKey = ''; }, true);
   }
-  window.ResenhaA11y = { decorate, syncSkinChannels, controls, cycle, originFor, restore, contextMenu, announce, replaceLog };
+  window.ResenhaA11y = { decorate, controls, cycle, originFor, restore, contextMenu, announce, replaceLog };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

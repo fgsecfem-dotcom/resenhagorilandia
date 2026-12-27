@@ -35,7 +35,7 @@ Os testes ficam em `test/`. A lista oficial é a do script `test` do `package.js
 - Os nomes `resenha.exe.sig` e os outros da lista `roots` em `update-manager.js` precisam bater com o pacote. Se mudar o pacote, atualize essa lista.
 
 ## Armadilhas (o código não deixa óbvio)
-- Temas: a escolha usa `VISIBLE_THEMES` (12). `THEMES` inclui os antigos e `RETIRED_THEMES` converte nome antigo em novo. Nunca conte nem teste temas por `THEMES`.
+- Aparência usa o Resenha com Automático e nove cores em `RESENHA_PALETTES`. Preserve a migração de escolhas antigas em `RETIRED_THEMES` e `RETIRED_PALETTES`.
 - Testes: só os do script `test` do `package.json` são oficiais. Há dezenas de outros arquivos em `test/` fora da lista (antigos ou manuais): não rode todos e não trate falha neles como regressão.
 - Sem Node na máquina: rode `sh tools/test.sh`. Ele usa o Electron como Node (`ELECTRON_RUN_AS_NODE`; escolha qual com `RESENHA_NODE`). Apague essa variável antes de abrir o app.
 - `--profile=X` liga o `TEST_MODE`: várias instâncias, sem bandeja, fechar sai de verdade, atualização desligada (religue com `RESENHA_TEST_UPDATE=1`).

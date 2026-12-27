@@ -1,251 +1,235 @@
-/* Resenha 1.6 · Sala com call. Flush panels, call first, conversation as a drawer.
-   Uses theme tokens from themes.js; ids and classes are client.js / room-ui.js contracts. */
-.sr-only { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+#call { display:flex; flex-direction:column; flex:1; position:relative; min-width:0; min-height:0; overflow:hidden }
+.pane-header { flex:none; min-height:var(--toolbar); display:flex; align-items:center; padding:0 16px; gap:10px; border-bottom:1px solid var(--line3) }
+.pane-heading { display:flex; align-items:baseline; flex:1; gap:10px; min-width:0 }
+.pane-heading > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#call-title,#chat-title { font-size:15px; font-weight:600 }
+#call-count { flex:none }
+#main[data-right-open=false] #call .pane-header { padding-right:max(16px,var(--caption)) }
+.chat-toggle { display:grid;place-items:center; width:32px; height:30px; position:relative; flex:none }
+#main[data-right-open=true] .chat-toggle { background:var(--active); color:var(--link) }
+.chat-toggle .chat-badge { position:absolute; right:-4px; top:-4px; font-size:11px; background:var(--accent); color:var(--on-accent); min-width:16px; border-radius:8px }
+#call-stage { min-height:0; flex:1; display:flex; flex-direction:column; padding:12px; overflow:hidden }
+.call-empty { width:min(100%,620px); margin:4vh auto auto; overflow:auto }
+.vc-card { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:3px 16px; padding:16px 12px; border-bottom:1px solid var(--line); align-items:center; cursor:pointer }
+.vc-card:hover { background:var(--bg-side) }
+.vc-name { display:flex;align-items:center;gap:7px; font-weight:600; font-size:15px; overflow-wrap:anywhere }
+.vc-card .avatars { display:flex; grid-area:1/2/3 }
+.vc-card .avatar { width:26px;height:26px;margin-left:-5px }
+.vc-card .muted { grid-column:1; padding-left:25px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.vc-card .btn { grid-area:1/3/3 }
+.grid { flex: 1; min-height: 0; display: grid; gap: 8px; align-content: center; justify-content: center; }
+.tile { position: relative; background: var(--bg-side); border-radius: 10px; overflow: hidden; display: flex; align-items: center; justify-content: center; aspect-ratio: 16/9; cursor: pointer; min-width: 0; min-height: 0; }
+.tile .avatar { width: 80px; height: 80px; font-size: 32px; }
+.tile .label { position: absolute; left: 10px; bottom: 10px; background: #101013df; color: #fff; padding: 3px 8px; border-radius: 6px; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 20px); }
+.tile .label span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .label .ic { color: var(--red); }
+.tile video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+.tile-body { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+.grid .tile { aspect-ratio: auto; width: 100%; height: 100%; min-height: 0; }
+.grid .tile .tile-body { position: absolute; inset: 0; }
+.tile.is-screen { background: #000; }
+.tile .tile-tools { position: absolute; right: 10px; top: 10px; display: flex; gap: 6px; opacity: 0; transition: opacity .15s; }
+.tile:not(.is-screen):is(:hover,:focus-within) .tile-tools { opacity: 1; }
+.tile-tools button { background: #000a; border: 0; border-radius: 6px; width: 32px; height: 32px; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.tile-tools button:hover { background: #000d; }
+.tile .live { position: absolute; left: 10px; top: 10px; }
+.focus-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.focus-main { flex: 1; min-height: 0; display: flex; }
+.focus-main .tile { width: 100%; height: 100%; aspect-ratio: auto; }
+.focus-strip { height: 110px; display: flex; gap: 10px; justify-content: center; flex: none; }
+.focus-strip .tile { height: 100%; width: auto; }
+#pips { position: absolute; right: 16px; bottom: 96px; display: flex; flex-direction: column; gap: 10px; z-index: 5; }
+#pips .tile { height:auto; aspect-ratio: auto; box-shadow: 0 6px 20px #000c; border: 1px solid #ffffff1a; cursor: zoom-in; }
+#pips .tile .live { top: 6px; left: 6px; font-size: 11px; }
+#pips .tile .label { bottom: 6px; left: 6px; font-size: 11px; padding: 2px 6px; }
+#pips .tile .tile-tools button { width: 26px; height: 26px; }
+.tile[draggable=true] { cursor: grab; }
+.tile-dragging { opacity: .4; }
+.tile-over { outline: 3px dashed var(--blurple); outline-offset: -3px; }
 
-#main { padding: 0; gap: 0; background: var(--bg-rail); }
-#main > .splitter { width: 1px; margin: 0; background: var(--line); cursor: col-resize; position: relative; }
-#main > .splitter::after { content: ''; position: absolute; inset: 0 -4px; }
-#main > .splitter:hover, #main > .splitter.drag, #main > .splitter:focus-visible { background: var(--link); }
+/* Miniatura da tela em qualquer canto */
+#pips { right: auto; bottom: auto; }
+#pips[data-corner=br] { right: 16px; bottom: 96px; }
+#pips[data-corner=bl] { left: 16px; bottom: 96px; }
+#pips[data-corner=tr] { right: 16px; top: 64px; }
+#pips[data-corner=tl] { left: 16px; top: 64px; }
+#pips .tile { cursor: move; }
+#pips.moving .tile { cursor: grabbing; opacity: .85; }
+#call .tile:not(.is-screen) .tile-tools:has(.watch-chip) { top: 4px; right: 4px; opacity: 1; }
+#call .tile .watch-chip { display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: auto; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg-float); color: var(--text-hi); white-space: nowrap; font-size: 11px; font-weight: 600; }
+#call .tile button.watch-chip:hover { background: var(--active); }
+#call .tile .watch-seal { pointer-events: none; }
+#call .tile button.watch-chip::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--red); }
+#call .tile.is-screen .live-exit-label { white-space: nowrap; }
+#call .focus-strip { --strip-h: 96px; width: min(100%, var(--live-w, 100%)); align-self: center; height: var(--strip-h); gap: 8px; justify-content: safe center; overflow: auto hidden; scrollbar-width: thin; }
+#call .focus-strip > .tile { flex: 1 0 122px; max-width: 158px; }
+@media (height < 720px) {
+  #call .focus-strip { --strip-h: 80px; }
+  #call .focus-strip > .tile { flex-basis: 100px; max-width: 128px; }
+}
 
-/* ---------- Sidebar ---------- */
-#sidebar, #sidebar.first-pane { width: var(--side-w, 264px); border-radius: 0; border: 0; background: var(--bg-side); }
-/* Server row: one thin line of server dots, then "+" and home. */
-#sidebar .server-row { display: flex; align-items: center; gap: 6px; padding: 12px 12px 2px; overflow-x: auto; scrollbar-width: none; }
-#sidebar .server-row::-webkit-scrollbar { display: none; }
-#sidebar .server-row.hidden { display: none; }
-#sidebar .server-dot { position: relative; width: 30px; height: 30px; min-width: 30px; padding: 0; border: 0; border-radius: 9px; background: var(--dot, var(--bg-panel)); color: #fff; font: inherit; font-size: 12px; font-weight: 800; display: grid; place-items: center; cursor: pointer; transition: border-radius .15s, box-shadow .15s; }
-#sidebar .server-dot img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
-#sidebar .server-dot:hover { border-radius: 12px; }
-#sidebar .server-dot.active { box-shadow: 0 0 0 2px var(--bg-side), 0 0 0 4px var(--text-hi); }
-#sidebar .server-dot:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--bg-side), 0 0 0 4px var(--link); }
-#sidebar .server-dot.ghost { background: transparent; color: var(--muted); border: 1px dashed var(--line); }
-#sidebar .server-dot.ghost:hover { color: var(--text-hi); border-color: var(--muted); }
-#sidebar .server-dot.home { margin-left: auto; border: 0; }
-#sidebar .server-dot.home:hover { background: var(--hover); }
-#sidebar .server-fav { position: absolute; right: -4px; bottom: -4px; width: 14px; height: 14px; border-radius: 50%; display: grid; place-items: center; background: var(--bg-side); color: #fbbf24; }
-#sidebar .server-fav svg { fill: currentColor; stroke: none; }
-.desktop-app #sidebar .server-row:not(.hidden) + .side-brand { min-height: 52px; padding-top: 6px; }
-#sidebar .server-row:not(.hidden) ~ #room-menu { top: 104px; }
-.os-darwin #sidebar .server-row { padding-left: 78px; } /* room for the macOS traffic lights */
-.os-darwin #sidebar .server-row:not(.hidden) + .side-brand { padding-top: 6px; }
-#sidebar .side-brand { display: flex; align-items: center; gap: 10px; padding: 16px 14px 12px; border: 0; }
-#sidebar .side-brand > img { width: 38px; height: 28px; object-fit: contain; flex: none; }
-#sidebar .side-room { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-#sidebar #room-header { height: auto; margin: 0; padding: 2px 4px; border: 0; border-radius: 8px; background: transparent; display: flex; align-items: center; gap: 6px; cursor: pointer; }
-#sidebar #room-header:hover { background: var(--hover); }
-#sidebar #room-header:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-#sidebar #room-name { font-size: 16px; font-weight: 800; letter-spacing: -.01em; color: var(--text-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#sidebar #room-header .chev { font-size: 11px; color: var(--muted); }
-#sidebar #room-sub { padding: 0 4px; font-size: 12px; color: var(--muted); }
-#room-menu { top: 64px; left: 14px; right: 14px; }
-#sidebar .side-actions { display: flex; gap: 8px; padding: 0 14px 14px; border-bottom: 1px solid var(--line); }
-#sidebar .code-chip { flex: 1; min-width: 0; height: 36px; padding: 0 8px; display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-panel); color: var(--text-hi); font: inherit; font-size: 13px; font-weight: 700; letter-spacing: .04em; white-space: nowrap; cursor: pointer; }
-#sidebar .code-chip span { overflow: hidden; text-overflow: ellipsis; }
-#sidebar #sidebar-toggle { width: 30px; min-width: 30px; min-height: 30px; height: 30px; font-size: 18px; border-radius: 8px; background: transparent; border: 0; color: var(--muted); }
-#sidebar #sidebar-toggle:hover { background: var(--hover); color: var(--text-hi); }
-#sidebar .code-chip:hover { border-color: var(--link); }
-#sidebar .code-chip .ic { color: var(--muted); flex: none; }
-#sidebar .code-chip.hidden + #btn-invite { flex: 1; }
-#sidebar #btn-invite { height: 36px; min-height: 36px; padding: 0 12px; border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 700; width: auto; background: var(--blurple); color: #fff; border: 0; }
-#sidebar #btn-invite:hover { background: var(--blurple-h); }
+/* Voz é gente: círculo, nome embaixo e anel de fala, sem fundo de vídeo. */
+.desktop-app .grid { display: flex; flex-wrap: wrap; align-content: safe center; justify-content: center; align-items: center; gap: 8px; overflow-y: auto; scrollbar-width: thin; }
+.desktop-app .grid > .tile.is-voice { flex: 0 0 var(--cell-w, 144px); width: var(--cell-w, 144px); height: var(--cell-h, 112px); --voice-size: var(--av, 56px); }
+.tile.is-voice { display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 24px 4px 4px; background: transparent; box-shadow: none; overflow: visible; }
+.tile.is-voice::after { content: none; }
+.tile.is-voice .tile-body { position: static; flex: none; width: auto; height: auto; }
+.tile.is-voice .avatar { width: var(--voice-size, 64px); height: var(--voice-size, 64px); font-size: calc(var(--voice-size, 64px) * .35); border-radius: 50%; transform: none; }
+.tile.is-voice .avatar { --speaking-ring: 0 0 0 2px var(--bg-rail), 0 0 0 4px var(--green); }
+.tile.is-voice .label { position: static; max-width: calc(100% - 8px); padding: 0; background: transparent; color: var(--text-hi); backdrop-filter: none; white-space: nowrap; }
+#call #call-stage .focus-main > .tile.is-voice { --voice-size: min(38cqh, 224px); }
+#call #call-stage .focus-strip > .tile.is-voice { --voice-size: 40px; }
+#call #call-stage .focus-strip > .tile.is-voice .label { font-size: 12px; }
+@media (height < 720px) {
+  #call #call-stage .focus-strip > .tile.is-voice { --voice-size: 32px; }
+}
 
-#sidebar #channels { padding: 6px 10px 14px; }
-#sidebar .cat { padding: 14px 8px 6px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; justify-content: space-between; }
-#sidebar .cat-add { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 8px; color: var(--muted); }
-#sidebar .cat-add:hover { background: var(--hover); color: var(--text-hi); }
-#sidebar .channel { min-height: 38px; padding: 8px 10px; margin-bottom: 2px; border-radius: 10px; gap: 10px; font-size: 14px; font-weight: 600; color: var(--muted); border: 0; }
-#sidebar .channel:hover { background: var(--hover); color: var(--text-hi); }
-#sidebar .channel.active { background: var(--accent-soft); color: var(--text-hi); font-weight: 700; }
-#sidebar .channel.active .ic { color: var(--link); }
-#sidebar .channel.unread { color: var(--text-hi); }
-#sidebar .channel.voice.connected { background: color-mix(in srgb, var(--green) 14%, transparent); color: var(--text-hi); font-weight: 700; }
-#sidebar .channel.voice.connected .ic { color: var(--green); }
-#sidebar .channel .timer { font-family: inherit; font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 600; color: var(--muted); }
-#sidebar .channel.voice.connected .timer { color: var(--green); }
-#sidebar .voice-users { margin: 2px 0 6px 22px; padding: 0 0 0 10px; border-left: 1px solid var(--line); }
-#sidebar .vu, #sidebar .ou { padding: 5px 4px; font-size: 13px; border-radius: 8px; gap: 8px; }
-#sidebar .vu:hover, #sidebar .ou:hover { background: var(--hover); }
-#sidebar .vu .avatar, #sidebar .ou .avatar { width: 24px; height: 24px; font-size: 11px; }
-#sidebar .vu .avatar { --speaking-ring: 0 0 0 2px var(--bg-side), 0 0 0 4px var(--speak, var(--green)); }
-#sidebar .tag { font-size: 11px; font-weight: 800; letter-spacing: .04em; border-radius: 6px; padding: 1px 6px; background: var(--accent-soft); color: var(--link); }
-#sidebar .live { font-size: 11px; font-weight: 800; letter-spacing: .04em; border-radius: 6px; padding: 2px 6px; background: #dc2626; color: #fff; }
-#sidebar .friend-row { border-radius: 10px; font-size: 13px; }
+/* Câmera ligada: quadro 16:9 no lugar do avatar. Quem está sem câmera continua em círculo. */
+#call .tile.has-camera { background: #000; border-radius: var(--group); }
+#call .tile.has-camera video { object-fit: cover; }
+#call .tile.has-camera video.mirror { transform: scaleX(-1); }
+#call .focus-main > .tile.has-camera { background: transparent; }
+#call .focus-main > .tile.has-camera video { object-fit: contain; background: transparent; }
+#call .focus-strip > .tile.has-camera { border-radius: 8px; }
+.focus-strip > .tile.has-camera .label { left: 6px; bottom: 6px; max-width: calc(100% - 12px); padding: 2px 7px; border-radius: 6px; font-size: 12px; transform: none; }
+.vu .st { align-items: center; }
+.desktop-app .grid > .tile.has-camera { flex: 0 0 var(--cell-w); width: var(--cell-w); height: var(--cell-h); }
+.web-viewer #call #call-stage .grid:has(.has-camera) { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); align-items: center; }
+.web-viewer #call #call-stage .grid > .tile.has-camera { width: 100%; height: auto; aspect-ratio: 16 / 9; }
 
-/* Connection line above the user row; the dock holds the call controls. */
-#sidebar #voice-panel { margin: 0; padding: 10px 14px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; }
-#sidebar #voice-panel .vp-buttons { display: none; }
-#sidebar #voice-panel .vp-top { margin: 0; }
-#sidebar #vp-title { font-size: 13px; font-weight: 700; }
-#sidebar #vp-sub { font-size: 12px; color: var(--muted); }
-#sidebar #user-panel { height: auto; min-height: 60px; padding: 10px 12px; border-top: 1px solid var(--line); background: transparent; gap: 8px; }
-#sidebar #user-panel .icon-btn { width: 34px; height: 34px; min-width: 34px; flex: none; display: grid; place-items: center; border-radius: 10px; color: var(--icon); }
-#sidebar #user-panel .icon-btn:hover { background: var(--hover); color: var(--text-hi); }
-#sidebar #user-panel .icon-btn.off { background: color-mix(in srgb, #dc2626 18%, transparent); color: #f87171; }
-html.light #sidebar #user-panel .icon-btn.off { color: #b91c1c; }
-#sidebar #user-panel .icon-btn svg { width: 18px; height: 18px; }
-#sidebar #up-name { font-size: 13px; font-weight: 700; color: var(--text-hi); }
-#sidebar #up-sub { font-size: 12px; color: var(--muted); }
-#sidebar #up-avatar { width: 36px; height: 36px; font-size: 13px; }
+/* A ação acompanha o nome, sem cobrir o círculo nem criar uma moldura para a pessoa. */
+.tile.is-voice:has(.live-join) { padding: 4px; }
+.grid:has(.live-join) > .tile.is-voice { --voice-size: clamp(24px, var(--cell-h, 112px) - 84px, var(--av, 56px)); }
+.grid:has(.live-join) > .tile.is-voice:not(:has(.live-join)) { padding-block: 4px 52px; }
+#call #call-stage .tile.is-voice .tile-tools:has(.live-join) { position: static; justify-content: center; width: 100%; }
+#call #call-stage .tile.is-voice button.live-join {
+  flex: 0 1 156px; width: auto; height: auto; min-height: 44px; padding: 4px 12px; gap: 7px;
+  border: 1px solid var(--link); border-radius: 12px; background: var(--accent); color: var(--on-accent);
+  font-size: 14px; font-weight: 600; line-height: 1.15;
+  transition: scale 120ms var(--ease-out);
+}
+#call #call-stage .tile.is-voice button.live-join .ic { flex: none; fill: currentColor; }
+#call #call-stage .tile.is-voice button.live-join:hover { box-shadow: inset 0 0 0 1px var(--on-accent); }
+#call #call-stage .tile.is-voice button.live-join:active { scale: .97; }
+html.reduce-motion #call #call-stage .tile.is-voice button.live-join { transition: none; scale: none; }
+#call #call-stage .focus-strip > .tile.is-voice:has(.live-join) { flex-basis: 128px; --voice-size: 32px; }
+#call #call-stage .focus-strip .tile.is-voice button.live-join { min-height: 32px; gap: 5px; padding-inline: 7px; font-size: 13px; }
+#call #call-stage .focus-strip .tile.is-voice button.live-join:active { scale: none; }
+#call #call-stage .focus-strip .tile.is-voice button.live-join .ic { width: 13px; height: 13px; }
+@media (height < 720px) {
+  #call #call-stage .focus-strip > .tile.is-voice:has(.live-join) { --voice-size: 24px; gap: 2px; padding-block: 2px; }
+}
+/* Nota única e não modal; não participa da altura do palco. */
+#perf-note { position: absolute; z-index: 4; right: 16px; bottom: 92px; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 32px); padding: 4px 4px 4px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-float); color: var(--text); font-size: 12px; }
+#perf-note.fixed { position: fixed; z-index: 60; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); max-width: none; flex-wrap: wrap; justify-content: flex-end; padding: 8px 8px 8px 12px; }
+#perf-note.fixed span { flex: 1 1 100%; }
+#perf-note span { line-height: 1.3; }
+#perf-note button { min-height: 28px; padding: 0 8px; white-space: nowrap; }
+.mute-tag { order: 2; flex: none; padding: 1px 6px; border-radius: 8px; background: color-mix(in srgb, #dc2626 18%, transparent); font-size: 11px; font-weight: 600; }
+/* Leitura de voz: o símbolo distingue o caminho sem depender da cor. */
+.voice-quality { display: inline-flex; align-items: center; gap: .25em; flex: none; white-space: nowrap; font-size: 11px; line-height: 1.3; font-weight: 600; font-variant-numeric: tabular-nums; }
+.voice-quality[hidden] { display: none; }
+.voice-quality::before { font-weight: 600; }
+.voice-quality[data-state="direct"]::before { content: '↔'; }
+.voice-quality[data-state="relay"]::before { content: '↪'; }
+.voice-quality[data-state="bad"]::before { content: '!'; }
+.tile .voice-quality { font-weight:500; color:var(--muted) }
+.tile.has-camera .voice-quality { color:inherit }
+.voice-users .voice-quality { margin-left: 3px; }
 
-/* ---------- Call ---------- */
-#call { border: 0; border-radius: 0; background: var(--bg-rail); min-width: 320px; }
-#call .pane-header { height: auto; min-height: 64px; padding: 14px 20px 10px; border: 0; gap: 12px; }
-#call .pane-heading { gap: 2px; }
-#call #call-title { font-size: 20px; font-weight: 800; letter-spacing: -.02em; color: var(--text-hi); }
-#call #call-count { padding: 0; background: none; border-radius: 0; font-size: 13px; color: var(--muted); }
-#call .chat-toggle { margin-left: auto; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-side); color: var(--text); cursor: pointer; }
-#call .chat-toggle:hover { background: var(--hover); }
-#main[data-right-open=true] #call .chat-toggle { background: var(--accent-soft); color: var(--link); border-color: transparent; }
-#call #call-stage { padding: 4px 20px 12px; gap: 14px; }
-
-#call .tile { border-radius: 22px; background: var(--bg-side); border: 0; box-shadow: none; }
-/* Avatars scale with the tile so small windows never clip them. */
-#call .grid > .tile:not(.is-screen), #call .focus-strip > .tile { container-type: size; }
-#call .tile:not(.is-screen) .avatar { width: min(96px, 46cqh, 40cqw); height: min(96px, 46cqh, 40cqw); font-size: min(32px, 15cqh); font-weight: 800; box-shadow: none; }
-#call .tile .label, html.light #call .tile .label { left: 14px; bottom: 12px; padding: 6px 10px; border: 0; border-radius: 10px; background: rgba(8, 9, 12, .72); color: #fff; font-size: 13px; font-weight: 700; }
-#call .tile .label .ic { color: #fca5a5; }
-#call .tile.is-screen { background: #000; }
-#call .focus-strip .tile .avatar { width: 44px; height: 44px; font-size: 16px; }
-#call .stream-invite { background: var(--bg-side); }
-#call .stream-invite .btn.primary { min-height: 40px; padding: 0 16px; border-radius: 12px; font-size: 14px; font-weight: 700; }
-
-#call .call-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; height: 100%; text-align: center; }
-#call .call-empty h2 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.02em; color: var(--text-hi); }
-#call .vc-cards { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; }
-#call .vc-card { width: 240px; padding: 20px; border-radius: 20px; background: var(--bg-side); border: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 12px; cursor: pointer; }
-#call .vc-card:hover { border-color: var(--link); }
-#call .vc-card .vc-name { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: var(--text-hi); }
-#call .vc-card .btn.green { min-height: 40px; padding: 0 22px; border-radius: 12px; font-size: 14px; font-weight: 700; background: var(--green); color: #06210f; border: 0; }
-html.light #call .vc-card .btn.green { color: #fff; }
-
-/* Dock */
-#call #call-controls { margin: 4px auto 18px; padding: 10px; gap: 10px; border: 1px solid var(--line); border-radius: 20px; background: var(--bg-side); box-shadow: none; }
-#call #call-controls .cc-btn { width: 52px; height: 52px; min-width: 52px; padding: 0; border-radius: 16px; border: 0; background: var(--bg-panel); color: var(--text-hi); display: grid; place-items: center; }
-#call #call-controls .cc-btn svg { width: 22px; height: 22px; }
-#call #call-controls .cc-btn:hover { background: var(--hover); transform: none; }
-#call #call-controls .cc-btn.on { background: var(--accent-soft); color: var(--link); }
-#call #call-controls .cc-btn.off { background: color-mix(in srgb, #dc2626 18%, var(--bg-panel)); color: #f87171; }
-html.light #call #call-controls .cc-btn.off { color: #b91c1c; }
-#call #call-controls .cc-btn.hidden { display: none; }
-#call #call-controls .cc-sep { width: 1px; height: 32px; margin: 0 2px; background: var(--line); }
-#call #call-controls #cc-leave { width: auto; padding: 0 20px; margin: 0; gap: 8px; display: flex; align-items: center; border-radius: 16px; border: 0; background: #dc2626; color: #fff; font-size: 14px; font-weight: 700; }
-#call #call-controls #cc-leave:hover { background: #b91c1c; }
-
-/* ---------- Conversation drawer ---------- */
-#chat { width: var(--chat-w, 360px); min-width: 300px; border: 0; border-radius: 0; background: var(--bg-side); }
-#chat .right-nav { gap: 4px; padding: 12px; border-bottom: 1px solid var(--line); }
-#chat .right-nav button { flex: 1; min-height: 38px; border-radius: 10px; border: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
-#chat .right-nav button[aria-pressed=true] { background: var(--bg-panel); color: var(--text-hi); font-weight: 700; }
-#chat .right-nav .right-close { flex: none; width: 38px; padding: 0; }
-#chat .pane-header { height: auto; min-height: 0; padding: 12px 16px 4px; border: 0; }
-#chat #chat-title { font-size: 15px; font-weight: 800; color: var(--text-hi); }
-#chat #chat-title::before { content: '# '; color: var(--link); }
-.chat-header-tools { display: flex; align-items: center; gap: 6px; min-width: 0; }
-#btn-chat-search { display: grid; place-items: center; flex: none; }
-.chat-search-dialog { width: min(520px, calc(100vw - 24px)); }
-.chat-search-dialog .chat-search-body { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-#chat-search-input { min-height: 44px; font-size: 16px; }
-.chat-search-status { margin: 8px 0 4px; }
-.chat-search-results { list-style: none; margin: 0; padding: 3px; min-height: 0; max-height: min(50dvh, 360px); overflow: auto; }
-.chat-search-results li + li { border-top: 1px solid var(--line); }
-.chat-search-results button { display: grid; gap: 3px; text-align: start; width: 100%; min-height: 44px; padding: 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text); overflow-wrap: anywhere; }
-.chat-search-results button:is(:hover,:focus-visible) { background: var(--active); }
-.search-result-meta { display: flex; flex-wrap: wrap; gap: 0 8px; color: var(--muted); font-size: 12px; }
-.search-result-meta b { color: var(--text-hi); }
-.search-result-excerpt { line-height: 1.4; }
-#chat .msg { padding: 3px 16px 3px 60px; }
-#chat .msg.head { margin-top: 14px; }
-#chat .msg .avatar { width: 34px; height: 34px; left: 16px; font-size: 12px; }
-#chat .msg .author { font-size: 13px; font-weight: 700; }
-#chat .msg .time { font-size: 12px; color: var(--muted); }
-#chat .msg .text { margin-top: 2px; padding: 0; border: 0; border-radius: 0; background: none; font-size: 14px; line-height: 1.5; color: var(--text); }
-#chat .msg:not(.head) .text { margin-top: 0; }
-#chat .msg:hover { background: var(--msg-hover); }
-#chat #composer { margin: 8px 16px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg-panel); }
-#chat #composer:focus-within { border-color: var(--link); box-shadow: 0 0 0 3px var(--accent-soft); }
-#chat .composer-row { padding: 6px 6px 6px 8px; align-items: flex-end; gap: 6px; }
-#chat #input { font-size: 14px; line-height: 1.5; padding: 7px 0; }
-#chat #btn-attach { width: 36px; height: 36px; color: var(--muted); }
-#chat .send-btn { width: 36px; height: 36px; min-width: 36px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--blurple); color: #fff; }
-#chat .send-btn:hover { background: var(--blurple-h); }
-
+.grid,.focus-wrap { min-width:0 }
+.focus-main { align-items:center; justify-content:center; overflow:hidden; container-type:size }
+.focus-main .tile.is-screen { flex:none; aspect-ratio:var(--live-ar,16/9) }
+.tile.is-screen { border-radius:6px; --focus:white }
+.tile.is-screen .tile-body { position:absolute;inset:0 }
+.tile.is-screen video { object-fit:contain }
+.tile.is-screen .live,.live-badge { background:var(--live-red); color:white; border-radius:4px; font-size:11px; font-weight:600; padding:2px 6px }
+.tile.is-screen .tile-tools { top:auto; bottom:10px; right:auto; left:50%; transform:translateX(-50%); align-items:center; max-width:calc(100% - 16px); width:max-content; padding:4px; border-radius:12px; background:#161618ed; color:white; pointer-events:none }
+.tile.is-screen:is(.controls-visible,:focus-within) .tile-tools { opacity:1;pointer-events:auto }
+.tile.is-screen .tile-tools button { background:transparent; padding:6px; gap:6px; flex:none; width:auto; min-width:32px; color:white }
+.tile.is-screen .tile-tools button:hover { background:#ffffff24 }
+.tile.is-screen:not(:fullscreen) .live-call-control,.streamer-name { display:none }
+.live-volume { display:flex; align-items:center; gap:6px; padding-inline:8px; font-size:12px; --edge:#aaa; --accent:white }
+.live-volume input { width:80px }
+.live-identity,.live-room { display:flex; align-items:center }
+.live-initial { display:grid; place-items:center }
+.tile.is-screen:fullscreen :is(.label,.live) { display:none }
+.live-meta{display:none}.tile.is-screen:fullscreen .live-meta{display:flex;position:absolute;top:24px;left:24px;right:24px;align-items:center;justify-content:space-between;gap:12px;z-index:6;transition:opacity 180ms}
+.tile.is-screen:fullscreen:not(.controls-visible) .live-meta,.tile.is-screen:fullscreen:not(.controls-visible) .tile-tools{opacity:0;pointer-events:none}.tile.is-screen:fullscreen .live-meta:focus-within,.tile.is-screen:fullscreen .tile-tools:focus-within{opacity:1;pointer-events:auto}
 /* ---------- Live em tela cheia ---------- */
 #call .tile.is-screen:fullscreen .live-meta { top: 20px; left: 24px; right: 24px; align-items: flex-start; justify-content: flex-start; gap: 14px; }
-#call .live-back { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 12px; border: 0; background: rgba(255,255,255,.1); color: #fff; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+#call .live-back { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 12px; border: 0; background: rgba(255,255,255,.1); color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 #call .live-back:hover { background: rgba(255,255,255,.18); }
 #call .live-back:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 #call .live-identity { gap: 10px; padding: 6px 14px 6px 6px; border: 0; border-radius: 14px; background: rgba(14,15,19,.8); color: #fff; }
-#call .live-initial { width: 36px; height: 36px; border: 0; border-radius: 50%; background: #3b82c4; color: #fff; font-size: 14px; font-weight: 800; }
+#call .live-initial { width: 36px; height: 36px; border: 0; border-radius: 50%; background: #3b82c4; color: #fff; font-size: 14px; font-weight: 600; }
 #call .live-who { display: flex; flex-direction: column; line-height: 1.25; }
-#call .live-who strong { font-size: 15px; font-weight: 800; }
+#call .live-who strong { font-size: 15px; font-weight: 600; }
 #call .live-sub { font-size: 12px; color: #c4c5d0; }
-#call .live-badge { border: 0; border-radius: 6px; padding: 3px 8px; background: #dc2626; color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .05em; }
+#call .live-badge { border: 0; border-radius: 6px; padding: 3px 8px; background: #dc2626; color: #fff; font-size: 11px; font-weight: 600; letter-spacing: .05em; }
 #call .live-people { margin-left: auto; display: flex; flex-direction: column; gap: 10px; }
 #call .live-people:empty { display: none; }
 #call .live-person { position: relative; width: 148px; height: 92px; border-radius: 16px; background: rgba(29,31,37,.92); display: flex; align-items: center; justify-content: center; }
-#call .live-face { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; font-weight: 800; color: #fff; background-size: cover; background-position: center; }
-#call .live-person-name { position: absolute; left: 10px; bottom: 8px; display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: #fff; }
+#call .live-face { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; font-weight: 600; color: #fff; background-size: cover; background-position: center; }
+#call .live-person-name { position: absolute; left: 10px; bottom: 8px; display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: #fff; }
 #call .live-muted { display: flex; color: #fca5a5; }
 
 #call .tile.is-screen:fullscreen .tile-tools { bottom: 28px; gap: 10px; padding: 10px; border: 1px solid rgba(255,255,255,.08); border-radius: 20px; background: rgba(20,22,28,.92); box-shadow: none; }
-#call .tile.is-screen:fullscreen .tile-tools button, html.light #call .tile.is-screen:fullscreen .tile-tools button { width: 48px !important; height: 48px !important; min-width: 48px; padding: 0; border: 0; border-radius: 14px; background: rgba(255,255,255,.08); color: #fff; }
+#call .tile.is-screen:fullscreen .tile-tools button, html.light #call .tile.is-screen:fullscreen .tile-tools button { width: 48px; height: 48px; min-width: 48px; padding: 0; border: 0; border-radius: 14px; background: rgba(255,255,255,.08); color: #fff; }
 #call .tile.is-screen:fullscreen .tile-tools button:hover { background: rgba(255,255,255,.16); }
 #call .tile.is-screen:fullscreen .tile-tools button svg { width: 20px; height: 20px; }
 #call .tile.is-screen:fullscreen .tile-tools [data-live-mic] { padding: 0; background: rgba(255,255,255,.08); color: #fff; border: 0; }
-#call .tile.is-screen:fullscreen .tile-tools .off { background: rgba(220,38,38,.22) !important; color: #fca5a5 !important; }
+#call .tile.is-screen:fullscreen .tile-tools .off { background: rgba(220,38,38,.22); color: #fca5a5; }
 #call .tile.is-screen:fullscreen .live-mic-name { display: none; }
 #call .tile.is-screen:fullscreen [data-live-mic] { order: 1; } #call .tile.is-screen:fullscreen [data-live-deafen] { order: 2; }
 #call .tile.is-screen:fullscreen .live-volume { order: 3; } #call .tile.is-screen:fullscreen [data-live-pause] { order: 4; }
 #call .tile.is-screen:fullscreen [data-full] { order: 5; } #call .tile.is-screen:fullscreen [data-stop] { order: 6; }
-#call .tile.is-screen:fullscreen .tile-tools [data-stop] { width: auto !important; padding: 0 18px; gap: 8px; background: #dc2626; color: #fff; font-size: 14px; font-weight: 700; }
+#call .tile.is-screen:fullscreen .tile-tools [data-stop] { width: auto; padding: 0 18px; gap: 8px; background: #dc2626; color: #fff; font-size: 14px; font-weight: 600; }
 #call .tile.is-screen:fullscreen .tile-tools [data-stop]:hover { background: #b91c1c; }
 #call .tile.is-screen:fullscreen .live-exit-label { font-size: 14px; margin: 0; }
 #call .tile.is-screen:fullscreen .live-volume { height: 48px; padding: 0 14px; gap: 10px; border: 0; border-radius: 14px; background: rgba(255,255,255,.08); color: #fff; }
 #call .tile.is-screen:fullscreen .live-volume input { width: 140px; accent-color: var(--link); }
 #call .tile.is-screen:fullscreen .live-volume output { min-width: 40px; text-align: right; font-size: 13px; color: #c4c5d0; }
 
-/* Live inside the room (not fullscreen): same family, smaller. */
-#call .tile.is-screen:not(:fullscreen) .tile-tools { border-radius: 16px; background: rgba(20,22,28,.9); }
-#call .tile.is-screen:not(:fullscreen) .tile-tools button { border-radius: 12px; }
-#call .tile.is-screen .streamer-name { display: none; } /* the tile label already names who is live */
-
-/* ---------- Desktop frame: inset rounded panels, one header line, window buttons in the last panel ---------- */
-/* Every top row is 60px tall starting 6px from the window edge, so its centre (36px) lines up with #win-controls. */
-.desktop-app #main { padding: 6px; }
-.desktop-app #main > .splitter { width: 6px; background: transparent; }
-.desktop-app #main > .splitter::before { content: ''; position: absolute; top: 12px; bottom: 12px; left: 2px; width: 2px; border-radius: 1px; background: transparent; }
-.desktop-app #main > .splitter:hover, .desktop-app #main > .splitter.drag, .desktop-app #main > .splitter:focus-visible { background: transparent; }
-.desktop-app #main > .splitter:hover::before, .desktop-app #main > .splitter.drag::before, .desktop-app #main > .splitter:focus-visible::before { background: var(--link); }
-.desktop-app #sidebar, .desktop-app #chat { border-radius: 12px; overflow: hidden; }
-.desktop-app #sidebar .side-brand { min-height: 60px; padding: 10px 14px; box-sizing: border-box; }
-.desktop-app #call .pane-header { height: 60px; min-height: 60px; padding: 0 14px; box-sizing: border-box; align-items: center; }
-.desktop-app #call #call-stage { padding-left: 14px; padding-right: 14px; }
-.desktop-app #chat .right-nav { height: 60px; padding: 0 12px; box-sizing: border-box; align-items: center; }
-/* One way to open the chat: the bubble shows only while the chat is closed. */
-#main[data-right-open=true] #call .chat-toggle { display: none; }
-/* Keep clear of the window buttons (Windows/Linux draw them top-right; macOS keeps its own top-left). */
-.os-win32 #main[data-right-open=true] #chat .right-nav, .os-linux #main[data-right-open=true] #chat .right-nav { padding-right: 112px; }
-.os-win32 #main:not([data-right-open=true]) #call .pane-header, .os-linux #main:not([data-right-open=true]) #call .pane-header { padding-right: 112px; }
-.os-darwin #sidebar .side-brand { padding-top: 34px; }
-
-@media (max-width: 760px) {
-  #call .live-people { display: none; }
-  #call .tile.is-screen:fullscreen .live-meta { top: 12px; left: 12px; right: 12px; flex-wrap: wrap; }
-  #call .live-back span { display: none; }
-  #call .tile.is-screen:fullscreen .live-volume input { width: 80px; }
+.tile .label .uname { color:inherit }
+.tile .label .ic { color:#ffa093 }
+.focus-strip > .tile { flex:none }
+#main[data-people-hidden=true] .focus-strip { display:none }
+#participants-toggle { flex:none; width:32px; height:30px; color:var(--icon) }
+#participants-toggle[aria-expanded=true] { background:var(--active); color:var(--link) }
+#pips:empty { display:none }
+#pips .tile.is-screen { aspect-ratio:var(--live-ar,16/9); width:min(200px,24vw) }
+#pips .tile.is-screen .tile-tools { left:auto;right:4px;bottom:4px;transform:none }
+#pips .tile.is-screen .tile-tools > :not([data-full]) { display:none }
+#call-controls { display:flex; align-self:center; align-items:center; flex:none; gap:8px; margin:10px auto 18px; padding:7px; background:var(--bg-float); border:1px solid var(--line2); border-radius:30px; box-shadow:0 5px 18px #0002 }
+.cc-btn { display:flex; align-items:center; justify-content:center; gap:7px; border-radius:50%; width:44px; height:44px; color:var(--text); background:var(--line2) }
+.light .cc-btn:where(:not(.on,.off)) { background:var(--line3) }
+.cc-btn:hover:enabled { background:var(--active) }
+.cc-btn.on:hover:enabled,.cc-btn.on { background:var(--accent); color:var(--on-accent) }
+.cc-btn.off:hover:enabled,.cc-btn.off { background:var(--text); color:var(--bg-main) }
+#cc-leave { background:var(--live-red); color:white; width:auto; border-radius:22px; padding:0 16px; font-weight:600 }
+#cc-leave:hover { background:#ac2520 }
+.cc-sep { height:24px; width:1px; background:var(--line2) }
+#cc-voice-help { background:transparent }
+@media (max-width:1100px),(max-height:620px) {
+  #cc-leave span { display:none }
+  #cc-leave { width:44px;padding:0 }
+  #call-controls { margin:5px auto 9px; gap:5px; padding:5px }
+  #call-stage { padding:6px }
 }
 
-@media (max-width: 1100px) and (min-width: 761px) {
-  #main { padding: 0; gap: 0; }
-  #sidebar { width: min(var(--side-w, 264px), 232px); }
-  #chat { width: min(var(--chat-w, 360px), 32vw); min-width: 260px; }
-  #call #call-controls .cc-btn { width: 46px; height: 46px; min-width: 46px; }
-}
-@media (max-width: 760px) {
-  /* Phones switch panes with the bottom tabs: no drawer toggle or close button. */
-  #call .chat-toggle, #chat .right-nav .right-close { display: none; }
-  #main { padding: 0 0 66px; }
-  #call #call-stage { padding: 4px 10px 10px; }
-  #call #call-controls #cc-leave span { display: none; }
-  #call #call-controls #cc-leave { padding: 0 14px; }
+.tile-tools:has(.live-join) { opacity:1 }
+.tile.is-screen:not(:fullscreen) .live { top:6px; left:auto; right:6px }
+
+.live-meta,.tile.is-screen .tile-tools { --focus:white }
+.live-person-name,.live-who strong,.live-sub { overflow:hidden; white-space:nowrap; max-width:100%; text-overflow:ellipsis }
+.live-who { min-width:0 }
+.live-identity { min-width:0; max-width:52% }
+.live-initial,.live-badge,.live-back { flex:none }
+.live-people { max-height:calc(100vh - 160px); overflow:auto }
+#call .live-person { flex:none }
+@media (max-width:800px) {
+  #call .live-people,#call .live-back span,#call .live-exit-label { display:none }
+  #call .tile.is-screen:fullscreen .live-volume input { width:72px }
+  #call .tile.is-screen:fullscreen .tile-tools { gap:4px; flex-wrap:wrap; justify-content:center }
 }

@@ -8,7 +8,7 @@ const cases=[...Object.keys(W.RESENHA_PALETTES).map(p=>['resenha',p]),...W.VISIB
 for(const [theme,palette] of cases){
  W.applyTheme(theme,palette);
  for(const background of ['--bg-main','--bg-panel','--bg-input'])for(const text of ['--text','--text-hi','--muted'])assert(contrast(properties[text],properties[background])>=4.5,`${theme}/${palette}: ${text} sobre ${background}`);
- if(theme!=='vidro')assert(contrast(properties['--on-accent'],properties['--accent'])>=4.5,`${theme}/${palette}: rótulo do botão principal`);
+ assert(contrast(properties['--on-accent'],properties['--accent'])>=4.5,`${theme}/${palette}: rótulo do botão principal`);
  assert(contrast(properties['--text-hi'],properties['--active'])>=4.5,`${theme}/${palette}: canal ativo`);
 }
 for(const key of ['system','arcDark','arcLight','discord','meianoite','claro','roxo','oceano','floresta','sangue','pastel','creme'])assert(W.VISIBLE_THEMES.includes(W.themeKey(key)),`tema salvo ${key} continua abrindo`);

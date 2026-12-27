@@ -54,7 +54,7 @@ async function until(fn, label) {
     await until(() => b.messages.find(m => m.t === 'chat' && m.msg.text === 'ainda funciona'), 'chat continua depois dos comandos de DJ');
     const html = await (await fetch('http://127.0.0.1:17892/')).text();
     assert.match(html, /<base href="\/app\/">/);
-    assert.match(html, /styles-stitch.css/);
+    assert.match(html, /system.css/);
     const clientAsset = await fetch('http://127.0.0.1:17892/app/client.js');
     assert.equal(clientAsset.status, 200);
     assert.equal(clientAsset.headers.get('cache-control'), 'no-cache', 'refresh web client after a host update');

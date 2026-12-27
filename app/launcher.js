@@ -6,10 +6,11 @@
   try {
     const { theme: key, color: palette } = window.savedTheme?.(settings.theme, settings.themeColor) || { theme: 'resenha', color: 'auto' };
     const v = window.themePreview?.(key, palette) || {}, root = document.documentElement.style;
-    const map = { 'bg-rail': '--bg', 'text-hi': '--fg', muted: '--muted', link: '--accent', 'g-edge': '--edge', 'g-fill': '--fill', 'g-fill-2': '--fill-2', blurple: '--blurple' };
+    const map = { 'bg-main':'--bg', text:'--fg', muted:'--muted', link:'--accent', edge:'--edge',
+      'bg-panel':'--fill', active:'--fill-2', accent:'--blurple', 'on-accent':'--on-accent', red:'--red', line:'--line' };
     for (const [k, css] of Object.entries(map)) if (v[k]) root.setProperty(css, v[k]);
-    if (v.wall) root.setProperty('--wall', v.wall);
     // Contraste mínimo (4,5:1) dos textos já vem garantido pelo themes.js para todas as paletas.
+    if (settings.reduceMotion === true) document.documentElement.dataset.reduceMotion = 'true';
     const light = !!window.themeLight?.(key, palette);
     document.documentElement.dataset.theme = light ? 'light' : 'dark'; document.documentElement.dataset.tk = key;
   } catch {}
@@ -26,13 +27,11 @@
     recovery: ['A atualização anterior não foi concluída', 'Abra a versão instalada para continuar.'],
     manual: ['Nova versão disponível', 'Baixe a nova versão pelo site para continuar.']
   };
-  // Animações: o texto troca com um deslize quando a fase muda e a porcentagem conta até o valor novo.
-  let lastPhase = null, shownPercent = 0, tween = 0;
-  function swapText() { const c = document.querySelector?.('.status-copy'); if (!c) return; c.classList.remove('swap'); void c.offsetWidth; c.classList.add('swap'); }
+  let shownPercent = 0, tween = 0;
   const raf = globalThis.requestAnimationFrame, caf = globalThis.cancelAnimationFrame || (() => {});
   function countTo(target) {
-    caf(tween); if (!raf) { shownPercent = target; $('percent').textContent = target + '%'; return; } const from = shownPercent, t0 = performance.now();
-    const step = (now) => { const k = Math.min(1, (now - t0) / 450), v = Math.round(from + (target - from) * (1 - Math.pow(1 - k, 3))); shownPercent = v; $('percent').textContent = v + '%'; if (k < 1) tween = raf(step); };
+    caf(tween); if (!raf || settings.reduceMotion === true || (settings.reduceMotion !== false && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)) { shownPercent = target; $('percent').textContent = target + '%'; return; } const from = shownPercent, t0 = performance.now();
+    const step = (now) => { const k = Math.min(1, (now - t0) / 200), v = Math.round(from + (target - from) * (1 - Math.pow(1 - k, 3))); shownPercent = v; $('percent').textContent = v + '%'; if (k < 1) tween = raf(step); };
     tween = raf(step);
   }
   // ---------- Hub: tela inicial depois da verificação de atualização ----------
@@ -62,6 +61,7 @@
   function roomCard(room) {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'room';
     const art = span('room-art'); art.style.setProperty('--room', room.color || '#4a4f5c');
+    art.style.color = window.avatarInk?.(room.color || '#4a4f5c') || '#fff';
     if (room.cover) art.style.backgroundImage = 'url("' + room.cover + '")';
     if (room.icon) { const img = document.createElement('img'); img.src = room.icon; img.alt = ''; art.append(img); }
     else if (!room.cover) art.append(span('room-initial', initial(room.name)));
@@ -75,6 +75,7 @@
       const people = p.people.slice(0, 4);
       for (const person of people) {
         const av = span('room-avatar', person.avatar ? '' : person.initial); av.title = person.name; av.style.setProperty('--profile-color', person.color);
+        av.style.color = window.avatarInk?.(person.color) || '#fff';
         if (person.avatar) { const img = document.createElement('img'); img.src = person.avatar; img.alt = ''; av.append(img); }
         stack.append(av);
       }
@@ -108,7 +109,7 @@
     if (hubShown) return;
     hubShown = true;
     $('hello').textContent = greeting();
-    try { $('hub-mascot').innerHTML = window.PIPOCA.pipocaSVG(settings.appIcon || 'quentinha', 52); } catch {}
+    try { $('hub-mascot').innerHTML = window.PIPOCA.pipocaSVG(settings.appIcon || 'quentinha', 52).replaceAll('pq-', 'hub-pq-'); } catch {}
     $('version').textContent = state.version ? 'Versão instalada ' + state.version : '';
     $('channel').textContent = state.channel === 'preview' ? 'Canal de previews' : 'Canal estável';
     // Um aviso por vez, com prioridade (hoje só as novidades chegam aqui: atualização obrigatória ocupa a janela inteira).
@@ -152,7 +153,6 @@
 
   function render(state) {
     const phase = state.phase || 'checking', message = descriptions[phase] || descriptions.checking;
-    if (phase !== lastPhase) { if (lastPhase) swapText(); lastPhase = phase; }
     const error = ['unavailable', 'error', 'recovery', 'manual'].includes(phase);
     document.body.dataset.phase = phase; document.body.dataset.error = String(error);
     $('hub').hidden = phase !== 'hub'; $('status').hidden = phase === 'hub';

@@ -40,9 +40,9 @@ try {
     }
     console.log('telas e janelas para transmitir:', await ev(`window.resenhaNative.screenSources().then(l=>l.length).catch(e=>'erro: '+e.message)`));
     // As bolinhas do Mac são do sistema e só aparecem no print da área de trabalho. Nada clicável pode ficar embaixo delas (10–62 × 8–20).
-    for (const tema of ['resenha', 'vidro', 'sintonia', 'ape', 'caderno', 'mergulho']) {
-      await ev(`window.applyTheme('${tema}')`); await wait(1200); desktop('tema-' + tema);
-      const debaixo = await ev(`[...document.querySelectorAll('#main button, #skin-root button')].filter(b=>{const r=b.getBoundingClientRect();return r.width&&r.left<64&&r.right>10&&r.top<22&&r.bottom>6&&b.checkVisibility()}).map(b=>b.id||b.className).join(', ')`);
+    for (const tema of ['pipoca', 'musgo', 'petroleo', 'vinho', 'marinho', 'cacau', 'lona', 'marmore', 'gelo']) {
+      await ev(`window.applyTheme('resenha','${tema}')`); await wait(1200); desktop('tema-' + tema);
+      const debaixo = await ev(`[...document.querySelectorAll('#main button')].filter(b=>{const r=b.getBoundingClientRect();return r.width&&r.left<64&&r.right>10&&r.top<22&&r.bottom>6&&b.checkVisibility()}).map(b=>b.id||b.className).join(', ')`);
       if (debaixo && process.env.SO_AVISAR_VISUAL) console.log(`aviso: embaixo das bolinhas no tema ${tema}: ${debaixo}`);
       else check(!debaixo, `bolinhas livres no tema ${tema}`, debaixo);
     }

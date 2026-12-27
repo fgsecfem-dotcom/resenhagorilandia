@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const read = (f) => fs.readFileSync(require.resolve('../app/' + f), 'utf8');
-const motion = read('motion.js'), glass = read('glass.css'), pro = read('themes-pro.css');
+const motion = read('motion.js'), css = fs.readdirSync(require('path').join(__dirname,'../app')).filter(p=>p.endsWith('.css')).map(read).join('\n');
 
 // Roda o motion.js num navegador falso e devolve o que ele expõe.
 function load(osReduce) {
@@ -37,22 +37,21 @@ console.log('PASS: padrão de movimento com durações curtas');
   // "Reduzir animações" do sistema: o motion.js e o CSS desligam o movimento sem depender da opção do app.
   assert.match(motion, /matchMedia\('\(prefers-reduced-motion: reduce\)'\)/);
   assert.match(motion, /const calm = \(\) => [^;]*osCalm\.matches/);
-  assert.ok(/@media \(prefers-reduced-motion: reduce\) \{[^\n]*\r?\n\s*html:not\(\.motion-full\)[^{]+\{[^}]*animation-duration: \.01ms/.test(glass), 'CSS respeita o sistema');
+  assert.ok(/@media \(prefers-reduced-motion: reduce\) \{[^\n]*\r?\n\s*html:not\(\.motion-full\)[^{]+\{[^}]*animation-duration: \.01ms/.test(css), 'CSS respeita o sistema');
 }
 console.log('PASS: "Reduzir animações" do sistema vale no app inteiro');
 
 {
   // Nada de ease-in (demora para reagir), nem de quique nas curvas, nem de zoom ao passar o mouse.
   assert.ok(!/['"]ease-in['"]|\bease-in\b(?!-)/.test(motion), 'motion.js sem ease-in');
-  assert.ok(!/ease-in[ ;,]/.test(glass), 'glass.css sem ease-in');
+  assert.ok(!/ease-in[ ;,]/.test(css), 'CSS sem ease-in');
   const bouncy = (css) => [...css.matchAll(/cubic-bezier\(([^)]*)\)/g)].map((m) => m[1].split(',').map(Number)).filter((v) => v[1] > 1.05 || v[3] > 1.05);
-  assert.deepEqual(bouncy(glass), [], 'glass.css sem curvas que passam do ponto');
-  assert.deepEqual(bouncy(pro), [], 'themes-pro.css sem curvas que passam do ponto');
+  assert.deepEqual(bouncy(css), [], 'CSS sem curvas que passam do ponto');
   // Exceção: a bolinha de um controle deslizante cresce para mostrar que dá para arrastar.
-  assert.ok(![...glass.matchAll(/:hover([^{]*)\{[^}]*scale:\s*1\.\d/g)].some((m) => !/slider-thumb/.test(m[1])), 'hover sem zoom (glass.css)');
-  assert.ok(!/:hover[^{]*\{[^}]*(scale\(1\.\d|translateY\(-)/.test(pro), 'hover sem zoom nem subir (themes-pro.css)');
-  assert.ok(!/@keyframes msg-in/.test(glass), 'mensagem do chat com uma animação só (a do motion.js)');
-  assert.ok(!/rotate\(-?8deg\)/.test(glass), '"O que há de novo" sem giro');
+  assert.ok(![...css.matchAll(/:hover([^{]*)\{[^}]*scale:\s*1\.\d/g)].some((m) => !/slider-thumb/.test(m[1])), 'hover sem zoom (CSS)');
+  assert.ok(!/:hover[^{]*\{[^}]*(scale\(1\.\d|translateY\(-)/.test(css), 'hover sem zoom nem subir (CSS)');
+  assert.ok(!/@keyframes msg-in/.test(css), 'mensagem do chat com uma animação só (a do motion.js)');
+  assert.ok(!/rotate\(-?8deg\)/.test(css), '"O que há de novo" sem giro');
 }
 console.log('PASS: sem ease-in, quique ou zoom no hover');
 

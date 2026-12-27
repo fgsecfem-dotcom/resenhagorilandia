@@ -4,16 +4,17 @@ const assert = require('node:assert/strict');
 async function exerciseAppearance({ ev, wait, tap, shot, settings, size }) {
   await size();
   await settings();
+  await tap('#st-tab-aparencia');
   const sheet = '.modal.web-settings';
-  const variant = `${sheet} [data-web-theme=caderno]`;
+  const variant = `${sheet} [data-palette=pipoca]`;
   await ev(`(() => {
     const body = document.querySelector('${sheet} > .body');
-    const note = body.querySelector('.web-theme-note');
+    const note = body.querySelector('#st-panel-aparencia .settings-description');
     const top = body.scrollTop + note.getBoundingClientRect().top - body.getBoundingClientRect().top;
-    body.scrollTo({top: top - 96, behavior:'instant'});
+    body.scrollTo({top: top - 30, behavior:'instant'});
   })()`);
   await wait(`(() => {
-    const note = document.querySelector('${sheet} .web-theme-note');
+    const note = document.querySelector('${sheet} #st-panel-aparencia .settings-description');
     const {x,y,width,height} = note.getBoundingClientRect();
     return note.contains(document.elementFromPoint(x + width / 2, y + height / 2));
   })()`);
@@ -25,18 +26,18 @@ async function exerciseAppearance({ ev, wait, tap, shot, settings, size }) {
       const hit = document.elementFromPoint(x + width / 2, y + height / 2);
       return {x, y, right, bottom, hit:node.contains(hit)};
     };
-    const subtitle = el.querySelector('header p'), note = el.querySelector('.web-theme-note');
+    const subtitle = el.querySelector('header h2'), note = el.querySelector('#st-panel-aparencia .settings-description');
     const status = el.querySelector('footer [role=status]');
-    const selected = el.querySelector('[data-web-theme=caderno]').getAttribute('aria-pressed');
+    const selected = el.querySelector('[data-palette=pipoca]').getAttribute('aria-pressed');
     return {size:[innerWidth,innerHeight], subtitle:bounds(subtitle), note:bounds(note), status:bounds(status),
       statusText:status?.textContent, selected, theme:document.documentElement.dataset.tk,
       reduceMotion:document.documentElement.classList.contains('reduce-motion'),
-      toast:[...document.querySelectorAll('#toasts .toast')].find(t => t.textContent.includes('Cores de Caderno'))?.textContent};
+      toast:[...document.querySelectorAll('#toasts .toast')].find(t => t.textContent.includes('Paleta Pipoca'))?.textContent};
   })()`);
   await shot('tema-paisagem-antes');
   const before = await read();
   await tap(variant);
-  await wait(`document.documentElement.dataset.tk === 'caderno'`);
+  await wait(`document.documentElement.dataset.palette === 'pipoca'`);
   await shot('tema-paisagem-depois');
   const after = await read();
   console.log('Configurações em paisagem:', JSON.stringify({before, after}));
@@ -45,7 +46,7 @@ async function exerciseAppearance({ ev, wait, tap, shot, settings, size }) {
   assert.equal(before.selected, 'false');
   assert.ok(before.subtitle.hit && before.note.hit, 'antes do toque, subtítulo e nota precisam estar no enquadramento');
   assert.equal(after.selected, 'true');
-  assert.match(after.statusText || '', /Cores de Caderno aplicadas/);
+  assert.match(after.statusText || '', /Paleta Pipoca aplicada/);
   assert.equal(after.toast, undefined, 'a confirmação da própria folha não pode ser um aviso flutuante');
   assert.deepEqual(after.subtitle, before.subtitle, 'o subtítulo não deve mover nem ficar coberto');
   for (const part of ['subtitle', 'note']) {
