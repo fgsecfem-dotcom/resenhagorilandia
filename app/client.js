@@ -13,7 +13,7 @@ import { mentionMatches, mentionContext, mentionSuggestions } from './chat-menti
 import { createChatSearch } from './chat-search.js';
 import { bindReactionBar, reactionPills, reactionNotice, updateReactionPills } from './chat-reactions.js';
 import { clientIdentitySecret } from './client-identity.js';
-import { consumeReleaseNews, isRelease30, releaseNews } from './release-news.js';
+import { consumeReleaseNews, isRelease31, releaseNews } from './release-news.js';
 import { readVoiceStats, classifyVoice, patchVoiceQuality, micCaptureIssue, micTrackIssue, micLevelIssue, micHint, diagnoseVoice } from './voice-check.js';
 // Resenha: cliente (UI + voz WebRTC + chat). Módulo ES.
 let RnnoiseWorkletNode;
@@ -4401,8 +4401,8 @@ function showUpdateState(state){
  bar.innerHTML=`<div class="up-text"><b>Resenha ${esc(info.version)} chegou</b><span>${esc(state.error||labels[state.phase]||'Uma versão nova está disponível.')}</span></div>${busyPhase?`<div class="up-progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${state.phase==='downloading'?pct:100}%" class="${state.phase==='downloading'?'':'indeterminate'}"></i></div>`:''}<div class="up-actions"><button class="btn small-btn" id="up-notes">Novidades</button>${['downloading','verifying','extracting'].includes(state.phase)?'':`<button class="btn primary small-btn" id="up-go">${info.manual||state.phase==='error'?'Baixar pelo site':state.phase==='ready'?'Reiniciar e atualizar':'Preparar atualização'}</button>`}<button class="btn small-btn" id="up-later">Depois</button></div>`;
  $('#up-later').onclick=hideUpdateBar;
  $('#up-notes').onclick=()=>{
-  const notes = isRelease30(info.version)
-    ? `<ul class="release-notes">${releaseNews(native.platform).map(({ title, text }) => `<li><b>${esc(title)}</b><p>${esc(text)}</p></li>`).join('')}</ul>`
+  const notes = isRelease31(info.version)
+    ? `<ul class="release-notes">${releaseNews().map(({ title, text }) => `<li><b>${esc(title)}</b><p>${esc(text)}</p></li>`).join('')}</ul>`
     : `<div class="notes" style="max-height:40vh;overflow:auto;white-space:pre-wrap">${esc(info.notes||'Sem notas publicadas.')}</div>`;
   openModal(`<header><h2 id="release-notes-title">Novidades da ${esc(info.version)}</h2><button class="icon-btn" data-close aria-label="Fechar notas da versão">${icon('x')}</button></header><div class="body">${notes}</div>`, { label: 'release-notes-title' });
  };
@@ -4666,10 +4666,10 @@ async function maybeWhatsNew() {
     : window.RESENHA_PWA && $('meta[name="resenha-version"]')?.content;
   if (!consumeReleaseNews(LS, version, hadProfile)) return;
   const card = $('#release-news');
-  card.innerHTML = `<header class="release-head"><div><h2 id="release-title">O que há de novo na 3.0</h2>
-    <p>Da entrada na sala à call, veja o que mudou.</p></div>
+  card.innerHTML = `<header class="release-head"><div><h2 id="release-title">O que há de novo na 3.1</h2>
+    <p>Cara nova e câmera na call.</p></div>
     <button type="button" class="release-dismiss" aria-label="Fechar novidades" title="Fechar novidades">${icon('x', 18)}</button></header>
-    <ul class="release-grid">${releaseNews(native?.platform || 'web').map(({ title, image, text, tab, action }) => `<li>
+    <ul class="release-grid">${releaseNews().map(({ title, image, text, tab, action }) => `<li>
       <img src="${image}" alt="" width="288" height="150" decoding="async">
       <div class="release-copy"><h3>${esc(title)}</h3><p>${esc(text)}</p>
       ${tab ? `<button type="button" class="release-action" data-release-tab="${tab}">${esc(action)}</button>` : ''}</div>

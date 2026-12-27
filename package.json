@@ -1,7 +1,7 @@
 {
   "name": "resenha",
   "productName": "Resenha",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Call de voz, compartilhamento de tela e chat entre amigos, sem servidor central.",
   "main": "main.js",
   "author": "Resenha",
