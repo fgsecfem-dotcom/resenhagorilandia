@@ -8,6 +8,7 @@ App de voz, câmera, transmissão e conversa entre amigos. A referência são os
 - Alturas de 22, 28 e 32 px (`--small`, `--control` e `--large`). Raios de 6, 10 e 14 px para controle, grupo e folha. Desconte o respiro do raio interno. Separe áreas com espaço, material e linhas finas. Reserve sombra para o que flutua.
 - `app/themes.js` gera os tons de superfície, texto, destaque e foco em OKLCH. Use `--bg-main`, `--bg-side`, `--bg-panel` e `--bg-float` para as superfícies. Texto com contraste mínimo de 4,5∶1 e ícones, foco e bordas de controle com 3∶1. A cor de uma pessoa precisa ser legível sobre a superfície onde aparece.
 - Resenha é o único tema. Automático acompanha o sistema com Lona no claro e Pipoca no escuro. As outras cores são Musgo, Petróleo, Vinho, Marinho, Cacau, Mármore e Gelo. As amostras vêm dos mesmos tokens da janela. Preserve as chaves e a migração de preferências antigas por `savedTheme`.
+- A seleção é neutra (`--active`), uma por lista, e a aba marcada usa `--seg`. A cor da paleta fica para foco, ação principal e ícone do canal em que você está. No dock, ligado é o botão invertido e mudo é vermelho com risco.
 - Use `--ease-out` e `--dur-*`. Clique em 120 ms, menu em 150 ms, saída em 200 ms, janela em 250 ms e reorganização por FLIP em até 350 ms. Respeite Reduzir animações do app e do sistema. Sem quique, zoom ao passar o mouse, animação em repouso ou desfoque durante a live.
 
 ## Telas e comportamento

@@ -11,7 +11,7 @@
   --small:22px; --control:28px; --large:32px; --toolbar:50px;
   --radius:6px; --group:10px; --sheet:14px; --shadow:0 12px 36px #0003,0 2px 6px #0002;
   --font:-apple-system,BlinkMacSystemFont,Figtree,sans-serif;
-  --live-red:#c62b24; --hl:var(--link);
+  --live-red:#c62b24; --seg:#4d4d4f; --hl:var(--link);
 }
 * { box-sizing:border-box }
 html,body { height:100%; margin:0; overflow:hidden }
@@ -35,11 +35,11 @@ button:active:enabled { background-color:var(--active) }
 .icon-btn { display:inline-grid; place-items:center; color:var(--icon); width:var(--control); height:var(--control); flex:none }
 .btn,.kbd,.fx-btn,.nfx-btn,#pwa-install {
   display:inline-flex; align-items:center; justify-content:center; gap:5px; white-space:nowrap; vertical-align:middle;
-  padding:3px 11px; min-height:var(--control); border:1px solid var(--edge); background:var(--btn); font-weight:500
+  padding:3px 11px; min-height:var(--control); border:1px solid var(--line2); background:var(--btn); font-weight:500
 }
 .btn.big { min-height:var(--large) }
 .btn:hover:enabled { background:var(--btn-h) }
-:is(.btn.primary,.invite-primary,.send-btn,.vc-join.main,.btn.green,.m-person .primary) { background:var(--accent); color:var(--on-primary); font-weight:600; border-color:var(--focus) }
+:is(.btn.primary,.invite-primary,.send-btn,.vc-join.main,.btn.green,.m-person .primary) { background:var(--accent); color:var(--on-primary); font-weight:600; border-color:transparent }
 :is(.btn.primary,.invite-primary,.send-btn,.vc-join.main,.btn.green,.m-person .primary):hover:enabled { background:var(--blurple-h); color:var(--on-primary-hover) }
 .error,.danger,.red,.kbd.rec { color:var(--red) }
 .ok { color:var(--green) }
@@ -131,7 +131,6 @@ html.booting #home { visibility: hidden; }
 .uname.fx-gelo { color: color-mix(in oklab, var(--text-hi) 72%, #5795b5); font-weight: 600; }
 #st-av { flex: 0 0 40px; width: 40px; height: 40px; }
 .profile-image-actions { gap: 8px; margin-bottom: 12px; }
-#st-banner-x { margin-top: 8px; }
 /* Escolha no perfil */
 .nfx-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .nfx-grid .nfx { white-space: nowrap; }

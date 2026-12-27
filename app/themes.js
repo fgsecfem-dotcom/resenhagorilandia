@@ -58,7 +58,7 @@ const AUTO_PALETTE = { dark: 'pipoca', light: 'lona' };
 function paletteTokens([c60, c30, c10], dark) {
   const s = (t) => mix(c60, c30, t);
   const panel = dark ? s(.065) : '#ffffff', side = s(dark ? .043 : .06);
-  const active = mix(s(.095), c10, dark ? .10 : .09);
+  const active = s(dark ? .15 : .105); // seleção neutra, como no Mac; a cor fica para ação e foco
   const surfaces = [c60, panel, side, active, s(.11), s(.14)];
   const ink = (hex, min = 4.5) => readableHue(hex, surfaces, min);
   const hover = mix(c10, dark ? '#ffffff' : '#000000', .09);
@@ -72,7 +72,7 @@ function paletteTokens([c60, c30, c10], dark) {
     green: ink('#31bb6a'), yellow: ink('#ebaf36'), red: ink('#ff635d'),
     speak: ink('#31bb6a', 3), 'side-speak': ink('#31bb6a', 3),
     hover: s(.09), active, line: s(.15), line2: s(.20), line3: s(.11), edge: ink(s(.4), 3),
-    'msg-hover': s(.06), scroll: s(.35), btn: dark ? s(.11) : panel, 'btn-h': s(.14),
+    'msg-hover': s(.06), scroll: s(.35), btn: dark ? s(.11) : panel, 'btn-h': s(.14), seg: dark ? s(.24) : panel,
   };
 }
 window.resenhaTokens = (key) => { const p = valid(key) ? window.RESENHA_PALETTES[key] : window.RESENHA_PALETTES.pipoca; return paletteTokens(p.c, p.dark); };

@@ -13,7 +13,7 @@
 .tabs { display:flex; gap:2px; padding:3px; background:var(--line3); border-radius:8px; width:fit-content; margin:0 auto 14px }
 .tab { padding: 6px 12px; border-radius: 4px; cursor: pointer; color: var(--muted); font-weight: 600; }
 .tab:hover { background: var(--hover); color: var(--text); }
-.tab.active { background: var(--bg-float); color: var(--text-hi); }
+.tab.active { background: var(--seg); color: var(--text-hi); }
 .sources { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
 .src { background: var(--bg-side); border-radius: 8px; padding: 8px; cursor: pointer; border: 1px solid var(--line); }
 .src:hover { background: var(--hover); }
@@ -37,7 +37,7 @@
 .meter .lvl { position: absolute; left: 0; top: 0; bottom: 0; background: var(--green); width: 0; }
 .meter .thr { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--yellow); }
 .section-title { font-size: 12px; font-weight: 600; text-transform: uppercase; color: var(--muted); margin: 16px 0 8px; }
-.kbd { background: var(--bg-rail); border-radius: 4px; padding: 9px 10px; cursor: pointer; font-family: Consolas, monospace; text-align: center; }
+.kbd { background: var(--btn); border-radius: var(--radius); padding: 3px 10px; cursor: pointer; text-align: center; }
 .kbd.rec { box-shadow: 0 0 0 2px var(--red); }
 .code-box { background: var(--bg-rail); border-radius: 10px; padding: 18px; text-align: center; }
 .code-box .code { font-family: Consolas, monospace; font-size: 38px; font-weight: 600; letter-spacing: .12em; color: var(--text-hi); user-select: all; }
@@ -124,7 +124,8 @@ details.more summary { cursor: pointer; color: var(--muted); font-size: 13px; fo
 .room-look .rl-color { width: 30px; height: 30px; border-radius: 50%; border: 0; background: var(--c); cursor: pointer; box-shadow: 0 0 0 2px var(--bg-main); transition: scale var(--spring-press-dur, .24s) var(--spring-press, var(--ease-out)); }
 .room-look .rl-color:hover { box-shadow: 0 0 0 2px var(--bg-main), 0 0 0 3px var(--line); }
 .room-look .rl-color.sel { box-shadow: 0 0 0 2px var(--bg-main), 0 0 0 4px var(--text-hi); }
-.room-look .rl-colors input#rl-custom { width: 30px; height: 30px; min-width: 30px; flex: none; aspect-ratio: 1; }
+.room-look .rl-colors input#rl-custom { width: 30px; height: 30px; min-width: 30px; flex: none; aspect-ratio: 1; border-radius: 50%; }
+.room-look #rl-custom::-webkit-color-swatch { border-radius: 50%; }
 /* O diagnóstico fica em segundo plano e não tem moldura de ação principal. */
 .modal p.capture-help { display: block; margin: 12px 0 0; padding: 0; background: transparent; }
 .modal .capture-help .link-btn { border: 0; padding: 0; background: transparent; color: var(--link); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
@@ -184,7 +185,7 @@ details.more summary { cursor: pointer; color: var(--muted); font-size: 13px; fo
 .settings-control :is(button, input, select, textarea) { max-width: 100%; }
 .settings-control textarea { resize: vertical; }
 .settings-control input[type=color] { width: 44px; }
-.settings-control .kbd { min-width: min(106px, 100%); color: var(--text-hi); height: auto; min-height: 44px; font-size: 13px; line-height: 1.25; white-space: normal; }
+.settings-control .kbd { min-width: min(106px, 100%); color: var(--text-hi); height: auto; min-height: var(--control); font-size: 13px; line-height: 1.25; white-space: normal; }
 .settings-control .btn { white-space: nowrap; }
 .settings-control .avatar { flex: none; width: 34px; height: 34px; }
 .settings-control .fx-grid { margin: 0; grid-template-columns: repeat(auto-fit, minmax(min(104px, 100%), 1fr)); }
@@ -200,8 +201,8 @@ details.more summary { cursor: pointer; color: var(--muted); font-size: 13px; fo
 .settings-switch input:disabled { cursor: not-allowed; }
 .settings-switch > span { width: 38px; height: 22px; position: relative; pointer-events: none; border-radius: 99px; border: 1px solid color-mix(in srgb, var(--text-hi) 55%, var(--bg-panel)); background: var(--bg-input); }
 .settings-switch > span::before { content: ""; position: absolute; inset: 3px auto auto 3px; width: 14px; height: 14px; background: var(--text-hi); border-radius: 50%; transition: transform 150ms var(--ease-out); }
-.settings-switch input:checked + span { background: var(--link); border-color: var(--link); }
-.settings-switch input:checked + span::before { transform: translateX(16px); background: var(--bg-main); }
+.settings-switch input:checked + span { background: var(--accent); border-color: var(--focus); }
+.settings-switch input:checked + span::before { transform: translateX(16px); background: var(--on-accent); }
 .settings-switch input:focus-visible + span { outline: 2px solid var(--focus, var(--text-hi)); outline-offset: 3px; }
 #modal-root .settings-dialog .settings-nav button:focus-visible { outline: 2px solid var(--nav-text); outline-offset: -2px; }
 .settings-dialog #st-ver { margin-inline-end: auto; color: var(--muted); }

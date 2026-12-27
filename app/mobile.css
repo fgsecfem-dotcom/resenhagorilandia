@@ -323,3 +323,8 @@ html.reduce-motion .web-viewer #modal-root .overlay > .modal { animation: none; 
 .web-viewer #modal-root .modal input[type=checkbox]:not([role=switch]) { width:44px; height:44px; clip-path:inset(10px round 5px); background:var(--edge) }
 .web-viewer #modal-root .modal input[type=checkbox]:not([role=switch]):checked { background:var(--accent) }
 .web-viewer #modal-root .modal .check { min-height:44px }
+.web-viewer #chat #composer #input { padding-block:10px; line-height:22px }
+/* Coluna estreita: o nome da pessoa vale mais que o tempo de resposta. */
+@media (min-width:760px) and (max-width:1079px) {
+  .web-viewer #sidebar .vu:has(.live) .voice-quality { display:none }
+}

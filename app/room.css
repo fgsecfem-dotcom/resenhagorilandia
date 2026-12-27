@@ -59,6 +59,10 @@
 #call .tile .watch-chip { display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: auto; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg-float); color: var(--text-hi); white-space: nowrap; font-size: 11px; font-weight: 600; }
 #call .tile button.watch-chip:hover { background: var(--active); }
 #call .tile .watch-seal { pointer-events: none; }
+/* Na fileira, o selo de quem está sem câmera fica acima do círculo, sem cobri-lo. */
+#call .focus-strip > .tile.is-voice:has(.watch-chip) { padding: 0; gap: 3px; }
+#call .focus-strip > .tile.is-voice .tile-tools:has(.watch-chip) { position: static; order: -1; }
+#call .focus-strip > .tile.is-voice .watch-chip { height: 20px; padding: 0 6px; }
 #call .tile button.watch-chip::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--red); }
 #call .tile.is-screen .live-exit-label { white-space: nowrap; }
 #call .focus-strip { --strip-h: 96px; width: min(100%, var(--live-w, 100%)); align-self: center; height: var(--strip-h); gap: 8px; justify-content: safe center; overflow: auto hidden; scrollbar-width: thin; }
@@ -205,8 +209,9 @@ html.reduce-motion #call #call-stage .tile.is-voice button.live-join { transitio
 .cc-btn { display:flex; align-items:center; justify-content:center; gap:7px; border-radius:50%; width:44px; height:44px; color:var(--text); background:var(--line2) }
 .light .cc-btn:where(:not(.on,.off)) { background:var(--line3) }
 .cc-btn:hover:enabled { background:var(--active) }
-.cc-btn.on:hover:enabled,.cc-btn.on { background:var(--accent); color:var(--on-accent) }
-.cc-btn.off:hover:enabled,.cc-btn.off { background:var(--text); color:var(--bg-main) }
+/* Ligado é o botão invertido, como no FaceTime; desligado é vermelho com risco. Assim a cor da paleta nunca parece um aviso. */
+.cc-btn.on:hover:enabled,.cc-btn.on { background:var(--text); color:var(--bg-main) }
+.cc-btn.off:hover:enabled,.cc-btn.off { background:color-mix(in srgb,var(--red) 16%,var(--bg-float)); color:var(--red) }
 #cc-leave { background:var(--live-red); color:white; width:auto; border-radius:22px; padding:0 16px; font-weight:600 }
 #cc-leave:hover { background:#ac2520 }
 .cc-sep { height:24px; width:1px; background:var(--line2) }
