@@ -20,7 +20,7 @@ App de voz, câmera, transmissão e conversa entre amigos. A referência são os
 
 ## Plataformas
 
-- Windows mantém os controles à direita e pode ter cantos quadrados ou arredondados. No Mac reserve x 10–62 e y 8–20 para as bolinhas nativas, inclusive na lateral recolhida.
+- Windows mantém os controles à direita e a janela tem canto arredondado: no 11 é o do sistema (janela opaca), no 10 é recorte do CSS (`.win-round`). No Mac reserve x 10–62 e y 8–20 para as bolinhas nativas, inclusive na lateral recolhida.
 - Navegador e tablet a partir de 760 × 561 px usam lateral e conteúdo. Com pouco espaço, abrir o chat durante a live cede a coluna dos canais à conversa.
 - Celular usa abas embaixo ou ao lado em paisagem. Reserve as áreas seguras e acompanhe o teclado. Alvos de 44 px e campos de pelo menos 16 px no toque. Priorize a transmissão em paisagem.
 - Revise capturas reais com perfil isolado. Confira janela mínima, escalas de 85 a 125%, nomes longos, até dez pessoas, teclado, claro, escuro e contraste. Se a direção estiver aberta, mostre duas ou três alternativas ao Felipe antes de escolher.

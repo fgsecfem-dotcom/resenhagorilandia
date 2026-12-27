@@ -92,7 +92,8 @@ input[type=range]::-webkit-slider-thumb { appearance:none; width:14px; height:14
 .win-max #win-controls .wc-restore { display: block; }
 .win-blur #win-controls button:not(:hover) { color: var(--muted2); }
 
-.win-round body { clip-path:inset(0 round 13px) }
+/* Só no Windows 10 (o 11 arredonda sozinho). Sem o contain, o fundo do body pinta a janela inteira e o canto fica quadrado. */
+.win-round body { contain:style; clip-path:inset(0 round 13px) }
 .win-round.win-max body { clip-path:none }
 .acrylic body,.acrylic .screen { background:color-mix(in srgb,var(--bg-main) 85%,transparent) }
 .web-nav { display:none }

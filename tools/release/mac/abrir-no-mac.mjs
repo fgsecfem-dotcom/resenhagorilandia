@@ -36,7 +36,13 @@ try {
     console.log('cabeçalho da sala:', JSON.stringify(await ev(`['#room-header','#side-home','#sidebar'].map(s=>[s,document.querySelector(s)?.getBoundingClientRect().toJSON()])`)));
     if (await ev(`!!document.querySelector('#cc-camera')`)) {
       await ev(`document.querySelector('#cc-camera').click()`);
-      check(await until(`[...document.querySelectorAll('.tile.has-camera video')].some(v=>v.videoWidth>0)`, 15000), 'ligou a câmera'); await wait(800); await shot('5-camera');
+      const ligou = await until(`[...document.querySelectorAll('.tile.has-camera video')].some(v=>v.videoWidth>0)`, 10000);
+      // O macOS pergunta se o app pode usar a câmera e, no servidor de teste, ninguém clica em Permitir. Pedido parado e sem erro na tela é o certo.
+      const pedido = await ev(`Promise.race([window.resenhaNative.askCamera(),new Promise(r=>setTimeout(()=>r('esperando'),2000))])`);
+      const erro = await ev(`document.querySelector('#toasts').innerText.trim()`);
+      if (!ligou && pedido === 'esperando' && !/c[âa]mera/i.test(erro)) check(true, 'o macOS está pedindo a permissão da câmera', '(vídeo não testado: ninguém para clicar em Permitir)');
+      else check(ligou, 'ligou a câmera', `pedido: ${pedido} ${erro}`);
+      await wait(800); await shot('5-camera'); desktop('5-area-de-trabalho');
     }
     console.log('telas e janelas para transmitir:', await ev(`window.resenhaNative.screenSources().then(l=>l.length).catch(e=>'erro: '+e.message)`));
     // As bolinhas do Mac são do sistema e só aparecem no print da área de trabalho. Nada clicável pode ficar embaixo delas (10–62 × 8–20).
