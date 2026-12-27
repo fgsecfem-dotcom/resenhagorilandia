@@ -75,5 +75,5 @@ for arch, label in [('arm64', 'apple'), ('x64', 'intel')]:
     lines.append(hashlib.sha256(archive.read_bytes()).hexdigest() + '  ' + archive.name)
     print(label, "ZIP ok:", len(links), f"symlinks, exec modes, version {V}; bytes", archive.stat().st_size, flush=True)
 (out / 'LEIA-ME-mac.md').write_text(guide, encoding='utf-8')
-(out / 'SHA256SUMS-mac.txt').write_text('\n'.join(lines) + '\n', encoding='ascii')
+(out / 'SHA256SUMS-mac.txt').write_text('\n'.join(lines) + '\n', encoding='ascii', newline='\n')
 print('\n'.join(lines))
