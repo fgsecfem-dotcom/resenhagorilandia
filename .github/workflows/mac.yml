@@ -1,0 +1,85 @@
+name: Abrir o app num Mac de verdade
+
+# Não publica nada. Abre o Resenha em Macs do GitHub (Apple e Intel), cria uma sala, entra na call e guarda prints e logs.
+# "codigo": app montado a partir desta branch. "publicado": a última release, posta pelo tools/instalar-mac.sh.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/mac.yml', 'tools/instalar-mac.sh', 'tools/release/mac/**', 'main.js', 'update-mac.js']
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  abrir:
+    strategy:
+      fail-fast: false
+      matrix:
+        maquina: [macos-latest, macos-15-intel]
+        origem: [codigo, publicado]
+    runs-on: ${{ matrix.maquina }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Montar o app desta branch
+        if: matrix.origem == 'codigo'
+        run: |
+          npm ci
+          ARCH=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)
+          npx electron-builder --mac dir --$ARCH --publish never
+          mv "$(ls -d dist/mac*/Resenha.app | head -1)" /Applications/Resenha.app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          CSC_FOR_PULL_REQUEST: 'true' # sem isto o montador não assina dentro de um PR (a assinatura é a gratuita, sem segredo)
+      - name: Instalar a versão publicada com o instalador
+        if: matrix.origem == 'publicado'
+        run: |
+          RESENHA_NAO_ABRIR=1 sh tools/instalar-mac.sh
+          sh tools/instalar-mac.sh # de novo: precisa trocar a que já está lá e abrir como um clique duplo, sem o aviso
+          sleep 12; mkdir -p prints; screencapture -x prints/0-instalado.png || true
+          xattr /Applications/Resenha.app | grep quarantine && exit 1
+          pgrep -x Resenha > /dev/null && echo 'ABRIU sem o aviso do macOS'
+          pkill -x Resenha; sleep 2
+      - name: Assinatura e Info.plist
+        if: always()
+        run: |
+          sw_vers; uname -m
+          codesign --verify --deep --strict --verbose=2 /Applications/Resenha.app
+          codesign -d --entitlements - /Applications/Resenha.app 2>&1 | head -40
+          plutil -p /Applications/Resenha.app/Contents/Info.plist | grep -E 'Usage|Version|Identifier|IconFile|URLScheme|resenha' || true
+      - name: Abrir, criar sala e entrar na call
+        if: always()
+        run: node tools/release/mac/abrir-no-mac.mjs /Applications/Resenha.app prints
+        env:
+          SO_AVISAR_VISUAL: ${{ matrix.origem == 'publicado' && '1' || '' }} # defeito visual já corrigido no código não reprova a release antiga
+      - name: Como o macOS trata o app baixado pelo navegador
+        if: always()
+        timeout-minutes: 2
+        continue-on-error: true
+        run: |
+          mkdir -p prints /tmp/baixado && ditto /Applications/Resenha.app /tmp/baixado/Resenha.app
+          xattr -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" /tmp/baixado/Resenha.app
+          spctl --status || true
+          spctl -a -t exec -vvv /tmp/baixado/Resenha.app || true
+          syspolicy_check distribution /tmp/baixado/Resenha.app || true
+          # Comparação: a Calculadora da Apple com a mesma assinatura gratuita. O que aparecer nela também não é defeito do Resenha.
+          ditto /System/Applications/Calculator.app /tmp/comparar/Calculadora.app && codesign --force --deep -s - /tmp/comparar/Calculadora.app
+          echo '=== COMPARACAO'; syspolicy_check distribution /tmp/comparar/Calculadora.app || true; echo '=== FIM'
+          (open /tmp/baixado/Resenha.app > prints/open.txt 2>&1 &) # fica preso enquanto o aviso está na tela
+          sleep 10; screencapture -x prints/0-aviso-do-macos.png || true
+          log show --last 20s --style compact --predicate 'process == "syspolicyd" OR process == "CoreServicesUIAgent"' 2>/dev/null | grep -i "resenha\|malware\|damaged\|gk\|unnotarized\|reject" | cut -c1-260 | tail -25 || true
+          pgrep -fl /tmp/baixado/Resenha.app | head -2 || echo 'o app baixado não abriu (bloqueado)'
+          pkill -f /tmp/baixado/Resenha.app || true; killall CoreServicesUIAgent || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-${{ matrix.origem }}-${{ matrix.maquina }}
+          path: prints

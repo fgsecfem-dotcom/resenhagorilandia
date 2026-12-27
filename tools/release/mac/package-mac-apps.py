@@ -19,10 +19,18 @@ Para conferir: menu Apple > Sobre Este Mac. Requer macOS 13 Ventura ou mais novo
 3. Arraste o Resenha.app para Aplicativos. Se já existir uma versão antiga, escolha substituir.
 4. Abra o Resenha. Suas salas, perfil e configurações continuam onde estavam.
 
-## Primeira abertura
-O app é gratuito e não tem certificado pago da Apple, então o macOS avisa na primeira vez.
-Se aparecer que o app não pode ser aberto, vá em Ajustes do Sistema > Privacidade e Segurança e clique em "Abrir Mesmo Assim" ao lado do aviso do Resenha. Guia oficial da Apple: https://support.apple.com/102445
-Não é preciso desligar proteções do sistema nem rodar comandos no Terminal.
+## Primeira abertura: o aviso de "malware"
+O macOS diz que não conseguiu verificar se o Resenha está livre de malware. Ele não achou um vírus: o app é gratuito e não tem o certificado pago da Apple, e o Mac avisa isso de todo app assim.
+1. No aviso, clique em OK (não em "Mover para o Lixo").
+2. Abra Ajustes do Sistema > Privacidade e Segurança e desça até o fim da página.
+3. Ao lado do nome do Resenha, clique em "Abrir Mesmo Assim" e confirme com a senha do Mac.
+É só na primeira vez. Guia oficial da Apple: https://support.apple.com/102445
+Não é preciso desligar proteções do sistema.
+
+## Outro jeito: instalar pelo Terminal, sem o aviso
+Abra o app Terminal, cole a linha abaixo e aperte Enter. Ela baixa a última versão do GitHub, confere o arquivo e coloca o Resenha em Aplicativos.
+
+    curl -fsSL https://raw.githubusercontent.com/fgsecfem-dotcom/resenhagorilandia/main/tools/instalar-mac.sh | sh
 
 ## Microfone e tela
 - Permita o microfone quando o Mac pedir.
@@ -35,7 +43,7 @@ O Resenha se atualiza sozinho no Mac quando está na pasta Aplicativos: ele baix
 ## O que vem nesta versão
 Veja as novidades na página da release no GitHub.
 
-Preparado no Windows com assinatura ad hoc gratuita, sem notarização da Apple. Não foi aberto num Mac antes da publicação: a primeira abertura, a captura de tela e o som precisam ser confirmados por quem usar.
+Preparado no Windows com assinatura ad hoc gratuita, sem notarização da Apple. A captura de tela e o som da live precisam ser confirmados por quem usar.
 '''
 lines = []
 for arch, label in [('arm64', 'apple'), ('x64', 'intel')]:
@@ -75,5 +83,5 @@ for arch, label in [('arm64', 'apple'), ('x64', 'intel')]:
     lines.append(hashlib.sha256(archive.read_bytes()).hexdigest() + '  ' + archive.name)
     print(label, "ZIP ok:", len(links), f"symlinks, exec modes, version {V}; bytes", archive.stat().st_size, flush=True)
 (out / 'LEIA-ME-mac.md').write_text(guide, encoding='utf-8')
-(out / 'SHA256SUMS-mac.txt').write_text('\n'.join(lines) + '\n', encoding='ascii')
+(out / 'SHA256SUMS-mac.txt').write_text('\n'.join(lines) + '\n', encoding='ascii', newline='\n')
 print('\n'.join(lines))
