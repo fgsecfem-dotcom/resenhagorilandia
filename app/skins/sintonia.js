@@ -63,6 +63,7 @@
         <div class="sn-voice-controls" hidden>
           ${railButton('mute', 'Microfone', I('mic'), 'aria-pressed="false"')}
           ${railButton('deafen', 'Áudio', I('headphones'), 'aria-pressed="false"')}
+          ${railButton('camera', 'Ligar câmera', I('camera'), 'aria-pressed="false"')}
           ${railButton('share', 'Compartilhar tela', I('screen'), 'aria-pressed="false"')}
           ${railButton('voice-help', 'Não estão me ouvindo?', I('info'))}
           ${railButton('leave', 'Sair da call', I('phoneOff'))}
@@ -202,6 +203,7 @@
     hide(q('.sn-voice-controls'), !call.joined);
     control(b.mute, call.muted ? 'Ativar microfone' : 'Silenciar microfone', call.muted ? 'micOff' : 'mic', call.muted, call.muted);
     control(b.deafen, call.deafened ? 'Ativar áudio' : 'Desativar áudio', call.deafened ? 'headphonesOff' : 'headphones', call.deafened, call.deafened);
+    control(b.camera, call.camera ? 'Desligar câmera' : 'Ligar câmera', 'camera', call.camera);
     control(b.share, call.sharing ? 'Alterar ou parar transmissão' : 'Compartilhar tela', 'screen', call.sharing);
     prop(b.share, 'disabled', !call.canShare);
     text(q('.sn-top-room'), room.name);
@@ -483,6 +485,7 @@
       case 'monitor': setMode('monitor'); if (el.closest('.sn-stage')) state.b.monitor.focus(); break;
       case 'mute': actions.toggleMute(); break;
       case 'deafen': actions.toggleDeafen(); break;
+      case 'camera': actions.toggleCamera(); break;
       case 'share': actions.toggleShare(); break;
       case 'voice-help': actions.voiceHelp(); break;
       case 'leave': actions.leaveVoice(); break;

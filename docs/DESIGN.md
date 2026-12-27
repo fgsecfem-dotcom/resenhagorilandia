@@ -31,6 +31,7 @@ Leia antes de mexer em qualquer coisa visual (label `visual`, CSS, temas, anima�
   - Janelas soltas com raio de 24–28 px, filete de luz no topo e sombra. Texto branco em três níveis (100%, 62%, 42%).
   - Barra da call como ornamento: cápsula de vidro, botões redondos sem borda, encerrar em vermelho. É o único blur ao vivo.
   - Ação principal em branco (Convidar, enviar).
+- **Câmera (`app/camera.js`):** quem liga vira um quadro 16:9; quem não liga continua em círculo. A sua aparece espelhada só para você. Com uma live na tela, as câmeras vão para a fileira de baixo (ou para a margem, nos temas com sala própria) e nunca cobrem a live.
 - **Fundo vivo (`app/ambient.js`):** a luz de fundo vem da call: tela transmitida > câmera de quem fala > grafite com luz de cima. Canvas de 16x9 lido 2 vezes por segundo, sem blur ao vivo.
 - **O Felipe rejeitou:** paletas copiadas de referência sem contexto, "assinaturas" inventadas (grão, brilho de horizonte, etiquetas), visual chapado de app corporativo (Whereby: botões quadrados com rótulo, cor sólida no fundo) e fotos de paisagem como fundo.
 

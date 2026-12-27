@@ -44,7 +44,7 @@ const RESUME_GRACE_MS = 20000;
 const PASSWORD_FAILS = 20, PASSWORD_WINDOW = 10 * 60000, PASSWORD_LOCK = 60000;
 const SERVER_VERSION = require('../package.json').version;
 const { cleanReactions, validUserId } = require('./reactions');
-const FEATURES = ['room-snapshot', 'chat-ack', 'dm-ack', 'watch', 'client-identity', 'chat-reactions'];
+const FEATURES = ['room-snapshot', 'chat-ack', 'dm-ack', 'watch', 'client-identity', 'chat-reactions', 'camera'];
 const DISK_HISTORY_LIMIT = 2000, WELCOME_HISTORY_LIMIT = 500, CHANNEL_CREATION_LIMIT = 60;
 
 function createServer(opts = {}) {
@@ -281,13 +281,13 @@ function createServer(opts = {}) {
         if (old) { clearTimeout(old.leaveTimer); clients.delete(id); try { old.ws.terminate(); } catch {} }
         const user = {
           id, name: clean(m.name, 32) || 'Anônimo', color: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#5865f2',
-          avatar: validAvatar(m.avatar), voiceChannel: null, muted: false, deafened: false, sharing: false, screenStreamId: null, voiceSince: null,
+          avatar: validAvatar(m.avatar), voiceChannel: null, muted: false, deafened: false, sharing: false, screenStreamId: null, cameraStreamId: null, voiceSince: null,
           isHost: !!m.hostKey && m.hostKey === opts.hostKey,
           ...(m.canHost === true ? { canHost: true } : {}), // app de PC (o navegador do celular não hospeda); ausente nos clientes antigos
           joinedAt: Number(m.joinedAt) > 0 ? Number(m.joinedAt) : Date.now(),
         };
         if (resumed && resumed.voiceChannel && channels.some((x) => x.id === resumed.voiceChannel && x.type === 'voice')) {
-          for (const k of ['voiceChannel', 'muted', 'deafened', 'sharing', 'screenStreamId', 'voiceSince']) user[k] = resumed[k];
+          for (const k of ['voiceChannel', 'muted', 'deafened', 'sharing', 'screenStreamId', 'cameraStreamId', 'voiceSince']) user[k] = resumed[k];
         }
         applyProfileExtras(user, m);
         const resume = rid(16); // private to this connection; never broadcast
@@ -315,7 +315,7 @@ function createServer(opts = {}) {
             const vc = m.voiceChannel && channels.some((x) => x.id === m.voiceChannel && x.type === 'voice') ? m.voiceChannel : null;
             if (vc !== u.voiceChannel) {
               u.voiceSince = vc ? Date.now() : null;
-              if (!vc) { u.sharing = false; u.screenStreamId = null; }
+              if (!vc) { u.sharing = false; u.screenStreamId = null; u.cameraStreamId = null; }
               u.voiceChannel = vc;
             }
           }
@@ -323,6 +323,7 @@ function createServer(opts = {}) {
           if (typeof m.deafened === 'boolean') u.deafened = m.deafened;
           if (typeof m.sharing === 'boolean') u.sharing = m.sharing && !!u.voiceChannel;
           if ('screenStreamId' in m) u.screenStreamId = u.sharing ? clean(m.screenStreamId, 80) : null;
+          if ('cameraStreamId' in m) u.cameraStreamId = u.voiceChannel && m.cameraStreamId ? clean(m.cameraStreamId, 80) : null;
           broadcast({ t: 'user-update', user: u });
           break;
         }
@@ -351,7 +352,7 @@ function createServer(opts = {}) {
           channels = channels.filter((x) => x.id !== ch.id);
           if (ch.type === 'text') delete history[ch.id];
           else {
-            for (const cl of clients.values()) if (cl.user.voiceChannel === ch.id) { cl.user.voiceChannel = null; cl.user.sharing = false; cl.user.screenStreamId = null; cl.user.voiceSince = null; broadcast({ t: 'user-update', user: cl.user }); }
+            for (const cl of clients.values()) if (cl.user.voiceChannel === ch.id) { cl.user.voiceChannel = null; cl.user.sharing = false; cl.user.screenStreamId = null; cl.user.cameraStreamId = null; cl.user.voiceSince = null; broadcast({ t: 'user-update', user: cl.user }); }
           }
           saveSoon();
           broadcast({ t: 'channels', channels });

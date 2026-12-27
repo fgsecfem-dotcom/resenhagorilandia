@@ -528,6 +528,7 @@ ipcMain.handle('host:network', async () => {
   return { port: host.port, turn: !!host.turn, lan: local.v4.filter((x) => !x.virtual).map((x) => x.ip), vpn: local.v4.filter((x) => x.virtual).map((x) => `${x.ip} (${x.iface})`), publicV4: pub.v4, publicV6: pub.v6 || (v6 && v6.ip) || null, upnp, cgnat };
 });
 
+ipcMain.handle('media:camera', () => IS_MAC ? systemPreferences.askForMediaAccess('camera') : true); // o macOS só mostra o pedido se o app pedir
 ipcMain.handle('screen:sources', async () => {
   const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: true });
   return sources
