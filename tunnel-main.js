@@ -3,7 +3,6 @@
 // O renderer cuida do RTCPeerConnection; aqui ficam a sinalização e as pontes TCP.
 const net = require('net');
 const crypto = require('crypto');
-const mqtt = require('mqtt');
 const {compareClaims}=require('./room-state');
 
 // 1º: descoberta própria (Cloudflare Worker da conta do Felipe, signal-worker/); os brokers MQTT públicos ficam de reserva.
@@ -70,7 +69,7 @@ function brokerConn(url, log) {
     c.on('message', (t, payload) => { const hs = b.subs.get(t); if (hs) for (const h of hs) h(payload); });
     pool.set(url, b); return b;
   }
-  const c = mqtt.connect(url, { connectTimeout: 8000, reconnectPeriod: 3000, keepalive: 30, clean: true, clientId: 'rs_' + crypto.randomBytes(6).toString('hex') });
+  const c = require('mqtt').connect(url, { connectTimeout: 8000, reconnectPeriod: 3000, keepalive: 30, clean: true, clientId: 'rs_' + crypto.randomBytes(6).toString('hex') });
   b = { c, subs: new Map() };
   c.on('connect', () => { log('broker ok', url); for (const t of b.subs.keys()) c.subscribe(t, { qos: 0 }); });
   c.on('error', (e) => log('broker erro', url, e.message));

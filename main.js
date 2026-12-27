@@ -9,7 +9,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { createServer } = require('./server');
 const net = require('./net-tools');
-const Turn = require('node-turn');
+// node-turn, node-forge (mobile-tls) e qrcode só entram ao abrir uma sala ou mostrar um convite: atrasavam a abertura do app.
 // Rede de segurança: um erro solto (sala, túnel) fica no log em vez de abrir a caixa de erro do Electron e travar a sala.
 process.on('uncaughtException', (e) => console.log('[erro]', e && e.message));
 process.on('unhandledRejection', (e) => console.log('[erro]', e && e.message));
@@ -19,8 +19,6 @@ const updater = require('./updater');
 const {UpdateManager,busy:updateBusy}=require('./update-manager');
 const { createStartupWindow } = require('./server/startup-launcher');
 const {RoomStore,makeSnapshot,roomIdFor,atomic,backup,norm}=require('./room-state');
-const { mobileTLS } = require('./mobile-tls');
-const QRCode = require('qrcode');
 const { capturePolicy } = require('./capture-policy');
 const { createOverlay, createTalkKey } = require('./overlay/main');
 const { shortcutKey, SHORTCUT_ACTIONS } = require('./overlay/detect');
@@ -399,6 +397,7 @@ ipcMain.handle('host:start', async (e, opts) => {
   let turn = null;
   try {
     const lan = net.localIPs().v4.filter((x) => !x.virtual).map((x) => x.ip);
+    const Turn = require('node-turn');
     turn = new Turn({ relayIps: lan.length ? [lan[0]] : undefined, listeningPort: port, minPort: port + 1, maxPort: port + RELAY_RANGE, authMech: 'long-term',
       realm: 'resenha', credentials: { resenha: turnPass }, debugLevel: 'OFF', log: () => {}, debug: () => {} });
     turn.start();
@@ -407,10 +406,10 @@ ipcMain.handle('host:start', async (e, opts) => {
   host = { server, mapper, port, hostKey, dataDir, udpPorts: [port], turn };
   try {
     const ips = net.localIPs().v4.filter(x=>!x.virtual).map(x=>x.ip);
-    const tls = await mobileTLS(path.join(DATA_DIR,'mobile-tls'),ips);
+    const tls = await require('./mobile-tls').mobileTLS(path.join(DATA_DIR,'mobile-tls'),ips);
     let httpsPort;
     for(let i=0;i<10;i++){try{httpsPort=await server.listenSecure(tls,port+200+i);break;}catch(e){if(e.code!=='EADDRINUSE'||i===9)throw e;}}
-    host.mobile = await createMobileInvite({ ips, httpsPort, fingerprint: tls.fingerprint, port, QRCode });
+    host.mobile = await createMobileInvite({ ips, httpsPort, fingerprint: tls.fingerprint, port, QRCode: require('qrcode') });
   } catch(e) { host.mobile={error:'HTTPS local indisponível: '+e.message}; }
   if(opts.claim){opts.rank=opts.rank||[0,Date.now(),opts.claim.id];opts.rank.claim=opts.claim;}
   if (opts.code) tunnel.hostStart(opts.code, port, opts.rank, () => server.clientCount(),()=>server.roomInfo().revision,cover=>fetchPreview(port,code,cover,thumbnailForPreview));
@@ -512,7 +511,7 @@ const PWA_URL = 'https://fgsecfem-dotcom.github.io/resenhagorilandia/';
 ipcMain.handle('pwa:invite', async (e, code) => {
   const c = norm(code); if (c.length !== 8) return null;
   const url = PWA_URL + '#' + c.slice(0, 4) + '-' + c.slice(4);
-  return { url, qr: await QRCode.toDataURL(url, { margin: 1, width: 360, color: { dark: '#111216', light: '#ffffff' } }) };
+  return { url, qr: await require('qrcode').toDataURL(url, { margin: 1, width: 360, color: { dark: '#111216', light: '#ffffff' } }) };
 });
 
 // Descobre endereços para convidar (pode demorar alguns segundos)
@@ -674,7 +673,7 @@ function applyMaterial(on) {
   try { win.setBackgroundColor(acrylicOn ? '#00000000' : lastWindowColor); win.setBackgroundMaterial?.(acrylicOn ? 'acrylic' : 'none'); } catch { acrylicOn = false; }
   return acrylicOn;
 }
-ipcMain.handle('window:material', (e, on) => ({ supported: ACRYLIC_OK && !ROUNDED_WIN, systemTransparency: windowsTransparencyOn(), on: applyMaterial(on) }));
+ipcMain.handle('window:material', (e, on) => ({ supported: ACRYLIC_OK && !ROUNDED_WIN, on: applyMaterial(on) }));
 ipcMain.on('window:colors', (e, background, foreground) => {
   if (!win || !/^#[0-9a-f]{6}$/i.test(background) || !/^#[0-9a-f]{6}$/i.test(foreground)) return;
   lastWindowColor = background;
